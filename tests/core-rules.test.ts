@@ -205,6 +205,13 @@ describe('service', () => {
 });
 
 describe('temps', () => {
+  it('partie finie : la balle achève sa course, sans nouvel événement', () => {
+    const m = make('quick'); m.state.score[0] = m.pointsToWin - 1;
+    const c = MACAWS.find((x) => x.owner === null && x.x > 0)!;
+    m.setRally({ x: c.x - 1.5, y: c.y, z: 0, vx: 12 }, 0); clear(m); m.state.direct = true; until(m, 60, 'over');
+    const y = m.state.ball.y; const score = [...m.state.score];
+    expect(until(m, 240)).toEqual([]); expect(m.state.ball.y).toBeLessThan(y - 1); expect(m.state.score).toEqual(score); expect(m.state.phase).toBe('over');
+  });
   const late = (score: [number, number]): Match => { const m = make(); m.state.score[0] = score[0]; m.state.score[1] = score[1]; m.state.clockTicks = m.timeLimitTicks - 2; return m; };
   it('l’équipe en tête gagne, une fois l’échange fini', () => {
     const m = late([3, 2]); m.setRally({ y: 1, z: -6 }, 0); clear(m); const e = until(m, 900, 'over');

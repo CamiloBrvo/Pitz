@@ -57,6 +57,8 @@ describe('vraies connexions', () => {
     const [a, b] = await duel(await start({ pointsToWin: 1 }));
     expect(a.session!.names).toEqual(['Ana', 'Bea']);
     await until('fin', () => a.session!.match.state.phase === 'over' && b.session!.match.state.phase === 'over', 50_000);
+    // La phase peut précéder l'événement d'un pas : on attend l'événement lui-même.
+    await until('événement de fin', () => [a, b].every((s) => s.events.some((e) => e.type === 'over')), 5_000);
     expect(a.session!.match.state.score).toEqual(b.session!.match.state.score);
     expect(a.session!.match.state.winner).toBe(b.session!.match.state.winner);
     for (const s of [a, b]) {

@@ -87,7 +87,8 @@ export class Match {
     const s = this.state; const inputs = this.#inputs;
     this.events.length = 0;
     s.tick++;
-    if (s.phase === 'over') return;
+    // Partie finie : plus de règles ni de joueurs, mais la balle achève sa course au lieu de rester suspendue.
+    if (s.phase === 'over') { s.contacts = this.#world.step(s.ball, s.contacts); this.events.length = 0; return; }
     for (let i = 0; i < inputs.length; i++) {
       const a = inputs[i]; const b = raw[i] ?? NO_INPUT;
       a.moveX = finite(b.moveX, 0); a.moveZ = finite(b.moveZ, 0); a.aimYaw = finite(b.aimYaw, s.players[i].yaw);
