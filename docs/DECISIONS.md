@@ -21,6 +21,13 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-13 | Jeu personnel, jamais vendu (réponse de Camilo, 22/12/2026) | Les ressources non commerciales deviennent utilisables, avec crédit | Si le jeu est partagé ou vendu |
 | D-14 | Étapes 1 à 8 enchaînées sans validation intermédiaire | Demande de Camilo, 22/12/2026. Remplace l'arrêt après chaque étape. Toujours pas de déploiement ni de service payant | |
 | D-15 | Dépôt public github.com/CamiloBrvo/Pitz | Demande de Camilo. `references/` reste hors du dépôt | |
+| D-16 | Les joueurs restent dans leur moitié du terrain | Le prompt ne le précise pas ; cela évite les collisions entre équipes et clarifie les rôles |  |
+| D-17 | Textures en WebP et non en KTX2 | L'outil `toktx` est absent de la machine. Conséquence : plus de mémoire graphique ; à revoir si un téléphone manque de mémoire |  |
+| D-18 | Jeu en ligne avec `ws`, sans Colyseus | `game-core` fournit déjà images, retour en arrière et aléatoire à graine ; dépendance bien plus légère |  |
+| D-19 | Vallée, forêt et terrain de village créés en code | Rien à télécharger, densité réglable par qualité. Formes ROUGE |  |
+| D-20 | Animations calculées en code sur un squelette commun | Contact toujours à la même image, un seul jeu de postures pour tous les corps. Moins riche qu'une capture de mouvement |  |
+| D-21 | Soleil d'aube placé au nord-nord-est | ROUGE : lumière rasante dans l'allée, choisie pour l'image et non d'après l'astronomie |  |
+| D-22 | Deux amis peuvent choisir le même camp en salon privé | Sans cela, ils étaient toujours adversaires |  |
 
 ## Contradictions et risques du prompt
 

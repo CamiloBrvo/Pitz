@@ -45,6 +45,8 @@ export class Scenery {
       }
       this.#quality = null;
     }
+    // En qualité basse, les petits reliefs ne projettent plus d'ombre : ils coûteraient une seconde passe.
+    this.court.traverse((o) => { if (/macaw|spout|maize/i.test(o.name + (o.parent?.name ?? ''))) o.castShadow = quality !== 'low'; });
     this.far.visible = venue === 'copan';
     if (venue === 'village' || this.#city) await this.#valley(venue, quality);
   }

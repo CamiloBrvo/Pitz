@@ -1,30 +1,21 @@
 # Tâches
 
-Arrêt et validation humaine après chaque étape.
+Étapes enchaînées sans arrêt de validation (D-14).
 
-## Étape 0. Préparation : réalisée, à valider
-- [x] Dossier, Git, prompt copié
-- [x] Outils vérifiés, export glTF de Blender testé sans interface
-- [x] Documents de référence rédigés
-- [x] Relecture par un second agent, corrections faites
-- [x] Références accessibles téléchargées, liens bloqués listés
-- [ ] **Validation par Camilo**
-- [ ] Plans de Hohmann et Vogrin (bibliothèque)
-- [ ] Fichiers bloqués à récupérer à la main, voir `references/SOURCES.md`
+- [x] **0. Préparation**
+- [x] **1. Prototype gris** : règles, physique, frappe, caméra, mesures WebGPU et WebGL 2
+- [x] **2. Match complet** : 2 contre 2, quatre niveaux de bots équilibrés par simulation, menus
+- [x] **3. Didacticiel et commandes** : six leçons, clavier, souris, manette, tactile
+- [ ] **4. Qualité finale** : terrain, temples, aras et lumière faits ; joueurs réalistes en cours
+- [ ] **5. Public et solo** : foule réactive, rivaux et paris faits ; vrais personnages en cours
+- [x] **6. Cité** : Grande Place, escalier, acropole, quartiers, vallée, terrain de village
+- [x] **7. En ligne** : serveur arbitre, salons privés, reprise après coupure
+- [ ] **8. Finition** : budgets, mesures, relecture finale
 
-## Étape 1. Prototype gris
-But : on a envie de rejouer, sans décor.
-- [ ] Node 24, projets npm, TypeScript strict, Vite, Vitest
-- [ ] `game-core` : terrain simple, balle, pas fixe, événements
-- [ ] Frappe : placement, moment, orientation, tests
-- [ ] Score et règles du 1 contre 1
-- [ ] Client : formes grises, caméra à l'épaule, ombre et point de chute
-- [ ] Clavier et souris, AZERTY compris
-- [ ] Un bot simple pour pouvoir jouer seul
-- [ ] Retour sensoriel : son, poussière, secousse, ralenti
-- [ ] Panneau de mesure, essai WebGPU et WebGL 2
-- [ ] Réglage des vitesses et de la ligne de fond (D-07, D-08)
-
-## Étapes suivantes
-2 Match complet · 3 Didacticiel · 4 Qualité finale · 5 Public et solo · 6 Cité · 7 En ligne · 8 Finition.
-Détail et critères : section 15 du prompt.
+## Ne peut pas être vérifié sans toi
+- [ ] Écouter les sons (seulement mesurés)
+- [ ] Souris capturée et manette réelles
+- [ ] Un vrai téléphone
+- [ ] Un débutant devant le didacticiel, puis cinq testeurs
+- [ ] Une partie en ligne entre deux machines
+- [ ] Plans de Hohmann et Vogrin (bibliothèque), fichiers bloqués de `references/SOURCES.md`

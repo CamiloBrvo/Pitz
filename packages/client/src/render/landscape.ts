@@ -6,7 +6,7 @@ import type { QualityPreset, Venue } from '../app/contracts.ts';
 /** Emprise des bâtiments modélisés : la vallée commence autour. */
 const CITY = { x0: -118, x1: 106, z0: -230, z1: 290 };
 const VILLAGE = { x0: -27, x1: 27, z0: -27, z1: 27 };
-const DENSITY: Record<QualityPreset, number> = { low: 0.22, medium: 0.55, high: 1 };
+const DENSITY: Record<QualityPreset, number> = { low: 0.1, medium: 0.55, high: 1 };
 const { sin: msin, cos: mcos, hypot, max, min, floor, PI } = Math;
 const sm = (a: number, b: number, v: number): number => { const t = max(0, min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 
