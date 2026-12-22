@@ -1,4 +1,4 @@
-![Le roi de Copán sous son dais, au-dessus du terrain](docs/captures/roi-sous-le-dais.jpg)
+![Un match sur le grand terrain de Copán](docs/captures/match.jpg)
 
 # Pitz : Les Seigneurs de Copán
 
@@ -8,8 +8,9 @@ La cité se relève de la mort de son roi. Sur le terrain sacré, on frappe une 
 
 | | |
 |---|---|
-| ![Un joueur de l'équipe rouge pendant l'échange](docs/captures/joueur-en-match.jpg) | ![L'équipe adverse, peinte de points bleus](docs/captures/equipe-adverse.jpg) |
-| ![Le terrain de village](docs/captures/village.jpg) | ![Le roi sous son dais](docs/captures/roi-sous-le-dais.jpg) |
+| ![Le menu principal](docs/captures/menu.jpg) | ![Un joueur aux couleurs des deux équipes](docs/captures/joueur-equipes.jpg) |
+
+![Le grand terrain avant et après la montée en qualité](docs/captures/rendu-avant-apres.jpg)
 
 ## Le jeu
 
@@ -19,6 +20,8 @@ La cité se relève de la mort de son roi. Sur le terrain sacré, on frappe une 
 - **Un didacticiel** en six leçons, avec un ancien champion
 - **Trois rivaux** et leurs paris en fèves de cacao
 - **Deux terrains** : le grand terrain de Copán, avec son roi et son public, et celui d'un village
+- **Des cinématiques** jouées dans le décor : entrée des joueurs, ara touché, victoire et défaite. Une touche les passe
+- **Des célébrations** entre coéquipiers après chaque point
 - **En ligne** : partie rapide ou salon privé, sur une machine ou un réseau local
 - **Des choix historiques expliqués** : ce qui est attesté, supposé ou inventé est noté dans [HISTOIRE.md](docs/HISTOIRE.md)
 
