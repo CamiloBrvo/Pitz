@@ -7,6 +7,8 @@ const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? 
 const over = (a: number, b: number, r: number): number => 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + r * r));
 const under = (a: number, b: number, r: number): number => 0.5 * (a + b - Math.sqrt((a - b) * (a - b) + r * r));
 const soft = (t: number): number => { const k = clamp(t, 0, 1); return k * k * k * (k * (k * 6 - 15) + 10); };
+/** Cadrage de base, en mètres et en degrés. Proche du joueur : on est dans l'action, et la vitesse se sent. */
+export const VIEW = { dist: 2.5, up: 1.72, side: 0.58, fov: 60, behind: 2.1, sprint: 8 };
 /** Part de l'image où la balle doit rester. */
 const SAFE = 0.7;
 /** Largeur libre à une profondeur donnée : l'allée, ses pentes, puis la zone de fond, sans marche entre les deux. */
@@ -40,20 +42,20 @@ const beyond = (v: number, m: number): number => over(0, v - m, 0.05) - over(0, 
  * épaule, regard vers la balle, champ) passe par des ressorts critiques. Elle recule quand la balle passe derrière le joueur.
  */
 export class FollowCamera {
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 2200);
+  readonly camera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.1, 2200);
   readonly #v = new THREE.Vector3(); readonly #last = new THREE.Vector3(); readonly #ball0 = new THREE.Vector3();
-  #shake = 0; #fresh = true; #sideAim = 0.62; #lx = 0; #lz = 0;
+  #shake = 0; #fresh = true; #sideAim = VIEW.side; #lx = 0; #lz = 0;
   /** Joueur suivi, et sa vitesse lissée pour l'anticipation. */
   readonly #px = new Spring(0, 13); readonly #pz = new Spring(0, 13); readonly #vx = new Spring(0, 45); readonly #vz = new Spring(0, 45);
   readonly #bx = new Spring(0, 16); readonly #by = new Spring(0, 16); readonly #bz = new Spring(0, 16);
-  readonly #dist = new Spring(3.6, 7.5); readonly #up = new Spring(2.1, 7); readonly #side = new Spring(0.62, 3); readonly #turn = new Spring(0, 11); readonly #tilt = new Spring(0, 11);
+  readonly #dist = new Spring(VIEW.dist, 7.5); readonly #up = new Spring(VIEW.up, 7); readonly #side = new Spring(VIEW.side, 3); readonly #turn = new Spring(0, 11); readonly #tilt = new Spring(0, 11);
   readonly #near = new Spring(0, 9); readonly #wide = new Spring(0, 3.2); readonly #kick = new Spring(0, 16);
 
   /** Raccord depuis une autre vue : pose de départ, avancement de 0 à 1 et durée. */
   readonly #p0 = new THREE.Vector3(); readonly #q0 = new THREE.Quaternion(); readonly #q1 = new THREE.Quaternion(); #f0 = 60; #mix = 1; #span = 1; #far = false;
 
   /** Champ du jeu, indépendant d'un plan de cinématique encore à l'écran. */
-  get fov(): number { return (this.camera.aspect < 1 ? 78 : 60) + this.#wide.x; }
+  get fov(): number { return VIEW.fov + this.#wide.x; }
   /** Glisse de la vue actuelle vers celle du jeu. Trop loin, la caméra traverserait le décor : la coupe est alors franche. */
   blend(seconds: number): void { const c = this.camera; this.#p0.copy(c.position); this.#q0.copy(c.quaternion); this.#f0 = c.fov; this.#span = Math.max(0.01, seconds); this.#mix = seconds > 0 ? 0 : 1; this.#far = false; }
   /** Coupe, puis descente derrière le joueur : la partie commence dans le même mouvement. */
@@ -77,14 +79,14 @@ export class FollowCamera {
     const qx = ball.x + this.#bx.to((ball.x - this.#ball0.x) / dt, dt) * AHEAD; const qy = Math.max(0.1, ball.y + this.#by.to((ball.y - this.#ball0.y) / dt, dt) * AHEAD * 0.6); const qz = ball.z + this.#bz.to((ball.z - this.#ball0.z) / dt, dt) * AHEAD; this.#ball0.copy(ball);
 
     // Recul : balle haute, balle ou point de chute derrière le joueur.
-    const bx = qx - Px; const bz = qz - Pz; const base = wide ? 5.6 : 3.6; const known = landing.known && landing.t < 1.5; if (known) { this.#lx = landing.x; this.#lz = landing.z; } const lx = this.#lx - Px; const lz = this.#lz - Pz;
+    const bx = qx - Px; const bz = qz - Pz; const base = wide ? 4.6 : VIEW.dist; const known = landing.known && landing.t < 1.5; if (known) { this.#lx = landing.x; this.#lz = landing.z; } const lx = this.#lx - Px; const lz = this.#lz - Pz;
     const seen = known && Math.hypot(lx, lz) < 7 ? 1 : 0; if (fresh) this.#near.set(seen); const near = clamp(this.#near.to(seen, dt), 0, 1);
-    const need = 2.9 - (bx * fx + bz * fz); const drop = under(base + 2.4, 3.5 - (lx * fx + lz * fz), 0.5); const high = over(0, qy - 2.2, 0.8) * 0.32;
-    const back = under(wide ? 11 : 10, over(base + under(1.6, high, 0.3) - 0.06, over(need, need + (drop - need) * near, 0.3), 0.7), 0.6);
+    const need = VIEW.behind - (bx * fx + bz * fz); const drop = under(base + 2.4, 3.5 - (lx * fx + lz * fz), 0.5); const high = over(0, qy - 2.2, 0.8) * 0.5;
+    const back = under(wide ? 11 : 10, over(base + under(2.2, high, 0.3) - 0.06, over(need, need + (drop - need) * near, 0.3), 0.7), 0.6);
     if (fresh) this.#dist.set(back); const dist = this.#dist.to(back, dt, 14);
-    const height = (wide ? 3.1 : 2.1) + (dist - base) * 0.3; if (fresh) this.#up.set(height); const up = this.#up.to(height, dt);
+    const height = (wide ? 2.7 : VIEW.up) + (dist - base) * 0.3; if (fresh) this.#up.set(height); const up = this.#up.to(height, dt);
     // Épaule opposée à la balle, avec un seuil pour ne pas hésiter quand elle est dans l'axe.
-    const side = bx * -fz + bz * fx; if (side > 0.9) this.#sideAim = -0.62; else if (side < -0.9) this.#sideAim = 0.62; if (fresh) this.#side.set(this.#sideAim); const sx = this.#side.to(this.#sideAim, dt);
+    const side = bx * -fz + bz * fx; if (side > 0.9) this.#sideAim = -VIEW.side; else if (side < -0.9) this.#sideAim = VIEW.side; if (fresh) this.#side.set(this.#sideAim); const sx = this.#side.to(this.#sideAim, dt);
 
     const p = this.camera.position; p.set(Px - fx * dist - fz * sx, up, Pz - fz * dist + fx * sx);
     p.z = over(-19.6, under(23.5, p.z, 0.8), 0.8); const rx = roomX(p.z); p.x = over(-rx, under(rx, p.x, 0.8), 0.8);
@@ -93,7 +95,7 @@ export class FollowCamera {
     p.y = over(p.y, (slopeHeight(over(ALLEY_X, ax, 0.5)) + 0.6) * soft((ax - ALLEY_X + 1.5) / 1.5) * inAlley, 0.3);
 
     // Le regard part de la visée et ne corrige que ce qu'il faut pour garder la balle dans l'image.
-    const run = soft((Math.hypot(vx, vz) - RUN) / (SPRINT - RUN)) * 5; if (fresh) this.#wide.set(0); this.#wide.to(run * Math.min(1, shakeScale + 0.4), dt);
+    const run = soft((Math.hypot(vx, vz) - RUN) / (SPRINT - RUN)) * VIEW.sprint; if (fresh) this.#wide.set(0); this.#wide.to(run * Math.min(1, shakeScale + 0.4), dt);
     const hv = (this.fov * Math.PI) / 360; const hh = Math.atan(Math.tan(hv) * this.camera.aspect);
     const dx = qx - p.x; const dz = qz - p.z; const flat = over(0.4, Math.hypot(dx, dz), 0.3);
     const off = wrap(Math.atan2(dx, -dz) - yaw); const rest = -Math.atan2(p.y - 1.0, dist + 9);
@@ -102,7 +104,10 @@ export class FollowCamera {
     let tilt = over(-0.42, under(0.62, el * 0.12 + beyond(el, hv * SAFE), 0.08), 0.08) * ahead;
     // Le point de chute reste au bas de l'image tant que la balle garde sa place en haut.
     const low = Math.atan2(-p.y, over(0.5, (this.#lx - p.x) * fx + (this.#lz - p.z) * fz, 0.4)) - rest; tilt += (under(tilt, over(over(low + hv * 0.86, el - hv * 0.88, 0.05), -0.24, 0.05), 0.05) - tilt) * near;
-    if (fresh) { this.#turn.set(turn); this.#tilt.set(tilt); } const a0 = yaw + this.#turn.to(turn, dt, 2.6); const b0 = rest + this.#tilt.to(tilt, dt, 2.6);
+    // Le joueur ne quitte jamais l'image, même sous une balle très haute ou près d'un mur.
+    const pd = Math.max(1, Math.hypot(player.x - p.x, player.z - p.z)); const pa = wrap(Math.atan2(player.x - p.x, -(player.z - p.z)) - yaw);
+    tilt = under(tilt, Math.atan2(1.3 - p.y, pd) - rest + hv * 0.82, 0.06); const held = over(pa - hh * 0.8, under(pa + hh * 0.8, turn, 0.06), 0.06);
+    if (fresh) { this.#turn.set(held); this.#tilt.set(tilt); } const a0 = yaw + this.#turn.to(held, dt, 2.6); const b0 = rest + this.#tilt.to(tilt, dt, 2.6);
 
     this.#shake = Math.max(0, this.#shake - dt * 4.5); const kick = this.#kick.to(0, dt);
     const s = this.#shake * this.#shake * shakeScale; const a = a0 + Math.sin(time * 71) * s * 0.0045; const b = b0 - kick * shakeScale + Math.sin(time * 93 + 1) * s * 0.0045;
