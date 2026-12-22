@@ -76,23 +76,66 @@ export function loop(x: Samples, fade: number): Samples {
   return out;
 }
 
-export interface Voice { f0: number; f1: number; formants: readonly [number, number]; start: number; length: number; attack: number; gain: number; breath: number; syllables: number }
-/** Voix de foule : source glottique grossière, deux formants, syllabes irrégulières. Aucun mot. */
+/** Formants des voyelles, en hertz, pour une voix d'homme. */
+const VOWELS = { a: [730, 1220, 2550, 3400], e: [500, 1780, 2500, 3450], o: [470, 840, 2450, 3300], u: [330, 720, 2300, 3200], n: [540, 1380, 2480, 3350] } as const;
+export type Vowel = keyof typeof VOWELS;
+const WIDTH = [85, 105, 170, 240] as const; const WEIGHT = [0.7, 1.15, 0.85, 0.5] as const;
+
+export interface Voice {
+  /** Hauteur au début, au sommet et à la fin, en hertz ; `top` place le sommet (0 à 1). */
+  pitch: readonly [number, number, number]; top: number;
+  vowels: readonly Vowel[]; start: number; length: number; attack: number; release: number; gain: number;
+  /** Taille du conduit vocal : 1 homme, 1.17 femme, 1.34 enfant. */
+  tract: number; breath: number;
+  /** 0 parole posée, 1 cri : la gorge se ferme plus vite, l'aigu monte. */
+  effort: number;
+}
+/**
+ * Une voix sans parole. La gorge donne des impulsions irrégulières (hauteur et force changent à chaque battement),
+ * le conduit vocal passe d'une voyelle à l'autre. C'est cette irrégularité qui l'éloigne d'un orgue.
+ */
 export function voice(out: Samples, rate: number, rand: () => number, v: Voice): void {
-  const a = new Biquad('band', v.formants[0], 5, rate); const b = new Biquad('band', v.formants[1], 7, rate);
+  const f = WIDTH.map((w, i) => new Biquad('band', VOWELS[v.vowels[0]][i] * v.tract, (VOWELS[v.vowels[0]][i] * v.tract) / w, rate));
+  const dc = new Biquad('high', 90, 0.7, rate); const tilt = new Biquad('low', 1500 + v.effort * 3800, 0.6, rate);
   const start = Math.floor(v.start * rate); const n = Math.min(out.length - start, Math.ceil(v.length * rate));
-  let phase = rand(); let syl = 1; let target = 1; let next = 0; let drift = 0;
+  let phase = rand(); let jitter = 1; let force = 1; let drift = 0; let aim = 0; const open = 0.62 - v.effort * 0.22;
   for (let i = 0; i < n; i++) {
     const k = i / n; const t = i / rate;
-    if (i >= next) {
-      next = i + (rate / Math.max(0.5, v.syllables)) * (0.6 + rand() * 0.9); target = v.syllables ? (rand() < 0.22 ? 0 : 0.4 + rand() * 0.6) : 1; drift = 0.94 + rand() * 0.12;
-      if (v.syllables) { a.set(v.formants[0] * (0.75 + rand() * 0.6), 5); b.set(v.formants[1] * (0.8 + rand() * 0.45), 7); }
+    if (i % 1500 === 0) aim = (rand() - 0.5) * 0.05;
+    drift += (aim - drift) * 0.0009;
+    if (i % 48 === 0) {
+      const p = k * (v.vowels.length - 1); const j = Math.min(v.vowels.length - 1, Math.floor(p)); const a = VOWELS[v.vowels[j]]; const b = VOWELS[v.vowels[Math.min(v.vowels.length - 1, j + 1)]]; const m = p - j; const e = m * m * (3 - 2 * m);
+      for (let q = 0; q < 4; q++) { const c = (a[q] + (b[q] - a[q]) * e) * v.tract * (q === 0 ? 1 + v.effort * 0.08 : 1); f[q].set(c, c / WIDTH[q]); }
     }
-    syl += (target - syl) * (30 / rate);
-    phase += ((v.f0 + (v.f1 - v.f0) * k) * drift) / rate; if (phase >= 1) phase -= 1;
-    const src = (1 - 2 * phase) * (1 - v.breath) + (rand() * 2 - 1) * v.breath;
-    const env = Math.min(1, t / v.attack) * Math.min(1, (1 - k) / 0.45);
-    out[start + i] += (a.run(src) + b.run(src) * 0.6) * env * syl * v.gain;
+    const u = k < v.top ? k / v.top : (k - v.top) / (1 - v.top); const s = u * u * (3 - 2 * u);
+    const hz = k < v.top ? v.pitch[0] + (v.pitch[1] - v.pitch[0]) * s : v.pitch[1] + (v.pitch[2] - v.pitch[1]) * s;
+    phase += (hz * jitter * (1 + drift)) / rate;
+    if (phase >= 1) { phase -= 1; jitter = 1 + (rand() - 0.5) * (0.022 + v.effort * 0.03); force = 1 + (rand() - 0.5) * (0.16 + v.effort * 0.2); }
+    // Ouverture douce puis fermeture brusque des cordes vocales.
+    const g = phase < open ? 0.5 - 0.5 * Math.cos((Math.PI * phase) / open) : phase < open + 0.12 ? Math.cos(((phase - open) / 0.12) * Math.PI * 0.5) : 0;
+    const x = tilt.run(dc.run(g * force)) * (1 - v.breath) * 1.6 + (rand() * 2 - 1) * v.breath * (0.25 + g * 0.75) * 0.5;
+    let y = 0; for (let q = 0; q < 4; q++) y += f[q].run(x) * WEIGHT[q] * (q > 1 ? 0.7 + v.effort * 0.9 : 1);
+    const left = (n - i) / rate; const env = Math.min(1, t / v.attack) * Math.min(1, left / v.release);
+    out[start + i] += y * env * env * (3 - 2 * env) * v.gain;
+  }
+}
+
+/** Épaissit une foule : copies décalées et transposées. Bien moins cher que de calculer chaque gorge. */
+export function thicken(x: Samples, rate: number, rand: () => number, copies: number, spread: number, delay: number): Samples {
+  const out = x.slice();
+  for (let c = 0; c < copies; c++) {
+    const r = 1 + (rand() - 0.5) * 2 * spread; const o = Math.floor(rand() * delay * rate); const g = 0.45 + rand() * 0.4;
+    for (let i = o; i < out.length; i++) { const p = (i - o) * r; const j = Math.floor(p); if (j + 1 >= x.length) break; out[i] += (x[j] + (x[j + 1] - x[j]) * (p - j)) * g; }
+  }
+  return out;
+}
+/** Corps frappé : une force brève (demi-sinus de `contact` s) met des modes amortis en mouvement. Plus le contact est long, plus le son est mat. */
+export function struck(out: Samples, rate: number, at: number, contact: number, modes: readonly (readonly [number, number, number])[], gain: number): void {
+  const start = Math.floor(at * rate); const push = Math.max(2, Math.floor(contact * rate));
+  for (const [hz, decay, g] of modes) {
+    const r = Math.exp(-1 / (decay * rate)); const c = 2 * r * Math.cos((TAU * hz) / rate); const r2 = r * r; let y1 = 0; let y2 = 0;
+    const k = ((g * gain * Math.sin((TAU * hz) / rate)) / push) * Math.PI * 0.5; const n = Math.min(out.length - start, Math.ceil(decay * 7 * rate) + push);
+    for (let i = 0; i < n; i++) { const y = (i < push ? Math.sin((Math.PI * i) / push) * k : 0) + c * y1 - r2 * y2; y2 = y1; y1 = y; out[start + i] += y; }
   }
 }
 
