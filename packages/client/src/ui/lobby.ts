@@ -17,6 +17,7 @@ export interface Lobby {
   join(code: string, name: string): void;
   quick(name: string): void;
   ready(value: boolean): void;
+  team(team: 0 | 1): void;
   send(message: QuickMessage): void;
   leave(): void;
 }

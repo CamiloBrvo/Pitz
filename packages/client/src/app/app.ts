@@ -39,10 +39,12 @@ export class App implements AppApi {
 
   constructor(settings: Settings, save: () => void) { this.settings = settings; this.#save = save; }
 
-  async init(canvas: HTMLCanvasElement): Promise<void> {
+  async init(canvas: HTMLCanvasElement, progress: (p: number) => void): Promise<void> {
     this.stage = await Stage.create(canvas, this.follow.camera, this.settings);
     this.stage.scene.add(this.scenery.group, this.#effects.group);
+    progress(0.35);
     await this.scenery.loadNear('copan');
+    progress(0.9);
     this.#seat('copan');
     void this.scenery.loadFar();
     addEventListener('resize', () => this.stage.resize());

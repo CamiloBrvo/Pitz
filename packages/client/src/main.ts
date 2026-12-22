@@ -20,9 +20,11 @@ const [ui, controls, audio] = await Promise.all([load('./ui/index.ts'), load('./
 if (ui) app.parts.ui = (ui.createUi as (r: HTMLElement, a: AppApi) => Ui)(document.querySelector<HTMLElement>('#ui')!, app);
 if (controls) app.parts.controls = (controls.createControls as (c: HTMLElement, s: Settings) => Controls)(canvas, settings);
 if (audio) app.parts.audio = (audio.createAudio as (s: Settings) => AudioEngine)(settings);
-await app.init(canvas);
+app.parts.ui?.showLoading(0.15);
+await app.init(canvas, (p) => app.parts.ui?.showLoading(p));
 devPanel(app);
 if (import.meta.env.DEV) Object.assign(window, { pitz: app });
 if (query.has('auto') || !app.parts.ui) {
+  app.parts.ui?.hideLoading();
   await app.start({ kind: 'local', mode: (query.get('mode') as 'normal' | null) ?? 'normal', venue: 'copan', ambience: query.get('amb') === 'noon' ? 'noon' : 'dawn', mateLevel: 'noble', foeLevel: 'noble', names: ['Toi', 'Coéquipier', 'Adversaire 1', 'Adversaire 2'] });
 } else { app.parts.ui.hideLoading(); app.parts.ui.showMenu(); }

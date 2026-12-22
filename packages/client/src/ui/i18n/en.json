@@ -116,6 +116,7 @@
   "online.ready": "Ready",
   "online.notReady": "Not ready yet",
   "online.setReady": "I’m ready",
+  "online.switch": "Switch sides",
   "online.unready": "I’m not ready",
   "online.leave": "Leave the room",
   "online.ping": "Latency: {ms} ms",

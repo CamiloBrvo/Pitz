@@ -100,6 +100,7 @@ function waiting(ctx: Ctx, l: Lobby): HTMLElement {
     h('p', { class: 'pz-hint' }, t('online.ping', { ms: Math.round(l.ping) }), unread ? h('span', { class: 'pz-unread', attrs: { role: 'status' } }, unread) : null),
     h('div', { class: 'pz-actions' },
       button(t(me?.ready ? 'online.unready' : 'online.setReady'), () => l.ready(!me?.ready), { class: 'pz-btn main', key: 'ready' }),
+      me && l.code && l.players.some((p) => p.team !== me.team && p.bot) ? button(t('online.switch'), () => l.team(me.team === 0 ? 1 : 0), { key: 'switch' }) : null,
       button(t('online.leave'), () => { leaveLobby(); ctx.refresh(); }, { key: 'leave' })),
     messages(l));
 }

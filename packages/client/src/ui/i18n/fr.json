@@ -116,6 +116,7 @@
   "online.ready": "Prêt",
   "online.notReady": "Pas encore prêt",
   "online.setReady": "Je suis prêt",
+  "online.switch": "Changer de camp",
   "online.unready": "Je ne suis plus prêt",
   "online.leave": "Quitter le salon",
   "online.ping": "Latence : {ms} ms",
