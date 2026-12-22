@@ -3,7 +3,7 @@ import { MACAWS, sideOf, type MatchEvent, type PlayerInput } from '@pitz/game-co
 import { Actors, greyBodies, type BodyFactory } from '../render/actors.ts';
 import { Effects } from '../render/effects.ts';
 import { FollowCamera } from '../render/follow-camera.ts';
-import { greyCourt } from '../render/grey-court.ts';
+import { Scenery } from '../render/scenery.ts';
 import { Stage } from '../render/stage.ts';
 import type { AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest, Settings, Ui } from './contracts.ts';
 import { LocalSession } from './local-session.ts';
@@ -14,6 +14,7 @@ export class App implements AppApi {
   session: GameSession | null = null;
   readonly settings: Settings;
   readonly follow = new FollowCamera();
+  readonly scenery = new Scenery();
   readonly parts: Parts = { ui: null, controls: null, audio: null };
   stage!: Stage;
   bodies: BodyFactory = greyBodies;
@@ -33,7 +34,9 @@ export class App implements AppApi {
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
     this.stage = await Stage.create(canvas, this.follow.camera, this.settings);
-    this.stage.scene.add(greyCourt(), this.#effects.group);
+    this.stage.scene.add(this.scenery.group, this.#effects.group);
+    await this.scenery.loadNear('copan');
+    void this.scenery.loadFar();
     addEventListener('resize', () => this.stage.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.online && !this.#ended) this.pause(true); });
     this.stage.renderer.setAnimationLoop((t: number) => this.#frame(t));
