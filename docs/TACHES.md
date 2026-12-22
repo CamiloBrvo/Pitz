@@ -12,9 +12,16 @@
 - [x] **7. En ligne** : serveur arbitre, salons privés, reprise après coupure
 - [ ] **8. Finition PC** : budgets et mesures faits (60 images/s en 1080p et 1440p sur ce Mac) ; relecture finale en cours, puis avis du joueur
 - [ ] **9. Haute qualité** (D-24, `DIRECTION_QUALITE.md`) : personnages, architecture, végétation, rendu, animations et célébrations, cinématiques, interface
+- [ ] **10. Contrôle final**, tout le reste terminé, agents arrêtés et machine au calme :
+  - tests, version construite, clavier, manette simulée, jeu en ligne à deux navigateurs
+  - chaque menu, chaque cinématique, chaque personnage et chaque lieu regardés à l'image, à l'aube et à midi
+  - matchs entiers : court, complet, duel, village, trois rivaux, didacticiel
+  - 60 images/s mesurées en 1080p et en 3024x1964, sans gel au premier match
+  - relecture indépendante, corrections, README et captures à jour, puis envoi sur GitHub
 
 ## Ne peut pas être vérifié sans toi
-- [ ] Écouter les sons (seulement mesurés)
+- [x] Premiers sons écoutés par Camilo : bons, à enrichir (tambours, tension, point marqué)
+- [ ] Écouter les tambours et le son du point marqué
 - [ ] Souris capturée et manette réelles
 - [ ] Un débutant devant le didacticiel, puis cinq testeurs
 - [ ] Une partie en ligne entre deux machines
