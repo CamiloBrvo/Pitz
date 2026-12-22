@@ -3,9 +3,7 @@ const KEY = 'pitz.settings.v1';
 
 export function loadSettings(): Settings {
   const s = structuredClone(DEFAULT_SETTINGS);
-  const touch = matchMedia('(pointer: coarse)').matches;
-  if (touch) s.quality = 'low';
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) s.cameraShake = 0;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { s.cameraShake = 0; s.cinematics = 'short'; }
   if (!navigator.language.startsWith('fr')) s.language = 'en';
   try {
     const o = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;

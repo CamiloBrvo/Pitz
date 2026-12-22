@@ -24,7 +24,11 @@ app.parts.ui?.showLoading(0.15);
 await app.init(canvas, (p) => app.parts.ui?.showLoading(p));
 devPanel(app);
 if (import.meta.env.DEV) Object.assign(window, { pitz: app });
-if (query.has('auto') || !app.parts.ui) {
+const cine = query.get('cine'); const demo = cine !== null && !['0', 'full', 'menu', 'opening'].includes(cine);
+if (demo) {
+  // Revoir une scène : ?cine=entrance, short, point, macaw, matchpoint, victory ou defeat, avec &rival=council, weaver ou returned.
+  app.parts.ui?.hideLoading(); await app.demo(cine, query.get('rival'), query.get('amb') === 'noon' ? 'noon' : 'dawn', query.get('venue') === 'village' ? 'village' : 'copan', query.get('mode') === 'duel');
+} else if (query.has('auto') || (!app.parts.ui && (cine === null || cine === '0' || cine === 'full'))) {
   app.parts.ui?.hideLoading();
   await app.start({ kind: 'local', mode: (query.get('mode') as 'normal' | null) ?? 'normal', venue: 'copan', ambience: query.get('amb') === 'noon' ? 'noon' : 'dawn', mateLevel: 'noble', foeLevel: 'noble', names: ['Toi', 'Coéquipier', 'Adversaire 1', 'Adversaire 2'] });
-} else { app.parts.ui.hideLoading(); app.parts.ui.showMenu(); }
+} else { app.parts.ui?.hideLoading(); app.parts.ui?.showMenu(); app.welcome(); }

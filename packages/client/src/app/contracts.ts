@@ -52,6 +52,8 @@ export interface AppApi {
   pause(paused: boolean): void;
   readonly session: GameSession | null;
   readonly settings: Settings;
+  /** Rejoue l'ouverture depuis le menu, puis revient au menu. */
+  playOpening?(): void;
   /** À appeler après toute modification de `settings` : applique et sauvegarde. */
   settingsChanged(): void;
 }
@@ -76,7 +78,8 @@ export interface Ui {
   showMenu(): void;
   /** Le match vient de commencer : affiche le score, masque les menus. */
   matchStarted(request: MatchRequest, session: GameSession): void;
-  matchEnded(request: MatchRequest, session: GameSession): void;
+  /** `staged` : la scène de fin a déjà été jouée, l'écran de fin s'affiche tout de suite. */
+  matchEnded(request: MatchRequest, session: GameSession, staged?: boolean): void;
   showPause(): void;
   error(message: string): void;
   /** Habillage d'une cinématique : bandes, titre, sous-titre. `null` rend l'écran au jeu. */
@@ -117,7 +120,7 @@ export interface StageLook { focus?: number; blur?: number; exposure?: number; f
 export interface Controls {
   /** Cap de la caméra et de la visée (radians, 0 = nord). Le rendu le lit, `reset` le fixe. */
   readonly yaw: number;
-  readonly device: 'keyboard' | 'gamepad' | 'touch';
+  readonly device: 'keyboard' | 'gamepad';
   enabled: boolean;
   /** Une fois par image, avant la simulation. */
   poll(dt: number): void;
@@ -138,9 +141,14 @@ export interface AudioEngine {
   /** `tension` de 0 à 1 règle la foule et les tambours. */
   frame(dt: number, session: GameSession | null, tension: number, listener: { x: number; y: number; z: number; yaw: number }): void;
   ui(sound: 'hover' | 'click' | 'back' | 'win' | 'lose'): void;
+  /** Accent sonore d'une cinématique. */
+  cue?(sound: CueSound): void;
 }
+export type CueSound = 'trumpets' | 'drum' | 'cheer' | 'gasp' | 'wind';
 
 export type QualityPreset = 'low' | 'medium' | 'high';
+/** 'full' tout ; 'short' entrées et fins brèves, rien pendant l'échange de points ; 'off' aucune scène. */
+export type CinematicsMode = 'full' | 'short' | 'off';
 export type ActionName = 'up' | 'down' | 'left' | 'right' | 'strike' | 'dive' | 'sprint' | 'call' | 'pause';
 
 export interface Settings {
@@ -151,6 +159,7 @@ export interface Settings {
   renderer: 'auto' | 'webgl';
   wideCamera: boolean;
   cameraShake: number;
+  cinematics: CinematicsMode;
   landingMarker: 'full' | 'discreet' | 'off';
   ballOutline: boolean;
   teamPatterns: boolean;
@@ -165,7 +174,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  language: 'fr', quality: 'high', dynamicResolution: true, renderer: 'auto', wideCamera: false, cameraShake: 1,
+  language: 'fr', quality: 'high', dynamicResolution: true, renderer: 'auto', wideCamera: false, cameraShake: 1, cinematics: 'full',
   landingMarker: 'full', ballOutline: false, teamPatterns: true, textScale: 1, subtitles: true, gameSpeed: 1,
   placementAssist: 1, mouseSensitivity: 1, volume: { master: 0.8, effects: 1, crowd: 0.8, music: 0.6 },
   keys: {

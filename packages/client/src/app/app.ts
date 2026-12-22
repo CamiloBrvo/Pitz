@@ -4,21 +4,23 @@ import { MACAWS, SLOPE_X, WALL_Y, sideOf, type MatchEvent, type PlayerInput } fr
 import { Actors, greyBodies, type BodyFactory } from '../render/actors.ts';
 import { audience } from '../render/audience.ts';
 import { Crowd, placeholderCrowd, type CrowdModel } from '../render/crowd.ts';
-import { loadBodies, loadCrowd } from '../render/characters.ts';
+import { loadBodies, loadCrowd, type Bodies, type BodyId } from '../render/characters.ts';
 import { Effects } from '../render/effects.ts';
 import { FollowCamera } from '../render/follow-camera.ts';
 import { Scenery } from '../render/scenery.ts';
 import { Stage } from '../render/stage.ts';
-import type { AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest, Settings, Ui, Venue } from './contracts.ts';
+import type { Ambience, AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest, Settings, StageLook, Ui, Venue } from './contracts.ts';
+import { t } from '../ui/i18n/index.ts';
 import { Tutorial } from '../solo/tutorial.ts';
 import { LocalSession } from './local-session.ts';
+import { CINE, Cinema, type Host } from '../cine/cinema.ts';
 
 /** ?auto=1 : un bot joue à la place de l'humain. */
 const AUTO = new URLSearchParams(location.search).has('auto');
 
 export interface Parts { ui: Ui | null; controls: Controls | null; audio: AudioEngine | null }
 
-export class App implements AppApi {
+export class App implements AppApi, Host {
   session: GameSession | null = null;
   readonly settings: Settings;
   readonly follow = new FollowCamera();
@@ -28,8 +30,13 @@ export class App implements AppApi {
   bodies: BodyFactory = greyBodies;
   request: MatchRequest | null = null;
   #actors: Actors | null = null;
+  readonly cinema: Cinema;
+  /** Faux tant que le décor et les corps d'une partie se chargent : rien n'avance en local et l'écran montre le chargement. */
+  #ready = false;
+  /** Lieu voulu, connu dès la demande : un réglage changé pendant un chargement ne ramène pas l'ancien. */
+  #want: Venue = 'copan'; #bodyKey = ''; #last0 = ''; readonly #gaze = new THREE.Vector3(); readonly #seen = new THREE.Vector3();
   #tuto: Tutorial | null = null;
-  #crowd: Crowd | null = null; #crowdKey = '';
+  crowd: Crowd | null = null; #crowdKey = '';
   crowdModels: CrowdModel[] = placeholderCrowd();
   readonly #effects = new Effects();
   readonly #ball = new THREE.Vector3(); readonly #prevBall = new THREE.Vector3(); readonly #curBall = new THREE.Vector3();
@@ -43,7 +50,10 @@ export class App implements AppApi {
   readonly #read = (o: PlayerInput): void => { this.parts.controls?.read(o); };
   readonly #onEvents = (ev: readonly MatchEvent[]): void => this.#events(ev);
 
-  constructor(settings: Settings, save: () => void) { this.settings = settings; this.#save = save; }
+  constructor(settings: Settings, save: () => void) { this.settings = settings; this.#save = save; this.cinema = new Cinema(this); this.cinema.onEnd = () => { this.#go(); }; }
+  get root(): THREE.Object3D { return this.stage.scene; }
+  get dawn(): boolean { return this.stage.ambience === 'dawn'; }
+  look(l: StageLook): void { this.stage.look?.(l); }
 
   async init(canvas: HTMLCanvasElement, progress: (p: number) => void): Promise<void> {
     this.stage = await Stage.create(canvas, this.follow.camera, this.settings);
@@ -52,18 +62,57 @@ export class App implements AppApi {
     progress(0.35);
     await this.scenery.loadNear('copan', this.settings.quality);
     progress(0.7);
-    this.bodies = (await loadBodies(this.settings.quality === 'low', () => this.settings.teamPatterns)) ?? greyBodies;
+    await this.#dress();
     progress(0.95);
-    this.#seat('copan');
-    void this.scenery.loadFar(this.settings.quality);
-    void loadCrowd().then((c) => { if (!c) return; this.crowdModels = c.models; if (c.king) this.#king.add(c.king); this.reseat(); });
+    this.#seat('copan'); await this.stage.warm().catch(() => { /* préparés à l'affichage */ });
+    this.#rest = Promise.all([this.scenery.loadFar(this.settings.quality), loadCrowd().then((c) => { if (!c) return; this.crowdModels = c.models; if (c.king) this.#king.add(c.king); this.reseat(); })]).catch(() => { /* le jeu se passe du lointain */ });
     addEventListener('resize', () => this.stage.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.online && !this.#ended) this.pause(true); });
     this.stage.renderer.setAnimationLoop((t: number) => this.#frame(t));
   }
 
+  /** Corps du niveau de qualité courant. Les motifs d'équipe, eux, sont lus à la création de chaque corps. */
+  async #dress(): Promise<void> {
+    const light = this.settings.quality === 'low'; const key = String(light); if (this.#bodyKey === key) return; this.#bodyKey = key;
+    const made = await loadBodies(light, () => this.settings.teamPatterns); if (this.#bodyKey === key) this.bodies = made ?? greyBodies;
+  }
+
+  /** Ville, vallée et public, chargés après l'écran d'accueil. */
+  #rest: Promise<unknown> = Promise.resolve();
+  /** Avant l'ouverture : tout ce qu'elle montre doit être là, sous l'écran de chargement. */
+  async gather(): Promise<void> {
+    this.parts.ui?.showLoading(0.9); const b = this.bodies as Partial<Bodies>; b.reset?.();
+    await Promise.all([this.#rest, b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); await this.#gathered(8000);
+  }
+  /** Le public se construit en arrière-plan : on l'attend un peu, jamais plus de `most` millisecondes. */
+  async #gathered(most: number): Promise<void> { const end = performance.now() + most; while (this.crowd && !this.crowd.society && performance.now() < end) await new Promise((ok) => { setTimeout(ok, 40); }); }
+  async warm(): Promise<void> { try { await this.stage.warm(); } catch { /* préparés à l'affichage */ } this.parts.ui?.hideLoading(); }
+
+  /** Donne son corps à chaque joueur et attend qu'il soit chargé : personne n'entre avec le visage d'un autre. En ligne, on n'attend pas. */
+  async #cast(request: MatchRequest): Promise<void> {
+    const b = this.bodies as Partial<Bodies>; b.reset?.(); if (request.kind !== 'local' || !b.choose) return;
+    const star = request.rival; const who: [0 | 1, number, BodyId][] = [[0, 0, 'player_a'], [0, 1, 'player_b'], [1, 0, 'player_c'], [1, 1, 'player_d']];
+    await Promise.all(who.filter((w) => request.mode !== 'duel' || w[1] === 0).map(async ([team, i, id]) => { if (star && team === 1 && i === 0 && await b.choose!(team, i, `rival_${star}`)) return; await b.choose!(team, i, id); }));
+  }
+
+  /** Décor vivant du menu, précédé de l'ouverture au premier lancement. */
+  welcome(): void { if (!this.cinema.opening(CINE === 'opening')) this.cinema.menu(); }
+  playOpening(): void { if (!this.session) this.cinema.opening(true); }
+
+  /** Lance une partie et y provoque la scène demandée, pour la revoir ou la régler. */
+  async demo(kind: string, rival: string | null, ambience: Ambience, venue: Venue, duel: boolean): Promise<void> {
+    const id = rival === 'council' || rival === 'weaver' || rival === 'returned' ? rival : undefined; const foe = id ? t(`rival.${id}.name`) : t(duel ? 'name.foe' : 'name.foe1');
+    const ask = (): Promise<void> => this.start({ kind: 'local', mode: duel ? 'duel' : 'quick', venue, ambience, mateLevel: 'warrior', foeLevel: 'warrior', rival: id, names: duel ? [t('name.you'), foe] : [t('name.you'), t('name.mate'), foe, t(id ? 'name.foeMate' : 'name.foe2')] });
+    await ask(); if (kind === 'short') { this.#last0 = ''; await ask(); await ask(); return; } if (kind === 'entrance') return;
+    setTimeout(() => {
+      const m = this.session?.match; if (!m) return; const s = m.state; const lost = kind === 'defeat'; if (lost || kind === 'victory') s.score[lost ? 1 : 0] = m.pointsToWin - 1; if (kind === 'matchpoint') s.score[0] = m.pointsToWin - 2;
+      if (kind === 'macaw') { const a = MACAWS[4]; m.setRally({ x: a.x - 2.2, y: a.y - 0.1, z: a.z + 0.25, vx: 9, vy: 1, vz: -0.6 }, 0); s.direct = true; s.lastTouchHip = true; s.lastTouchPlayer = 0; }
+      else m.setRally({ x: 0, y: 1, z: lost ? 17 : -17, vy: 1, vz: lost ? 9 : -9 }, lost ? 1 : 0);
+    }, 1200);
+  }
+
   async start(request: MatchRequest): Promise<void> {
-    this.#clear(); this.request = request; this.#ended = false;
+    this.#clear(); this.request = request; this.#ended = false; this.#ready = false;
     const session = request.kind === 'online' ? request.session : request.kind === 'tutorial' ? this.#tutorial() : new LocalSession({
       config: { mode: request.mode, ...request.config, assistScale: [this.settings.placementAssist, 1] },
       seed: (Date.now() ^ (Math.random() * 1e9)) | 0, names: request.names,
@@ -72,21 +121,34 @@ export class App implements AppApi {
     });
     session.timeScale = this.settings.gameSpeed;
     this.session = session;
+    const venue = request.kind === 'local' ? request.venue : 'copan'; this.#want = venue; this.crowd?.hush(false);
+    const ui = this.parts.ui; const late = setTimeout(() => { if (this.session === session) ui?.showLoading(0.5); }, 120); let shown = false;
+    try { await Promise.all([this.scenery.loadNear(venue, this.settings.quality), this.#dress().then(() => this.#cast(request))]); shown = true; } finally { clearTimeout(late); if (this.session === session && !shown) { this.#clear(); this.cinema.menu(); } }
+    if (this.session !== session) return;
+    this.#seat(venue);
     this.#actors = new Actors(session.match, this.bodies); this.stage.scene.add(this.#actors.group);
     this.stage.setAmbience(request.kind === 'tutorial' ? 'dawn' : request.ambience);
-    const venue = request.kind === 'local' ? request.venue : 'copan'; await this.scenery.loadNear(venue, this.settings.quality); this.#venue = venue; this.#seat(venue);
+    // Les programmes graphiques se préparent sous l'écran de chargement : la première image de l'entrée est complète.
+    const slow = setTimeout(() => { if (this.session === session) ui?.showLoading(0.9); }, 120); try { if (!session.online) await this.#gathered(4000); await this.stage.warm(); } catch { /* préparés à l'affichage */ } finally { clearTimeout(slow); }
     if (this.session !== session) return;
+    ui?.hideLoading();
     this.#captureBall(true); this.#yaw = session.match.state.players[session.localId].team === 0 ? 0 : Math.PI;
-    this.follow.reset(); this.parts.controls?.reset(this.#yaw); if (this.parts.controls) this.parts.controls.enabled = true;
+    this.follow.reset(); this.parts.controls?.reset(this.#yaw); this.#ready = true;
     this.parts.ui?.matchStarted(request, session);
     this.parts.audio?.setScene('match', request.kind === 'local' ? request.venue : 'copan', this.stage.ambience);
+    // Contre le même adversaire, l'entrée est brève.
+    const pair = request.kind === 'local' ? `${request.rival ?? request.foeLevel}${request.mode}${request.venue}` : ''; const again = pair !== '' && pair === this.#last0; this.#last0 = pair;
+    if (!this.cinema.begin(session, request, this.#actors, again)) this.#go();
   }
+
+  /** La main passe au joueur. */
+  #go(): void { if (!this.session) return; this.#captureBall(true); this.parts.controls?.reset(this.#yaw); if (this.parts.controls) this.parts.controls.enabled = true; }
 
   /** Le public dépend du lieu et de la qualité ; il n'est reconstruit que si l'un des deux change. */
   #seat(venue: Venue): void {
     const n = { low: 120, medium: 260, high: 420 }[this.settings.quality]; const key = `${venue}${n}`;
-    if (key === this.#crowdKey) return; this.#crowdKey = key; this.#crowd?.dispose();
-    this.#crowd = new Crowd(this.crowdModels, audience(venue, this.scenery.group, n), { x: 0, z: 0 }); this.stage.scene.add(this.#crowd.group);
+    if (key === this.#crowdKey) return; this.#crowdKey = key; this.crowd?.dispose();
+    this.#venue = venue; this.crowd = new Crowd(this.crowdModels, audience(venue, this.scenery.group, n).filter((s) => s.role !== 'king' || !this.#king.children.length), { x: 0, z: 0 }); this.crowd.watch(this.#ball); this.stage.scene.add(this.crowd.group);
     this.#king.visible = venue === 'copan';
   }
   reseat(): void { this.#crowdKey = ''; this.#seat(this.#venue); }
@@ -97,15 +159,24 @@ export class App implements AppApi {
     s.beforeStep = (m) => tuto.beforeStep(m); tuto.start(s.match); return s;
   }
 
-  quit(): void { this.#clear(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); }
+  quit(): void { this.#clear(); this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); }
   pause(paused: boolean): void {
     if (!this.session) return;
-    if (!this.session.online) this.session.paused = paused;
-    if (this.parts.controls) this.parts.controls.enabled = !paused;
+    if (!this.session.online) { this.session.paused = paused; this.stage.idle = paused; }
+    if (this.parts.controls) this.parts.controls.enabled = !paused && !this.cinema.holds;
   }
-  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); void this.scenery.loadNear(this.#venue, this.settings.quality).then(() => this.#seat(this.#venue)); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) { this.session.timeScale = this.settings.gameSpeed; const k = this.session.match.config.assistScale; if (k && !this.#tuto) k[0] = this.settings.placementAssist; } }
+  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); this.#refresh(); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) { this.session.timeScale = this.settings.gameSpeed; const k = this.session.match.config.assistScale; if (k && !this.#tuto) k[0] = this.settings.placementAssist; } }
+
+  /** Applique qualité et motifs : décor et public tout de suite, corps au menu tout de suite, en partie à la suivante. */
+  #refresh(): void {
+    const look = `${this.settings.quality}${this.settings.teamPatterns}`; const changed = look !== this.#lookKey; this.#lookKey = look;
+    void this.scenery.loadNear(this.#want, this.settings.quality).then(() => { this.#seat(this.#want); });
+    if (changed) void this.#dress().then(() => { if (!this.session) this.cinema.recast(); });
+  }
+  #lookKey = '';
 
   #clear(): void {
+    this.stage.idle = false; this.cinema.leave();
     if (this.#actors) { this.#actors.dispose(); this.#actors = null; }
     this.#tuto?.dispose(); this.#tuto = null;
     this.session?.dispose(); this.session = null; if (this.parts.controls) this.parts.controls.enabled = false;
@@ -120,27 +191,35 @@ export class App implements AppApi {
   #events(ev: readonly MatchEvent[]): void {
     const s = this.session!; const m = s.match; this.#steps++;
     this.#actors!.capture(m); this.#captureBall(false);
-    const fx = this.#effects.dust; const b = m.state.ball;
+    const fx = this.#effects.dust; const b = m.state.ball; let over = false; const stone = ev.some((e) => e.type === 'surface' && e.what === 'macaw'); if (!stone) this.crowd?.events(ev, m);
     for (const e of ev) {
       const mine = 'player' in e && e.player === s.localId;
       switch (e.type) {
         case 'strike': {
           const k = e.quality === 'perfect' ? 1 : e.quality === 'good' ? 0.6 : 0.35;
-          this.#crowd?.hush(e.atMacaw);
-          if (mine) { this.follow.shake(0.35 + 0.5 * k); this.parts.controls?.rumble(0.3 + 0.7 * k, 60 + 90 * k); if (e.quality === 'perfect' && !s.online && !this.#calm.matches) this.#slowmo = 0.06; }
+          this.crowd?.hush(e.atMacaw);
+          if (mine) { this.follow.push(0.35 + 0.5 * k); this.parts.controls?.rumble(0.3 + 0.7 * k, 60 + 90 * k); if (e.quality === 'perfect' && !s.online && !this.#calm.matches) this.#slowmo = 0.06; }
           break;
         }
         case 'bounce': fx.burst(e.x, 0.06, e.z, Math.min(22, 5 + e.speed * 1.4), 0.7 + e.speed * 0.13, 0.26); break;
-        case 'surface': this.#crowd?.hush(false); if (e.speed > 2) fx.burst(b.x, b.y - 0.05, b.z, e.what === 'macaw' ? 30 : Math.min(12, e.speed), e.what === 'macaw' ? 3 : 1, 0.22); if (e.what === 'macaw') this.follow.shake(0.7); break;
+        case 'surface': this.crowd?.hush(false); if (e.what !== 'macaw' && e.speed > 2) fx.burst(b.x, b.y - 0.05, b.z, Math.min(12, e.speed), 1, 0.22); break;
         case 'dive': { const p = m.state.players[e.player]; fx.burst(p.x, 0.08, p.z, 10, 1.6, 0.4); break; }
-        case 'point': this.#crowd?.cheer(e.macaw >= 0 ? 1.3 : 0.6 + Math.min(0.5, this.#tension * 0.6)); this.#crowd?.hush(false); this.#actors!.pointScored(e.team, m, this.#time); break;
-        case 'serve': this.#crowd?.hush(false); this.#captureBall(true); if (!s.online || true) this.parts.controls?.reset(this.#yaw); break;
-        case 'over': this.#ended = true; this.parts.ui?.matchEnded(this.request!, s); if (this.parts.controls) this.parts.controls.enabled = false; break;
+        case 'point': this.crowd?.hush(false); break;
+        case 'serve': this.crowd?.hush(false); this.#captureBall(true); if (!s.online || true) this.parts.controls?.reset(this.#yaw); break;
+        case 'over': {
+          this.#ended = true; if (this.parts.controls) this.parts.controls.enabled = false; const request = this.request!; over = true;
+          if (!this.cinema.finish(() => { if (this.session === s) this.parts.ui?.matchEnded(request, s, true); })) this.parts.ui?.matchEnded(request, s);
+          break;
+        }
       }
     }
+    if (!over && !this.#ended) this.cinema.events(ev);
     const tuto = this.#tuto;
     if (tuto) { tuto.afterEvents(ev, m); if (tuto.done && !this.#ended) { this.#ended = true; s.paused = true; if (this.parts.controls) this.parts.controls.enabled = false; this.parts.ui?.matchEnded(this.request!, s); } }
-    if (ev.length) { this.parts.ui?.events(ev, s); this.parts.audio?.events(ev, s); }
+    if (stone) {
+      const kept = ev.slice(); const { x, y, z } = b;
+      this.cinema.onImpact(() => { if (this.session !== s) return; fx.burst(x, y - 0.05, z, 30, 3, 0.22); this.follow.shake(0.7); this.crowd?.events(kept, m); this.parts.ui?.events(kept, s); this.parts.audio?.events(kept, s); });
+    } else if (ev.length) { this.parts.ui?.events(ev, s); this.parts.audio?.events(ev, s); }
   }
 
   #frame(now: number): void {
@@ -148,34 +227,48 @@ export class App implements AppApi {
     this.stats.frame += (dt * 1000 - this.stats.frame) * 0.05;
     const s = this.session; const c = this.parts.controls; const cam = this.follow.camera; const hints = this.#hints;
     const t0 = performance.now();
-    if (s) {
+    // En ligne, le serveur n'attend pas : la partie avance même pendant le chargement.
+    if (s && !this.#ready && s.online) s.advance(dt, this.#read, NONE);
+    const cine = this.cinema; const cast = cine.before(dt);
+    if (s && this.#ready) {
       c?.poll(dt);
       if (this.#tuto) s.timeScale = this.#tuto.timeScale * this.settings.gameSpeed;
       let k = 1; if (this.#slowmo > 0) { this.#slowmo -= dt; k = 0.22; }
-      s.advance(dt * k, this.#read, this.#onEvents);
+      if (!s.online) k = Math.min(k, cine.rate);
+      if (!cine.holds) s.advance(dt * k, this.#read, this.#onEvents);
       if (this.session !== s) return;
       const st = s.match.state; this.#ball.lerpVectors(this.#prevBall, this.#curBall, s.alpha).add(s.ballOffset as THREE.Vector3);
-      this.#actors!.update(s.match, s.alpha, s.paused ? 0 : dt * k, this.#time, this.#ball);
-      const me = st.players[s.localId]; const root = this.#actors!.list[s.localId].root.position;
+      // Pendant une entrée ou une fin, les doublures donnent leur place aux corps ; la partie n'est ni lue ni modifiée.
+      const d = cine.puppets; const shown = d ?? s; if (d) this.#ball.set(d.ball.x, d.ball.y, d.ball.z); else cine.replay(this.#ball);
+      if (d) this.#actors!.update(d.match, 1, dt, cine.clock, this.#gaze.set(d.gaze.x, d.gaze.y, d.gaze.z)); else this.#actors!.update(s.match, s.alpha, s.paused ? 0 : dt * k, this.#time, this.#ball);
+      const me = st.players[s.localId]; const root = d ? this.#seen.set(me.x, 0, me.z) : this.#actors!.list[s.localId].root.position;
       const yaw = c && !AUTO ? c.yaw : this.#yaw;
-      this.follow.update(dt, this.#time, root, yaw, this.#ball, this.settings.wideCamera, this.settings.cameraShake);
-      hints.aimedMacaw = me.action === 'charge' && me.charge > 0.55 ? s.match.macawAimed(me, me.yaw) : -1; hints.offscreenBall = this.follow.offscreen(this.#ball);
+      // La caméra suit la course, pas le bassin qui va chercher la balle : le contact ne la bouscule pas.
+      const a = this.#actors!.list[s.localId]; const foot = d || s.online ? root : this.#seen.set(a.px + (a.x - a.px) * s.alpha, 0, a.pz + (a.z - a.pz) * s.alpha);
+      this.follow.update(dt, this.#time, foot, yaw, this.#ball, this.settings.wideCamera, this.settings.cameraShake);
+      const filmed = cine.after(dt, this.#ball, s);
+      hints.aimedMacaw = me.action === 'charge' && me.charge > 0.55 ? s.match.macawAimed(me, me.yaw) : -1; hints.offscreenBall = filmed ? null : this.follow.offscreen(this.#ball);
       this.#hip.copy(root).setY(root.y + 0.9).project(cam); hints.playerX = (this.#hip.x + 1) / 2; hints.playerY = (1 - this.#hip.y) / 2;
-      this.#effects.update(s.paused ? 0 : dt * k, s, this.#ball, cam, this.settings, hints.aimedMacaw >= 0 ? MACAWS[hints.aimedMacaw] : null, k);
+      this.#effects.update(s.paused ? 0 : dt * k, shown, this.#ball, cam, this.settings, hints.aimedMacaw >= 0 ? MACAWS[hints.aimedMacaw] : null, k);
       this.#effects.target(this.#tuto?.target ?? null, this.#tuto?.help() ?? false, this.#time);
       const near = Math.max(st.score[0], st.score[1]) >= s.match.pointsToWin - 1 || st.golden;
       const want = Math.min(1, st.rallyTouches * 0.085 + (near ? 0.35 : 0)); this.#tension += (want - this.#tension) * Math.min(1, dt * 1.6);
     } else {
       this.#effects.target(null, false, 0);
-      const a = this.#calm.matches ? 0 : this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4);
+      if (cast) {
+        const p = cast.p; this.#ball.set(p.ball.x, p.ball.y, p.ball.z);
+        cast.actors.update(p.match, 1, dt, cine.clock, this.#gaze.set(p.gaze.x, p.gaze.y, p.gaze.z)); this.#effects.update(dt, p, this.#ball, cam, this.settings, null, 1);
+      }
+      if (!cine.after(dt, this.#ball, null)) { const a = this.#calm.matches ? 0 : this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4); }
     }
     this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; this.#listener.yaw = c?.yaw ?? 0;
-    this.#crowd?.update(dt, this.#tension);
-    this.parts.audio?.frame(dt, s, this.#tension, this.#listener);
-    this.parts.ui?.frame(dt, s, hints);
+    this.crowd?.update(dt, this.#tension);
+    this.parts.audio?.frame(dt, this.#ready ? s : null, this.#tension, this.#listener);
+    this.parts.ui?.frame(dt, this.#ready ? s : null, hints);
     const t1 = performance.now(); this.stats.sim += (t1 - t0 - this.stats.sim) * 0.05;
     this.stage.render(); this.stats.draw += (performance.now() - t1 - this.stats.draw) * 0.05;
     this.stage.adapt(dt); void sideOf;
   }
   get steps(): number { return this.#steps; }
 }
+const NONE = (): void => { /* rien n'est affiché */ };

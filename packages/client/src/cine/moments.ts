@@ -1,0 +1,44 @@
+/** Plans brefs pendant le match, toujours dans la pause qui suit un point. */
+import { MACAWS } from '@pitz/game-core';
+import type { ClipName } from '../app/contracts.ts';
+import type { Scene } from './director.ts';
+import { around, people, rail, type Subject } from './moves.ts';
+import type { Set } from './set.ts';
+import { say } from './texts.ts';
+
+const CHEERS: readonly ClipName[] = ['cheer-arms', 'cheer-chest', 'cheer-jump', 'cheer-kneel'];
+/** Durée, en secondes, de l'approche de la balle rejouée avant le choc sur un ara (jeu local). */
+export const REPLAY = 0.7;
+let turn = 0;
+const near = (d: number): number => Math.max(-1, Math.min(1, d));
+
+export function pointScene(s: Set, hero: number, time: number, last: { rival: number; golden: boolean } | null, end: (k: boolean) => void): Scene {
+  const h = s.heads; turn++; const side = turn % 2 ? 1 : -1; const cut = last ? time * 0.5 : time;
+  const celebrate = around(h[hero], { dist: [2.9, 2.45], az: [34 * side, 20 * side], up: [-0.45, -0.32], aim: [-0.2, -0.12], shift: 0.12 * side, fov: 40, blur: 0.8, crew: h });
+  s.act(hero, CHEERS[turn % CHEERS.length]); if (last) s.act(last.rival, 'stand-proud', { loop: true });
+  return {
+    kind: 'point', end, cues: [{ at: 0, run: () => { s.show({}); } }, ...(last ? [{ at: cut, run: () => { s.show({ title: say(last.golden ? 'match.golden' : 'match.point') }); s.sound('drum'); s.hush(true); } }] : [])],
+    shots: [{ time: cut, move: celebrate },
+      // Balle de match : celui qui n'a plus droit à l'erreur.
+      ...(last ? [{ time: time - cut, move: around(h[last.rival], { dist: [1.7, 1.5], az: [-24 * side, -18 * side], up: -0.05, aim: -0.12, shift: 0.3, fov: 32, blur: 1, exposure: s.dawn && last.rival >= h.length / 2 ? 1.5 : 1, crew: h }) }] : [])],
+  };
+}
+
+/** Tête d'ara touchée : gros plan sur la pierre, puis sur le joueur. `slow` : le premier plan est ralenti. */
+export function macawScene(s: Set, hero: number, index: number, ball: Subject, slow: boolean, pause: number, end: (k: boolean) => void): Scene {
+  const h = s.heads; const m = MACAWS[index]; const sx = Math.sign(m.x); const zs = m.z > 0 ? -1 : 1; const first = slow ? 1.75 : pause * 0.42; const aim: Subject = { x: m.x, y: m.y, z: m.z, yaw: 0 };
+  // De profil : l'œil et le bec d'un côté, la balle qui arrive de l'allée de l'autre.
+  const beak: Subject = { x: m.x - sx * 0.42, y: m.y + 0.04, z: m.z, yaw: 0 };
+  const track = rail([[m.x - sx * 1.5, m.y + 0.3, m.z + zs * 3.0], [m.x - sx * 1.05, m.y + 0.16, m.z + zs * 2.3]], beak, { fov: [38, 33], blur: 0.9, exposure: s.dawn ? (sx > 0 ? 2.1 : 1.3) : 1 });
+  s.act(hero, 'point-at-macaw', { lookAt: aim });
+  return {
+    kind: 'macaw', end,
+    cues: [{ at: 0, run: () => { s.show({}); } }, { at: slow ? REPLAY : 0.02, run: () => { s.show({ title: say('macaw'), subtitle: say('macaw.sub') }); s.cheer(1.6); } }, { at: first, run: () => { s.show({}); s.cheer(1.6); } }, { at: first + (slow ? 0.85 : 0.1), run: () => { s.act(hero, 'cheer-jump'); } }],
+    shots: [
+      // Le regard penche un peu vers la balle qui repart, sans quitter la pierre.
+      { time: first, ease: 'out', move: (v, u, t) => { track(v, u, t); const k = 0.1; v.tx += near(ball.x - m.x) * k; v.ty += near(ball.y - m.y) * k; v.tz += near(ball.z - m.z) * k; } },
+      ...(slow ? [{ time: 0.95, move: people(s.dawn) }] : []),
+      { time: (slow ? 1.35 : pause * 0.58), move: around(h[hero], { dist: [3.2, 3.8], az: [-20, 14], up: [-0.8, -0.6], aim: [-0.16, -0.05], shift: 0, fov: 42, blur: 0.6, crew: h }) },
+    ],
+  };
+}

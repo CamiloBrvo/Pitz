@@ -45,6 +45,14 @@ En ligne, le serveur juge la frappe au tick déclaré par le client, dans une li
 - `WebGPURenderer` et TSL, bascule WebGL 2. Plan B : `WebGLRenderer`.
 - Point de contrôle à l'étape 1 : mesurer les deux modes. Des utilisateurs signalent des lenteurs de `WebGPURenderer` avec des milliers d'objets séparés ; instances et lots sont donc obligatoires.
 
+## Cinématiques (`packages/client/src/cine/`)
+- `Director` joue une `Scene` : des plans (`Shot`), chacun une fonction qui remplit une `View` (caméra, point visé, focale, mise au point), et des repères datés (`Cue`) pour gestes, sons et textes. Rien n'est alloué par image. Une scène `hold` garde son dernier plan (menu, écran de fin).
+- `Cinema` choisit la scène selon les réglages et rend la main. Il ne modifie jamais la partie : entrée et fin utilisent des **doublures** (`Puppets`), un `Match` jamais simulé que `Actors` affiche à la place du vrai. En local l'entrée retient la partie (`Cinema.holds`) ; en ligne il n'y a pas d'entrée et aucun ralenti.
+- `moves.ts` : `rail`, `around` (cadre un sujet vivant à une place donnée de l'image), `pair`. À l'aube le soleil vient du nord : un visage tourné vers le nord est éclairé.
+- `FollowCamera.blend` et `arrive` raccordent les plans au jeu. Au-delà de 9 m, la coupe est franche.
+- Réglage `cinematics` : `full`, `short`, `off`. Mouvements réduits : plans fixes, entrées brèves.
+- Adresse : `?cine=0` coupe tout, `?cine=full` force tout, `?cine=menu|entrance|short|point|matchpoint|macaw|victory|defeat` montre une scène, avec `&amb=noon`, `&venue=village`, `&mode=duel`, `&rival=`. `?auto` coupe les scènes, sauf avec `cine=full`.
+
 ## Réseau
 - WebSocket simple (`ws`), sans Colyseus (D-18). `Hub` gère les salons sans connaître ni sockets ni horloge, `Arbiter` le match, `protocol.ts` les messages.
 - Le client simule en avance. Une commande en retard de 250 ms au plus est rejugée à son propre pas : le serveur revient à l'état d'alors et rejoue. Un point n'est annoncé qu'une fois définitif.
