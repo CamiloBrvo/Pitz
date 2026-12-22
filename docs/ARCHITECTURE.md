@@ -15,7 +15,7 @@ joueur distant ──────────────┘
 | `client` | rendu, caméra, contrôles, interface, son, prédiction | décider d'un point |
 | `server` | salons, arbitrage, validation des entrées | logique de jeu propre |
 
-## API de `game-core` (prévue, étape 1)
+## API de `game-core`
 ```ts
 createMatch(config: MatchConfig, seed: number): Match
 match.step(inputs: readonly PlayerInput[]): void   // avance de 1/60 s
@@ -23,12 +23,15 @@ match.state: Readonly<MatchState>                  // lu par le rendu
 match.events: readonly MatchEvent[]                // frappe, rebond, faute, point
 match.snapshot() / match.restore(snapshot)         // réseau et tests
 ```
+`state` contient toute la vérité : restaurer un instantané puis rejouer les mêmes commandes redonne les mêmes pas au bit près, contacts compris. Rapier repart donc de `state` à chaque pas (`physics.ts`) ; rien ne doit dépendre du passé du monde. Un champ ajouté à `MatchState` doit l'être aussi dans `protocol.ts` : un test échoue sinon.
+Les commandes non finies ou absentes valent neutre.
+
 `PlayerInput` est celui de la section 12 du prompt.
 
 ## Frappe
 1. L'appui est daté par le tick. L'écart avec le moment idéal donne parfait (±50 ms), bon (±110 ms) ou raté.
 2. Placement, moment et orientation des hanches donnent une vitesse cible et une erreur.
-3. Impulsion = masse × (vitesse cible − vitesse actuelle). La collision du corps n'intervient pas.
+3. La balle prend la vitesse cible, ce qui équivaut à l'impulsion masse × (vitesse cible − vitesse actuelle). La collision du corps n'intervient pas.
 4. À 60 Hz un tick vaut 16,7 ms : la fenêtre parfaite fait 6 ticks.
 
 En ligne, le serveur juge la frappe au tick déclaré par le client, dans une limite bornée. Sinon 100 ms de latence mangeraient toute la fenêtre parfaite.
@@ -43,8 +46,10 @@ En ligne, le serveur juge la frappe au tick déclaré par le client, dans une li
 - Point de contrôle à l'étape 1 : mesurer les deux modes. Des utilisateurs signalent des lenteurs de `WebGPURenderer` avec des milliers d'objets séparés ; instances et lots sont donc obligatoires.
 
 ## Réseau
-- Étape 2 : deux onglets sur la même machine, WebSocket simple, sans salon.
-- Étape 7 : comparaison Colyseus / WebSocket, puis salons, reconnexion, compensation de latence.
+- WebSocket simple (`ws`), sans Colyseus (D-18). `Hub` gère les salons sans connaître ni sockets ni horloge, `Arbiter` le match, `protocol.ts` les messages.
+- Le client simule en avance. Une commande en retard de 250 ms au plus est rejugée à son propre pas : le serveur revient à l'état d'alors et rejoue. Un point n'est annoncé qu'une fois définitif.
+- Coupure : un bot joue, la place attend 30 s. `start.game` numérote les parties, pour distinguer une reprise d'une revanche ; la fin d'une partie est renvoyée à celui qui l'a manquée.
+- Changer le format d'une image ou d'un message impose d'augmenter `PROTOCOL`.
 
 ## Versions relevées sur npm le 22/12/2026
 
@@ -59,4 +64,4 @@ En ligne, le serveur juge la frappe au tick déclaré par le client, dans une li
 | ws | 8.23.4 | MIT |
 | @gltf-transform/cli | 4.5.1 | MIT |
 
-Rien n'est encore installé. Les versions seront figées par `package-lock.json` à l'étape 1.
+Versions figées par `package-lock.json`.

@@ -1,7 +1,7 @@
 /** Protocole partagé par le serveur et le client. Aucune dépendance à Node ni au DOM. */
 import type { Action, MatchConfig, MatchEvent, MatchState, ModeName, Phase, PlayerInput, StrikeKind, Team } from '@pitz/game-core';
 
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 export const PORT = 5185;
 /** Une image d'état tous les deux pas : 30 Hz. */
 export const SNAPSHOT_EVERY = 2;
@@ -37,7 +37,8 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: 'seat'; token: string }
   | { t: 'room'; code: string | null; you: number; playing: boolean; players: SeatInfo[] }
-  | { t: 'start'; seat: number; config: MatchConfig; names: string[] }
+  /** `game` change à chaque partie : au retour d'une coupure, le client sait s'il reprend la même. */
+  | { t: 'start'; game: number; seat: number; config: MatchConfig; names: string[] }
   | { t: 'ev'; e: MatchEvent[] }
   | { t: 'msg'; from: string; m: QuickMessage }
   | { t: 'err'; code: ErrorCode };
@@ -154,11 +155,11 @@ export class SnapshotWriter {
     this.#o = 0; this.#tick = s.tick;
     this.#u8(BIN_SNAPSHOT); this.#u32(s.tick);
     this.#u8(PHASES.indexOf(s.phase) | (s.golden ? 4 : 0) | (s.tossed ? 8 : 0) | (s.lastTouchHip ? 16 : 0) | (s.direct ? 32 : 0) | (s.half << 6) | (s.serving << 7));
-    this.#u8(team3(s.winner) | (team3(s.lastTouchTeam) << 2) | (team3(c.winner) << 4) | (c.over ? 64 : 0));
+    this.#u8(team3(s.winner) | (team3(s.lastTouchTeam) << 2) | (team3(c.winner) << 4) | (c.over ? 64 : 0) | (s.tossHeld ? 128 : 0));
     this.#ago(s.phaseTick); this.#u8(s.score[0]); this.#u8(s.score[1]); this.#u8(c.score[0]); this.#u8(c.score[1]);
     this.#u32(s.clockTicks); this.#u8(s.server); this.#u8(s.serveCount[0]); this.#u8(s.serveCount[1]);
     this.#u8(s.touches); this.#u8(s.bounces); this.#u8(s.lastTouchPlayer + 1); this.#ago(s.lastTouchTick); this.#ago(s.lastBounceTick);
-    this.#u8(s.stillTicks); this.#u16(s.rallyTouches); this.#u32(s.rng.s >>> 0);
+    this.#u8(s.stillTicks); this.#u16(s.contacts); this.#u16(s.rallyTouches); this.#u32(s.rng.s >>> 0);
     const b = s.ball;
     this.#f(b.x); this.#f(b.y); this.#f(b.z); this.#f(b.vx); this.#f(b.vy); this.#f(b.vz); this.#f(b.wx); this.#f(b.wy); this.#f(b.wz);
     this.#u8(s.players.length);
@@ -210,12 +211,12 @@ export class SnapshotReader {
     s.direct = (k & 32) !== 0; s.half = ((k >> 6) & 1) as Team; s.serving = (k >> 7) as Team;
     k = u8();
     const c = this.confirmed;
-    s.winner = untrio(k & 3); s.lastTouchTeam = untrio((k >> 2) & 3); c.winner = untrio((k >> 4) & 3); c.over = (k & 64) !== 0;
+    s.winner = untrio(k & 3); s.lastTouchTeam = untrio((k >> 2) & 3); c.winner = untrio((k >> 4) & 3); c.over = (k & 64) !== 0; s.tossHeld = (k & 128) !== 0;
     s.phaseTick = ago(); s.score[0] = u8(); s.score[1] = u8(); c.score[0] = u8(); c.score[1] = u8();
     s.clockTicks = v.getUint32(o); o += 4;
     s.server = u8(); s.serveCount[0] = u8(); s.serveCount[1] = u8();
     s.touches = u8(); s.bounces = u8(); s.lastTouchPlayer = u8() - 1; s.lastTouchTick = ago(); s.lastBounceTick = ago();
-    s.stillTicks = u8(); s.rallyTouches = u16(); s.rng.s = v.getInt32(o); o += 4;
+    s.stillTicks = u8(); s.contacts = u16(); s.rallyTouches = u16(); s.rng.s = v.getInt32(o); o += 4;
     const b = s.ball;
     b.x = f(); b.y = f(); b.z = f(); b.vx = f(); b.vy = f(); b.vz = f(); b.wx = f(); b.wy = f(); b.wz = f();
     if (u8() !== s.players.length) throw new Error('image illisible');

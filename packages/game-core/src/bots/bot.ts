@@ -9,6 +9,14 @@ import type { BallState, PlayerInput, PlayerState } from '../types.ts';
 const S = PLAYERS.strike;
 const HISTORY = 40;
 const RAD = Math.PI / 180;
+/** Écart de distance (m) sous lequel deux partenaires sont à égalité devant une balle. */
+const TIE = 0.3;
+/** Un partenaire qui arme sa frappe à moins de cette distance (m) a pris la balle. */
+const TAKING = 1.7;
+
+function copyBall(d: BallState, s: Readonly<BallState>): void {
+  d.x = s.x; d.y = s.y; d.z = s.z; d.vx = s.vx; d.vy = s.vy; d.vz = s.vz; d.wx = s.wx; d.wy = s.wy; d.wz = s.wz;
+}
 
 export type Style = 'balanced' | 'precise' | 'patient' | 'wild';
 
@@ -34,7 +42,12 @@ export class Bot {
   #shot: Shot | null = null;
   #releaseTick = -1;
   #serveAt = 0;
-  #mine = true;
+  #mine = false;
+  /** Vrai tant que personne n'est désigné pour cette balle. */
+  #undecided = true;
+  #lastThought = -1;
+  /** Balle qui vient dans notre camp mais trop haute pour être jouée : on court quand même vers sa chute. */
+  #chasing = false; #chaseX = 0; #chaseZ = 0;
   style: Style = 'balanced';
 
   constructor(id: number, level: BotLevel, seed: number) {
@@ -44,7 +57,10 @@ export class Bot {
 
   think(match: Match): PlayerInput {
     const s = match.state; const me = s.players[this.id]; const o = this.#out; const cfg = BOTS[this.level];
-    Object.assign(this.#seen[s.tick % HISTORY], s.ball);
+    // Un bot qui prend une place en cours de match n'a rien vu avant : il part de la balle présente.
+    if (s.tick !== this.#lastThought + 1) for (const b of this.#seen) copyBall(b, s.ball);
+    this.#lastThought = s.tick;
+    copyBall(this.#seen[s.tick % HISTORY], s.ball);
     o.tick = s.tick; o.moveX = o.moveZ = 0; o.dive = false; o.sprint = false; o.callBall = false; o.strike = false;
     o.aimYaw = me.team === 0 ? 0 : Math.PI;
     if (s.phase === 'over' || s.phase === 'pause') { this.#meetTick = -1; this.#shot = null; return o; }
@@ -63,7 +79,7 @@ export class Bot {
     const delay = serving ? 0 : Math.min(this.#delay, s.tick - 1);
     const touch = s.lastTouchTick;
     if (touch !== this.#lastSeenTouch && s.tick - touch >= delay) {
-      this.#lastSeenTouch = touch; this.#shot = null; this.#releaseTick = -1;
+      this.#lastSeenTouch = touch; this.#shot = null; this.#releaseTick = -1; this.#meetTick = -1; this.#undecided = true;
       this.#errX = gauss(this.#rng) * cfg.positionError; this.#errZ = gauss(this.#rng) * cfg.positionError;
       this.#errT = gauss(this.#rng) * msToTicks(cfg.timingSigmaMs);
     }
@@ -71,7 +87,12 @@ export class Bot {
 
     const comingToUs = this.#meetTick > 0;
     this.#mine = comingToUs && this.#amClosest(match, me);
-    if (!this.#mine) { this.#cover(match, me); return o; }
+    if (comingToUs) this.#undecided = false;
+    if (!this.#mine) {
+      if (this.#chasing && !comingToUs && this.#nearestTo(match, me, this.#chaseX, this.#chaseZ)) this.#goTo(me, this.#chaseX, this.#chaseZ, 20);
+      else this.#cover(match, me);
+      return o;
+    }
 
     const left = this.#meetTick - s.tick;
     // Se placer légèrement derrière la balle, hanche décalée.
@@ -89,9 +110,9 @@ export class Bot {
       if (s.tick < this.#releaseTick) o.strike = this.#releaseTick - s.tick <= chargeTicks;
       else if (s.tick > this.#releaseTick + 14) { this.#releaseTick = -1; this.#meetTick = -1; this.#errT *= 0.6; }
     }
-    // Balle trop loin et basse : plongeon.
+    // Balle trop loin et basse : plongeon. Jamais juste après une frappe qu'il a entendue sans avoir encore suivi la balle.
     const b = this.#seen[(s.tick - delay + HISTORY * 4) % HISTORY];
-    if (left > 4 && left < 22 && gap > 1.5 && gap < 3.2 && this.#meetY < 1.1 && me.stamina > 20 && b.y < 2.4) {
+    if (touch === this.#lastSeenTouch && left > 4 && left < 22 && gap > 1.5 && gap < 3.2 && this.#diveHelps(gap, left) && this.#meetY < 1.1 && me.stamina > 20 && b.y < 2.4) {
       o.dive = true; o.strike = false; this.#releaseTick = -1;
       o.moveX = (this.#meetX - me.x) / gap; o.moveZ = (this.#meetZ - me.z) / gap;
     }
@@ -104,8 +125,9 @@ export class Bot {
     const seen = this.#seen[(s.tick - delay + HISTORY * 4) % HISTORY];
     const path = this.#path.run(seen, 3);
     const already = halfAt(seen.z) === me.team ? s.bounces : 0;
-    const cannot = s.lastTouchPlayer === me.id && s.lastTouchTeam === me.team && s.touches > 0 && match.playersPerTeam > 1;
-    this.#meetTick = -1;
+    // Jamais deux fois de suite, ni au-delà des touches permises : en duel, il doit laisser partir sa propre balle.
+    const cannot = s.lastTouchTeam === me.team && s.touches > 0 && (s.lastTouchPlayer === me.id || s.touches >= match.maxTouches);
+    this.#meetTick = -1; this.#chasing = false;
     if (cannot) return;
     let best = -1; let bestCost = 1e9;
     for (let i = delay + 1; i < path.length; i++) {
@@ -121,22 +143,56 @@ export class Bot {
       const cost = lateness * 3 + Math.abs(y - S.hipHeight) * 60 + have * 0.12;
       if (cost < bestCost) { bestCost = cost; best = i; }
     }
-    if (best < 0) return;
+    if (best < 0) {
+      const last = path.length - 1; const z = path.z[last];
+      if (z * d > 0.3 && path.bounces[last] + already < 2) {
+        // À côté de la chute, pas dessous : la tête est une faute.
+        this.#chasing = true; this.#chaseX = path.x[last] + (me.x < path.x[last] ? -0.7 : 0.7); this.#chaseZ = z;
+      }
+      return;
+    }
     this.#meetTick = s.tick + best - delay;
     this.#meetX = path.x[best]; this.#meetZ = path.z[best]; this.#meetY = path.y[best];
   }
 
-  /** Un seul joueur va sur la balle : celui qui peut la jouer et en est le plus près. */
+  #nearestTo(match: Match, me: PlayerState, x: number, z: number): boolean {
+    const mine = Math.hypot(x - me.x, z - me.z);
+    for (const p of match.state.players) {
+      if (p.team !== me.team || p.id === me.id) continue;
+      const his = Math.hypot(x - p.x, z - p.z);
+      if (his < mine || (his === mine && p.id < me.id)) return false;
+    }
+    return true;
+  }
+
+  /** Un plongeon ne sert que si la course n'arrive pas à temps et que le plongeon, lui, arrive. */
+  #diveHelps(gap: number, left: number): boolean {
+    const n = Math.min(left, PLAYERS.dive.durationTicks);
+    const slide = PLAYERS.dive.speed * DT * (n - (n * n) / (2 * PLAYERS.dive.durationTicks));
+    return gap - PLAYERS.runSpeed * left * DT > S.reach * 0.5 && gap - slide < PLAYERS.dive.reach + 0.5;
+  }
+
+  /**
+   * Un seul joueur va sur la balle : le plus près. Presque à égalité, le premier de l'équipe (l'humain en solo) la prend,
+   * et le choix tient jusqu'à la touche suivante sauf écart net. Un partenaire déjà en train de frapper la garde.
+   */
   #amClosest(match: Match, me: PlayerState): boolean {
     const s = match.state;
     if (s.phase === 'serve') return s.server === this.id;
+    const left = this.#meetTick - s.tick;
     for (const p of s.players) {
       if (p.team !== me.team || p.id === me.id) continue;
       if (s.lastTouchPlayer === p.id && s.touches > 0) continue;
       if (p.calling > 0) return false;
-      const mine = Math.hypot(this.#meetX - me.x, this.#meetZ - me.z) - (this.#mine ? 0.7 : 0);
+      const mine = Math.hypot(this.#meetX - me.x, this.#meetZ - me.z);
       const his = Math.hypot(this.#meetX - p.x, this.#meetZ - p.z);
-      if (his < mine || (his === mine && p.id < me.id)) return false;
+      const busy = me.action === 'charge' || me.action === 'swing';
+      if (!busy && his < TAKING && (p.action === 'charge' || p.action === 'swing')) return false;
+      // Il n'y sera pas à temps, moi si.
+      const spare = (d: number): number => left - Math.max(0, d - S.reach) / PLAYERS.runSpeed / DT;
+      if (spare(his) < -6 && spare(mine) >= 0) continue;
+      const margin = this.#undecided ? (me.id < p.id ? TIE : -TIE) : this.#mine ? TIE * 2 : -TIE * 2;
+      if (his < mine - margin) return false;
     }
     return true;
   }
@@ -195,7 +251,7 @@ export class Bot {
     // Sinon, plusieurs tirs candidats comparés par leur utilité.
     let best: Shot = { yaw: forward, charge: 0.7, score: -1e9, macaw: false };
     const b = this.#trialBall;
-    const n = this.level === 'villager' ? 3 : 14;
+    const n = this.level === 'villager' ? 3 : 22;
     for (let i = 0; i < n; i++) {
       const slope = random(r) < cfg.slopeUse;
       const yaw = forward + (this.level === 'villager' ? gauss(r) * 0.06 : (random(r) - 0.5) * (slope ? 1.5 : 0.7));

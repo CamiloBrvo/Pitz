@@ -1,5 +1,6 @@
 {
   "radius": 0.28,
+  "wallGap": 0.4,
   "runSpeed": 4.6,
   "sprintSpeed": 6.4,
   "chargeSpeedFactor": 0.72,
@@ -11,6 +12,7 @@
     "dive": 12,
     "strike": 3,
     "recoverPerSec": 9,
+    "recoverPerPoint": 25,
     "tiredBelow": 30,
     "tiredSpeedFactor": 0.85,
     "tiredErrorFactor": 1.5

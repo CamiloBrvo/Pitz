@@ -75,6 +75,8 @@ export class NetSession implements GameSession {
   #jitter = 1;
   #started = false;
   #gone = false;
+  /** La fin n'est annoncée qu'une fois, même si le serveur la répète après une coupure. */
+  #ended = false;
 
   constructor(wire: Wire, config: MatchConfig, localId: number, names: readonly string[]) {
     this.#wire = wire; this.localId = localId; this.names = names;
@@ -129,7 +131,8 @@ export class NetSession implements GameSession {
   }
 
   advance(dt: number, read: (out: PlayerInput) => void, onEvents: (events: readonly MatchEvent[]) => void): void {
-    if (this.#gone || !this.#started) return;
+    // Au retour d'une coupure, l'heure du serveur est inconnue jusqu'à la première image : calculer sans elle bloquerait tout.
+    if (this.#gone || !this.#started || Number.isNaN(this.#clock) || !Number.isFinite(dt)) return;
     const sim = this.#sim;
     let gap = this.#target() - (sim.state.tick + this.#acc);
     if (Math.abs(gap) > JUMP_TICKS && this.#image) { this.#reconcile(Math.floor(this.#target())); this.#acc = 0; gap = 0; }
@@ -260,6 +263,7 @@ export class NetSession implements GameSession {
   }
 
   #fresh(e: MatchEvent, sure: boolean): boolean {
+    if (e.type === 'over') { if (this.#ended) return false; this.#ended = true; }
     if (official(e)) return true;
     const id = who(e); const width = near(e);
     for (const m of this.#emitted) {

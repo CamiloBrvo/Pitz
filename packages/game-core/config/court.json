@@ -5,5 +5,5 @@
   "upperWall": { "height": 0.9 },
   "macaw": { "height": 0.8, "width": 0.7, "depth": 0.6, "x": 8.55, "z": [-13.2, 0, 13.2] },
   "building": { "length": 26, "width": 7, "height": 6 },
-  "serveZ": 10
+  "serveZ": 9.5
 }

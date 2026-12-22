@@ -164,6 +164,9 @@ export class Room {
   #next = 0;
   #changed: number;
   #overAt = 0;
+  #games = 0;
+  /** Fin de la dernière partie, pour un joueur coupé à ce moment-là. */
+  #end: { event: string; image: Uint8Array<ArrayBuffer> } | null = null;
   /** Octets d'état envoyés à chaque joueur, pour la mesure. */
   sent = 0;
 
@@ -196,14 +199,19 @@ export class Room {
     s.client = c; s.lostAt = 0; c.room = this; c.seat = seat;
     if (old) { old.room = null; old.fail('replaced'); }
     if (this.game) this.#startFor(seat);
+    if (this.#end) { c.link.send(this.#end.event); c.link.send(this.#end.image); }
     this.#announce();
   }
 
   ready(c: Client, value: boolean): void {
     if (this.game) return;
     this.seats[c.seat].ready = value; this.#changed = this.#hub.now;
-    this.#announce();
-    if (this.seats.every((s) => !s.human || s.ready || !s.client) && this.seats.some((s) => s.ready && s.client)) this.#start();
+    this.#announce(); this.#startIfReady();
+  }
+
+  /** Aussi après un départ : ceux qui restent n'attendent plus personne. */
+  #startIfReady(): void {
+    if (!this.game && this.seats.every((s) => !s.human || s.ready || !s.client) && this.seats.some((s) => s.ready && s.client)) this.#start();
   }
 
   /** Change de camp si une place y est libre. Sans effet pendant une partie ou dans un salon public. */
@@ -220,7 +228,7 @@ export class Room {
   say(c: Client, m: (typeof QUICK_MESSAGES)[number]): void { this.#all({ t: 'msg', from: this.seats[c.seat].name, m }); }
 
   /** Départ volontaire : la place est rendue tout de suite. */
-  leave(c: Client): void { this.#vacate(c.seat); c.room = null; c.seat = -1; this.#announce(); }
+  leave(c: Client): void { this.#vacate(c.seat); c.room = null; c.seat = -1; this.#announce(); this.#startIfReady(); }
 
   lost(c: Client): void {
     const s = this.seats[c.seat];
@@ -253,14 +261,14 @@ export class Room {
       this.seats.map((s) => s.human), o.botLevel ?? 'warrior', o.seed?.() ?? randomInt(2 ** 31),
     );
     this.seats.forEach((s, i) => { s.ready = false; if (s.human && !s.client) this.game!.release(i, false); });
-    this.#next = this.#hub.now; this.#overAt = 0;
+    this.#next = this.#hub.now; this.#overAt = 0; this.#games++; this.#end = null;
     for (let i = 0; i < this.seats.length; i++) this.#startFor(i);
     this.#announce();
   }
 
   #startFor(i: number): void {
     const c = this.seats[i].client; const g = this.game!;
-    c?.send({ t: 'start', seat: i, config: g.match.config, names: this.#names() });
+    c?.send({ t: 'start', game: this.#games, seat: i, config: g.match.config, names: this.#names() });
     c?.link.send(g.snapshot());
   }
 
@@ -268,7 +276,7 @@ export class Room {
   update(now: number): boolean {
     for (let i = 0; i < this.seats.length; i++) {
       const s = this.seats[i];
-      if (s.human && !s.client && now - s.lostAt > (this.#hub.options.resumeMs ?? RESUME_MS)) { this.#vacate(i); this.#announce(); }
+      if (s.human && !s.client && now - s.lostAt > (this.#hub.options.resumeMs ?? RESUME_MS)) { this.#vacate(i); this.#announce(); this.#startIfReady(); }
     }
     if (this.humans === 0) return false;
     const g = this.game;
@@ -284,7 +292,11 @@ export class Room {
       g.step(this.#out);
       if (g.snapshotDue) this.#broadcast(g);
     }
-    if (g.confirmed.over && !this.#overAt) this.#overAt = now;
+    if (g.confirmed.over && !this.#overAt) {
+      this.#overAt = now;
+      const over: MatchEvent = { type: 'over', tick: g.final, winner: g.confirmed.winner! };
+      this.#end = { event: JSON.stringify({ t: 'ev', e: [over] } satisfies ServerMessage), image: g.snapshot() };
+    }
     if (this.#overAt && now - this.#overAt > REMATCH_MS) {
       this.#broadcast(g); g.dispose(); this.game = null; this.#changed = now; this.#announce();
     }

@@ -3,11 +3,15 @@
     "maxPerTeam": 3,
     "allowConsecutiveBySamePlayer": false,
     "sameActionWindowMs": 250,
+    "retouchDelayMs": 365,
+    "bodyAfterTouchMs": 230,
+    "midlineReachM": 0.6,
     "bodyContactCounts": true
   },
   "bounces": {
     "maxInOwnHalf": 1,
-    "resetOnTeamTouch": false
+    "resetOnTeamTouch": false,
+    "rollAsBounceMs": 250
   },
   "legalStrikeParts": [
     "hip"
@@ -31,9 +35,11 @@
   "serve": {
     "servedBy": "teamThatLostPoint",
     "handTossAllowed": true,
+    "minHoldMs": 500,
     "maxServeTimeSec": 10,
     "firstServe": "coinToss"
   },
+  "pauseAfterPointMs": 2600,
   "points": {
     "secondBounce": 1,
     "backLine": 1,
@@ -44,6 +50,10 @@
     "distanceFromCenterM": 20,
     "maxHeightM": 3.0,
     "requiresBounceInOpponentHalf": false
+  },
+  "sideOut": {
+    "pastWallM": 0.35,
+    "pastAlleyEndM": 0.15
   },
   "macaw": {
     "scoringTargets": [

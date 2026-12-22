@@ -1,10 +1,11 @@
-import { DT, PHYSICS, PLAYERS, RULES, msToTicks } from './config.ts';
+import { COURT, DT, PHYSICS, PLAYERS, RULES, msToTicks } from './config.ts';
 import {
   ALLEY_X, ALLEY_Z, BACK_Z, END_X, MACAWS, SLOPE_X, canScoreOn, dirX, dirZ, halfAt, other, sideOf, wrap, yawTo,
 } from './court.ts';
 import { BallWorld } from './physics.ts';
 import { elevationFor } from './predict.ts';
 import { gauss, random } from './rng.ts';
+import { NO_INPUT } from './types.ts';
 import type {
   MatchConfig, MatchEvent, MatchState, PlayerInput, PlayerState, PointReason, Quality, StrikeKind, Team,
 } from './types.ts';
@@ -15,9 +16,14 @@ const PERFECT = msToTicks(S.windowsMs.perfect);
 const GOOD = msToTicks(S.windowsMs.good);
 const POOR = msToTicks(S.windowsMs.poor);
 const SAME_ACTION = msToTicks(RULES.touches.sameActionWindowMs);
-const PAUSE_TICKS = msToTicks(2600);
+const PAUSE_TICKS = msToTicks(RULES.pauseAfterPointMs);
+const RETOUCH = msToTicks(RULES.touches.retouchDelayMs);
+const BODY_AFTER = msToTicks(RULES.touches.bodyAfterTouchMs);
+const ROLL = msToTicks(RULES.bounces.rollAsBounceMs);
+const HOLD = msToTicks(RULES.serve.minHoldMs);
 const RAD = Math.PI / 180;
 
+const finite = (v: number, or: number): number => (Number.isFinite(v) ? v : or);
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 
 /** Un match complet. Toute la vérité est dans `state`, en données simples et copiables. */
@@ -31,6 +37,8 @@ export class Match {
   readonly maxTouches: number;
   readonly bodyCounts: boolean;
   readonly #world = new BallWorld();
+  /** Commandes du pas en cours, débarrassées des valeurs non finies. */
+  readonly #inputs: PlayerInput[];
 
   constructor(config: MatchConfig, seed: number) {
     this.config = config;
@@ -44,13 +52,14 @@ export class Match {
     const serving: Team = config.firstServe ?? (random(rng) < 0.5 ? 0 : 1);
     this.state = {
       tick: 0, phase: 'serve', phaseTick: 0, score: [0, 0], clockTicks: 0, golden: false, winner: null,
-      serving, server: 0, serveCount: [0, 0], tossed: false,
+      serving, server: 0, serveCount: [0, 0], tossed: false, tossHeld: false,
       players: Array.from({ length: this.playersPerTeam * 2 }, (_, id) => newPlayer(id, id < this.playersPerTeam ? 0 : 1)),
       ball: { x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 },
       half: serving, touches: 0, bounces: 0, lastTouchTeam: null, lastTouchPlayer: -1, lastTouchTick: -999,
-      lastTouchHip: false, direct: false, lastBounceTick: -999, stillTicks: 0, rallyTouches: 0, rng,
+      lastTouchHip: false, direct: false, lastBounceTick: -999, contacts: 0, stillTicks: 0, rallyTouches: 0, rng,
     };
-    this.#setupServe(true);
+    this.#inputs = this.state.players.map(() => ({ ...NO_INPUT }));
+    this.#setupServe();
   }
 
   dispose(): void { this.#world.dispose(); }
@@ -58,29 +67,34 @@ export class Match {
   snapshot(): MatchState { return structuredClone(this.state); }
 
   restore(s: Readonly<MatchState>): void {
-    Object.assign(this.state, structuredClone(s));
-    this.#world.write(this.state.ball);
+    if (s.players.length === this.state.players.length) copyInto(this.state, s);
+    else Object.assign(this.state, structuredClone(s));
   }
 
   /** Remet la balle et les joueurs en jeu depuis une situation choisie (didacticiel, tests). */
   setRally(ball: Partial<MatchState['ball']>, lastTouch: Team | null): void {
     const s = this.state;
     Object.assign(s.ball, { x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 }, ball);
-    s.phase = 'rally'; s.phaseTick = s.tick; s.tossed = true;
+    s.phase = 'rally'; s.phaseTick = s.tick; s.tossed = true; s.tossHeld = false;
     s.half = halfAt(s.ball.z); s.touches = 0; s.bounces = 0; s.lastTouchTeam = lastTouch;
-    s.lastTouchPlayer = -1; s.lastTouchTick = -999; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0;
+    s.lastTouchPlayer = -1; s.lastTouchTick = -999; s.lastTouchHip = false; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0;
+    s.lastBounceTick = -999; s.contacts = 0;
     for (const p of s.players) { p.closestTick = -999; p.prevDist = 99; p.closestDist = 99; }
-    this.#world.write(s.ball);
   }
 
   /** Avance d'un pas de 1/60 s. inputs[i] commande le joueur i. */
-  step(inputs: readonly Readonly<PlayerInput>[]): void {
-    const s = this.state;
+  step(raw: readonly Readonly<PlayerInput>[]): void {
+    const s = this.state; const inputs = this.#inputs;
     this.events.length = 0;
     s.tick++;
     if (s.phase === 'over') return;
-    if (s.phase === 'pause' && s.tick - s.phaseTick > PAUSE_TICKS) this.#setupServe(false);
-    if (s.phase === 'serve' || s.phase === 'rally') this.#clock();
+    for (let i = 0; i < inputs.length; i++) {
+      const a = inputs[i]; const b = raw[i] ?? NO_INPUT;
+      a.moveX = finite(b.moveX, 0); a.moveZ = finite(b.moveZ, 0); a.aimYaw = finite(b.aimYaw, s.players[i].yaw);
+      a.strike = b.strike; a.dive = b.dive; a.sprint = b.sprint; a.callBall = b.callBall;
+    }
+    if (s.phase === 'pause' && s.tick - s.phaseTick > PAUSE_TICKS) this.#setupServe();
+    if (this.#live()) { this.#clock(); if (!this.#live()) return; }
 
     for (let i = 0; i < s.players.length; i++) this.#movePlayer(s.players[i], inputs[i]);
 
@@ -88,10 +102,11 @@ export class Match {
       this.#holdBall(inputs[s.server]);
     } else {
       if (s.phase !== 'pause') {
-        for (let i = 0; i < s.players.length; i++) this.#tryStrike(s.players[i], inputs[i]);
+        // Une faute arrête l'échange : le joueur suivant ne peut plus en commettre une autre au même pas.
+        for (let i = 0; i < s.players.length && this.#live(); i++) this.#tryStrike(s.players[i], inputs[i]);
       }
-      this.#world.step(s.ball);
-      if (s.phase !== 'pause') {
+      s.contacts = this.#world.step(s.ball, s.contacts);
+      if (this.#live()) {
         this.#surfaces();
         if (this.#live()) this.#bodies();
         if (this.#live()) this.#bounds();
@@ -116,20 +131,19 @@ export class Match {
     else if (s.phase === 'serve' && !s.tossed) this.#finish(s.score[0] > s.score[1] ? 0 : 1);
   }
 
-  #setupServe(first: boolean): void {
+  #setupServe(): void {
     const s = this.state; const n = this.playersPerTeam;
-    if (!first) s.serveCount[s.serving]++;
-    s.phase = 'serve'; s.phaseTick = s.tick; s.tossed = false;
+    s.phase = 'serve'; s.phaseTick = s.tick; s.tossed = false; s.tossHeld = false;
     s.server = s.serving * n + (s.serveCount[s.serving] % n);
     s.half = s.serving; s.touches = 0; s.bounces = 0; s.lastTouchTeam = null; s.lastTouchPlayer = -1;
-    s.lastTouchTick = -999; s.lastTouchHip = false; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0;
+    s.lastTouchTick = -999; s.lastTouchHip = false; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0; s.contacts = 0;
     for (const p of s.players) {
       const d = sideOf(p.team); const slot = p.id % n;
       const serving = p.id === s.server;
       p.x = n === 1 ? 0 : serving ? 0 : slot === 0 ? -1.6 : 1.6;
-      p.z = d * (serving ? 9.5 : n === 1 ? 9 : p.team === s.serving ? 5 : slot === 0 ? 6 : 12);
+      p.z = d * (serving ? COURT.serveZ : n === 1 ? 9 : p.team === s.serving ? 5 : slot === 0 ? 6 : 12);
       p.vx = p.vz = 0; p.yaw = p.team === 0 ? 0 : Math.PI;
-      p.stamina = Math.min(PLAYERS.stamina.max, p.stamina + 25);
+      p.stamina = Math.min(PLAYERS.stamina.max, p.stamina + PLAYERS.stamina.recoverPerPoint);
       p.action = 'idle'; p.actionTick = s.tick; p.lock = 0; p.charge = 0; p.swingTick = -999;
       p.prevDist = 99; p.closestDist = 99; p.closestTick = -999;
     }
@@ -141,17 +155,15 @@ export class Match {
     const s = this.state; const p = s.players[s.server]; const b = s.ball;
     b.x = p.x + dirX(p.yaw) * 0.42; b.z = p.z + dirZ(p.yaw) * 0.42; b.y = 1.15;
     b.vx = b.vy = b.vz = b.wx = b.wy = b.wz = 0;
-    this.#world.write(b);
   }
 
   #holdBall(input: Readonly<PlayerInput>): void {
     const s = this.state; const p = s.players[s.server];
     this.#placeInHand();
     const waited = s.tick - s.phaseTick;
-    if (waited > 30 && input.strike && !p.strikeHeld) {
-      s.tossed = true;
+    if (waited > HOLD && input.strike && !p.strikeHeld) {
+      s.tossed = true; s.tossHeld = true;
       s.ball.vy = 4.3; s.ball.vx = p.vx * 0.5; s.ball.vz = p.vz * 0.5;
-      this.#world.write(s.ball);
       p.prevDist = 99; p.closestTick = -999; p.action = 'idle';
       this.events.push({ type: 'toss', tick: s.tick, player: p.id });
     } else if (!this.config.endless && waited > RULES.serve.maxServeTimeSec * PHYSICS.tickRate) {
@@ -162,7 +174,8 @@ export class Match {
   #point(team: Team, points: number, reason: PointReason, player = -1, macaw = -1): void {
     const s = this.state;
     s.score[team] += points;
-    s.serving = other(team);
+    // L'équipe qui perd le point sert, chacun son tour. Un point rejoué garde donc le même serveur.
+    s.serving = other(team); s.serveCount[s.serving]++;
     s.phase = 'pause'; s.phaseTick = s.tick;
     this.events.push({ type: 'point', tick: s.tick, team, points, reason, player, macaw });
     if (!this.config.endless && (s.score[team] >= this.pointsToWin || s.golden)) this.#finish(team);
@@ -239,10 +252,12 @@ export class Match {
     const r = PLAYERS.radius; const d = sideOf(p.team);
     let az = clamp(p.z * d, PLAYERS.midlineGap, BACK_Z - r);
     let ax = Math.abs(p.x);
-    if (az < ALLEY_Z + r && ax > ALLEY_X - r) {
+    // Près de la banquette, la marge dépasse le rayon du corps : une jambe en appui s'écarte de plus de 28 cm.
+    const g = PLAYERS.wallGap;
+    if (az < ALLEY_Z + g && ax > ALLEY_X - g) {
       // Coin entre l'allée et la zone de fond : on ressort par le côté le plus proche.
-      if (az > ALLEY_Z && ALLEY_Z + r - az < ax - (ALLEY_X - r)) az = ALLEY_Z + r;
-      else ax = ALLEY_X - r;
+      if (az > ALLEY_Z && ALLEY_Z + g - az < ax - (ALLEY_X - g)) az = ALLEY_Z + g;
+      else ax = ALLEY_X - g;
     }
     ax = Math.min(ax, END_X - r);
     p.x = p.x < 0 ? -ax : ax; p.z = az * d;
@@ -277,6 +292,8 @@ export class Match {
       return;
     }
     if (p.lock > 0) { p.charge = 0; return; }
+    // Un appui lance la balle, un autre la frappe : sinon un simple clic ferait les deux d'un coup.
+    if (s.tossHeld && p.id === s.server) { if (inp.strike) return; s.tossHeld = false; }
 
     if (inp.strike && p.action !== 'swing') {
       if (p.action !== 'charge') { set(p, 'charge', s.tick); p.charge = 0; }
@@ -289,7 +306,7 @@ export class Match {
     const poor = POOR * Math.max(1, scale);
     const early = s.tick - p.swingTick;
     const inBand = b.y > S.minBallHeight && b.y < S.maxBallHeight;
-    const own = halfAt(b.z) === p.team || Math.abs(b.z) < 0.6;
+    const own = halfAt(b.z) === p.team || Math.abs(b.z) < RULES.touches.midlineReachM;
     if (d <= reach && inBand && own && this.#mayTouch(p)) {
       if (!approaching || d < 0.2) {
         const late = early === 0 && p.closestTick > 0 && s.tick - p.closestTick <= poor ? s.tick - p.closestTick : 0;
@@ -303,10 +320,11 @@ export class Match {
     }
   }
 
-  /** On ne retouche pas la balle juste après sa propre frappe. */
+  /** Au service, seul le serveur frappe. Ensuite, on ne retouche pas la balle juste après sa propre frappe. */
   #mayTouch(p: PlayerState): boolean {
     const s = this.state;
-    return !(s.lastTouchPlayer === p.id && s.tick - s.lastTouchTick < 22 && s.lastTouchHip);
+    if (s.phase === 'serve' && p.id !== s.server) return false;
+    return !(s.lastTouchPlayer === p.id && s.tick - s.lastTouchTick < RETOUCH && s.lastTouchHip);
   }
 
   #hit(p: PlayerState, inp: Readonly<PlayerInput>, errTicks: number, dist: number): void {
@@ -361,7 +379,7 @@ export class Match {
     const s = this.state; const b = s.ball; const h = Math.cos(elev) * speed;
     const right = (b.x - p.x) * -dirZ(p.yaw) + (b.z - p.z) * dirX(p.yaw);
     p.side = right >= 0 ? 1 : -1;
-    this.#world.impulseTo(b, dirX(yaw) * h, Math.sin(elev) * speed, dirZ(yaw) * h);
+    b.vx = dirX(yaw) * h; b.vy = Math.sin(elev) * speed; b.vz = dirZ(yaw) * h;
     const charge = p.charge;
     if (p.action !== 'dive') { set(p, 'strike', s.tick); }
     p.kind = kind; p.charge = 0; p.swingTick = -999; p.closestTick = -999; p.closestDist = 99;
@@ -386,7 +404,9 @@ export class Match {
 
   #touch(p: PlayerState, hip: boolean): void {
     const s = this.state;
-    const same = s.lastTouchPlayer === p.id && s.tick - s.lastTouchTick <= SAME_ACTION && !s.lastTouchHip;
+    // Balle prise au-dessus de la ligne médiane, dans l'autre camp : la possession change sans que la balle traverse.
+    if (s.lastTouchTeam !== p.team && s.half !== p.team) s.bounces = 0;
+    const same = s.touches > 0 && s.lastTouchPlayer === p.id && s.tick - s.lastTouchTick <= SAME_ACTION && !s.lastTouchHip;
     if (!same) {
       if (s.lastTouchTeam !== p.team) s.touches = 0;
       const twice = !RULES.touches.allowConsecutiveBySamePlayer && s.lastTouchPlayer === p.id && s.touches > 0;
@@ -412,7 +432,7 @@ export class Match {
       s.direct = false;
     }
     // Balle qui roule : au bout d'un quart de seconde au sol, c'est un nouveau rebond.
-    if (this.#live() && b.y < R + 0.02 && s.tick - s.lastBounceTick > 15) this.#bounce(speed);
+    if (this.#live() && b.y < R + 0.02 && s.tick - s.lastBounceTick > ROLL) this.#bounce(speed);
     s.stillTicks = speed < 0.12 ? s.stillTicks + 1 : 0;
     if (this.#live() && s.stillTicks > RULES.deadBall.maxStillTimeSec * PHYSICS.tickRate) {
       s.phase = 'pause'; s.phaseTick = s.tick; this.events.push({ type: 'replay', tick: s.tick });
@@ -447,7 +467,7 @@ export class Match {
       if (defender === attacker) this.#point(other(attacker), RULES.points.fault, 'out', s.lastTouchPlayer);
       else if (valid) this.#point(attacker, RULES.points.backLine, 'backLine', s.lastTouchPlayer);
       else this.#point(defender, RULES.points.fault, 'out', s.lastTouchPlayer);
-    } else if (ax > SLOPE_X + 0.35 || (az > ALLEY_Z + 0.15 && ax > END_X)) {
+    } else if (ax > SLOPE_X + RULES.sideOut.pastWallM || (az > ALLEY_Z + RULES.sideOut.pastAlleyEndM && ax > END_X)) {
       // Sortie après un rebond valable dans le camp adverse : le défenseur n'a pas su renvoyer.
       if (s.bounces > 0 && s.half !== attacker) this.#point(attacker, RULES.points.secondBounce, 'secondBounce', s.lastTouchPlayer);
       else this.#point(other(attacker), RULES.points.fault, 'out', s.lastTouchPlayer);
@@ -456,9 +476,10 @@ export class Match {
 
   #bodies(): void {
     const s = this.state; const b = s.ball;
-    if (b.y > 1.75) return;
+    // Le lancer du service monte devant le serveur : tant qu'il monte, il ne compte pas comme un contact.
+    if (b.y > 1.75 || (s.phase === 'serve' && b.vy > 0) || s.tick - s.lastTouchTick < BODY_AFTER) return;
     for (const p of s.players) {
-      if (p.action === 'dive' || p.action === 'swing' || s.tick - s.lastTouchTick < 14) continue;
+      if (p.action === 'dive' || p.action === 'swing' || (s.phase === 'serve' && p.id !== s.server)) continue;
       const dx = b.x - p.x; const dz = b.z - p.z; const d = Math.hypot(dx, dz);
       const rad = b.y > 1.4 ? 0.12 : 0.2;
       if (d > rad + R || d < 1e-4) continue;
@@ -466,14 +487,26 @@ export class Match {
       if (vn > -0.4) continue;
       const part = partAt(b.y);
       const e = PHYSICS.bodyRestitution;
-      this.#world.impulseTo(b, b.vx - vn * (1 + e) * nx, Math.max(b.vy * 0.5, 2.2), b.vz - vn * (1 + e) * nz);
+      b.vx -= vn * (1 + e) * nx; b.vy = Math.max(b.vy * 0.5, 2.2); b.vz -= vn * (1 + e) * nz;
       this.events.push({ type: 'body', tick: s.tick, player: p.id, part });
       if (p.lock === 0 && p.action !== 'charge') { set(p, 'body', s.tick); p.lock = 10; }
       if (RULES.faultParts.includes(part)) this.#point(other(p.team), RULES.points.fault, 'bodyFault', p.id);
       else if (this.bodyCounts) this.#touch(p, false);
-      else { s.direct = false; s.lastTouchTick = s.tick; }
+      else {
+        // En duel, le corps n'use pas la touche, mais la balle vient bien de ce joueur : c'est lui qui la sort.
+        if (s.lastTouchTeam !== p.team) { s.lastTouchTeam = p.team; s.lastTouchPlayer = p.id; s.lastTouchHip = false; s.touches = 0; }
+        s.direct = false; s.lastTouchTick = s.tick; s.stillTicks = 0;
+      }
       return;
     }
+  }
+}
+
+/** Copie en place de données de même forme : `restore` sert à chaque retour en arrière du jeu en ligne. */
+function copyInto<T extends object>(d: T, s: Readonly<T>): void {
+  for (const k in s) {
+    const v = s[k];
+    if (typeof v === 'object' && v !== null) copyInto(d[k] as object, v); else d[k] = v;
   }
 }
 

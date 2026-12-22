@@ -3,6 +3,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, sep } from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { initPhysics } from '@pitz/game-core';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -40,7 +41,7 @@ async function serve(req: IncomingMessage, res: ServerResponse, root: string | n
       'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'content-length': info.size,
       'cache-control': 'no-cache', 'x-content-type-options': 'nosniff',
     });
-    if (req.method === 'HEAD') res.end(); else createReadStream(file).on('error', () => res.destroy()).pipe(res);
+    if (req.method === 'HEAD') res.end(); else pipeline(createReadStream(file), res, () => { /* téléchargement interrompu : le fichier est refermé */ });
   } catch {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Introuvable');
   }

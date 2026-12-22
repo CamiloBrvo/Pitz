@@ -28,18 +28,18 @@
     "positionError": 0.22,
     "slopeUse": 0.3,
     "seekSpace": 0.8,
-    "macawChance": 0.035,
+    "macawChance": 0.022,
     "feint": 0.05,
     "sprint": 0.7
   },
   "champion": {
     "reactionMs": 200,
     "aimErrorDeg": 2,
-    "timingSigmaMs": 43,
+    "timingSigmaMs": 52,
     "positionError": 0.14,
     "slopeUse": 0.3,
     "seekSpace": 1,
-    "macawChance": 0.035,
+    "macawChance": 0.02,
     "feint": 0.08,
     "sprint": 1
   }

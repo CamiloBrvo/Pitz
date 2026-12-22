@@ -1,15 +1,16 @@
-// Simulations sans affichage : node tests/sim/levels.ts [matchs] [mode]
+// Simulations sans affichage : node tests/sim/levels.ts [matchs] [mode] [paire, ex. 3,2] [première graine]
 import { BOT_LEVELS, initPhysics, type ModeName } from '@pitz/game-core';
 import { play, type Result } from '../helpers.ts';
 
 await initPhysics();
 const n = Number(process.argv[2] ?? 200); const mode = (process.argv[3] ?? 'normal') as ModeName;
 const pairs: [number, number][] = process.argv[4] ? [process.argv[4].split(',').map(Number) as [number, number]] : [[1, 0], [2, 1], [3, 2]];
+const first = Number(process.argv[5] ?? 1);
 for (const [hi, lo] of pairs) {
   const t = performance.now(); let wins = 0; let done = 0; const all: Result[] = [];
   for (let i = 0; i < n; i++) {
     const flip = i % 2 === 1;
-    const r = play({ mode }, flip ? [BOT_LEVELS[lo], BOT_LEVELS[hi]] : [BOT_LEVELS[hi], BOT_LEVELS[lo]], i + 1);
+    const r = play({ mode }, flip ? [BOT_LEVELS[lo], BOT_LEVELS[hi]] : [BOT_LEVELS[hi], BOT_LEVELS[lo]], first + i);
     all.push(r); if (r.winner !== null) done++;
     if (r.winner === (flip ? 1 : 0)) wins++;
   }

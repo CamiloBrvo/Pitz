@@ -25,6 +25,7 @@ export class LocalSession implements GameSession {
   alpha = 0;
   beforeStep: ((match: Match) => void) | null = null;
   #acc = 0;
+  #gone = false;
   readonly #bots: (Bot | null)[];
   readonly #inputs: PlayerInput[];
   readonly #foeInput: LocalOptions['foeInput'];
@@ -44,7 +45,7 @@ export class LocalSession implements GameSession {
   }
 
   advance(dt: number, read: (out: PlayerInput) => void, onEvents: (e: readonly MatchEvent[]) => void): void {
-    if (this.paused) return;
+    if (this.paused || this.#gone || !Number.isFinite(dt)) return;
     this.#acc = Math.min(this.#acc + dt * this.timeScale, DT * 6);
     while (this.#acc >= DT) {
       this.#acc -= DT;
@@ -58,9 +59,11 @@ export class LocalSession implements GameSession {
       }
       m.step(this.#inputs);
       onEvents(m.events);
+      // La fin du match, ou un retour au menu, peut fermer la partie ici.
+      if (this.#gone) return;
     }
     this.alpha = this.#acc / DT;
   }
 
-  dispose(): void { this.match.dispose(); }
+  dispose(): void { if (!this.#gone) { this.#gone = true; this.match.dispose(); } }
 }

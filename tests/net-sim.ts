@@ -47,6 +47,8 @@ export class World {
   readonly hub: Hub;
   readonly #rng: { s: number };
   readonly #sockets = new Set<{ cut: () => void }>();
+  /** Vrai : plus aucune nouvelle connexion n'aboutit. */
+  blocked = false;
   up = 0; down = 0; upCount = 0; downCount = 0;
 
   constructor(net: Net, seed: number, pointsToWin?: number) {
@@ -91,6 +93,7 @@ export class World {
       // Comme un vrai socket : ce qui est déjà envoyé part avant la fermeture.
       close: () => up(close),
     };
+    if (this.blocked) { clock.at(clock.now + 5, close); return socket; }
     up(() => {
       client = hub.connect({
         backlog: 0, close: () => down(close),
@@ -120,6 +123,8 @@ export class Player {
   readonly steps: number[] = [];
   readonly glitches: number[] = [];
   mute = false;
+  /** Session que l'application affiche encore, même si le salon l'a lâchée. */
+  keep: NetSession | null = null;
   #bot: Bot | null = null;
 
   constructor(world: World, level: BotLevel, seed: number, fps = 60) {
@@ -134,7 +139,7 @@ export class Player {
     const rng = { s: seed ^ 0x5bd1 };
     let last = world.clock.now;
     const frame = (): void => {
-      const now = world.clock.now; const s = this.session;
+      const now = world.clock.now; const s = this.keep ?? this.session;
       if (s && !this.mute) {
         const b = s.match.state.ball; const o = s.ballOffset;
         const x = b.x + o.x; const y = b.y + o.y; const z = b.z + o.z; const v = Math.hypot(b.vx, b.vy, b.vz); const phase = s.match.state.phase;

@@ -75,6 +75,8 @@ export class NetLobby implements Lobby {
   #cancelRetry: (() => void) | null = null;
   #physics = false;
   #waiting: (() => void)[] = [];
+  /** Numéro de la partie en cours dans ce salon. */
+  #game = -1;
   /** Session créée, en attente de sa première image. */
   #fresh = false;
 
@@ -183,8 +185,9 @@ export class NetLobby implements Lobby {
         this.onChange?.();
         break;
       case 'start': this.#later(() => {
-        if (this.session && this.session.localId === m.seat) { this.session.names = m.names; this.session.resync(); return; }
-        const lobby = this;
+        if (this.session && this.#game === m.game && this.session.localId === m.seat) { this.session.names = m.names; this.session.resync(); return; }
+        // Partie relancée pendant la coupure : l'ancienne session ne sert plus.
+        this.#game = m.game; const lobby = this;
         this.session = new NetSession({
           now: () => lobby.#env.now(),
           get rtt() { return lobby.#rtts.length > 0 ? Math.min(...lobby.#rtts) : 100; },

@@ -67,6 +67,8 @@ export interface MatchState {
   server: number;
   serveCount: [number, number];
   tossed: boolean;
+  /** Le bouton du lancer n'a pas encore été relâché : il ne peut pas armer la frappe de service. */
+  tossHeld: boolean;
   players: PlayerState[];
   ball: BallState;
   /** Camp où se trouve la balle, touches et rebonds de la possession en cours. */
@@ -80,6 +82,8 @@ export interface MatchState {
   /** Vrai tant que rien n'a touché la balle depuis la dernière frappe à la hanche. */
   direct: boolean;
   lastBounceTick: number;
+  /** Surfaces en contact avec la balle au dernier pas, un bit chacune (ordre de `BallWorld`). */
+  contacts: number;
   stillTicks: number;
   rallyTouches: number;
   rng: { s: number };

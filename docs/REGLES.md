@@ -6,7 +6,7 @@ Les valeurs sont dans [`rules.json`](../packages/game-core/config/rules.json). C
 
 ## Déroulement
 1. L'équipe qui vient de perdre le point sert. Premier service : tirage au sort.
-2. Le serveur lance la balle à la main, puis la frappe à la hanche. Ce lancer est le seul contact de main permis et ne compte pas comme une touche. La frappe de service compte comme la première touche.
+2. Le serveur lance la balle à la main, puis la frappe à la hanche. Ce lancer est le seul contact de main permis et ne compte pas comme une touche. La frappe de service compte comme la première touche. Lancer et frapper demandent deux appuis : celui du lancer doit être relâché avant d'armer la frappe. Tant que la balle n'est pas frappée, seul le serveur peut la toucher, et la balle qui monte devant lui ne compte pas comme un contact.
 3. L'équipe a 3 touches au plus pour renvoyer. Un joueur ne touche pas deux fois de suite.
 4. La balle peut rebondir une fois au sol dans le camp de l'équipe. Pentes, murs et têtes d'ara ne comptent pas comme le sol.
 
@@ -31,8 +31,14 @@ Les valeurs sont dans [`rules.json`](../packages/game-core/config/rules.json). C
 | Ara de son propre côté ? | Rien, le jeu continue | Étape 2 |
 | « Directement » pour un ara ? | Aucun contact entre la hanche et l'ara, ni sol, ni pente, ni joueur | Étape 2 |
 | Un ara à 7 points ? | Le match est gagné, score affiché 9 | |
-| Balle immobile ou coincée 3 s ? | Point rejoué | |
+| Balle immobile ou coincée 3 s ? | Point rejoué, même serveur | |
 | Genou, tibia, fesses, dos, épaule ? | Tolérés, sans frappe puissante : le prompt ne les classe pas, et la frappe basse et le plongeon les exposent | Étape 2 |
+| Balle reprise au-dessus de la ligne médiane, dans l'autre camp (60 cm au plus) ? | Nouvelle possession : touches et rebonds repartent | |
+| Le corps en 1 contre 1 ? | N'use pas la touche unique, mais la balle vient alors de ce joueur : si elle sort, il perd le point | |
+| Balle qui sort par le côté après un rebond valable en face ? | Point pour le frappeur : le défenseur n'a pas renvoyé | |
+| Balle qui roule ? | Un quart de seconde au sol vaut un nouveau rebond | |
+| Deux fautes au même instant ? | La première compte, l'échange est fini | |
+| Limite de temps pendant un échange ? | L'échange se termine, puis l'équipe en tête gagne ; à égalité, point en or | |
 | Temps pour servir ? | 10 s, puis faute | Étape 2 |
 
 ## Risque d'équilibrage à tester dès l'étape 1
