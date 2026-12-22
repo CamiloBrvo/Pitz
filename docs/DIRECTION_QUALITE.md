@@ -68,3 +68,10 @@ Mac M3 Pro, 18 Go. Trois lots utilisent Blender : un seul processus Blender par 
 - À garder : la cinématique d'ouverture explique les règles du jeu.
 - À améliorer partout : plus de vie dans chaque plan, plans variés et bien mélangés, cadrages soignés.
 - Contrôle de chaque plan : sujet lisible, visage dégagé, rien de coupé, au moins deux mouvements, aucun plan semblable au précédent.
+
+## Retours de Camilo, 23 décembre 2026
+- **Écran d'accueil :** nouvelle police pour le titre, balle posée dans les mains sans les traverser, vrai décor vivant derrière, image de chargement soignée.
+- **Joueurs, roi et rivaux :** cheveux plus profonds, peau plus réaliste, meilleur rig (épaule quand il demande la balle). Le public, petit à l'image, passe après.
+- **Caméra de jeu :** plus proche et plus immersive. Le joueur reste toujours dans l'image.
+- **Endroits inaccessibles :** on n'y travaille plus, sauf s'ils se voient depuis le terrain ou dans une cinématique. Priorité au match.
+- **iPhone :** donner l'adresse locale seulement quand le jeu est terminé et testé.
