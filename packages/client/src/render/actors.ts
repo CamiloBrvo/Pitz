@@ -1,8 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { ALLEY_X, ALLEY_Z, DT, PHYSICS, PLAYERS, wrap, type BallState, type Match, type PlayerState, type Quality, type StrikeKind } from '@pitz/game-core';
-import { SERVE_SIDE, animate, legYawFor, restInput, type Mood } from './animate.ts';
+import type { ClipName, PerformOptions } from '../app/contracts.ts';
+import { SERVE_SIDE, animate, legYawFor, restInput } from './animate.ts';
+import { Cloth } from './cloth.ts';
 import { Gait } from './gait.ts';
-import { Pose, Rig, mannequin } from './rig.ts';
+import { CLIPS, Face, Reactions, Sampler, overlay, temper, type Clip, type MoveName, type Troupe } from './performance.ts';
+import { Glide, HOLD, Inertia, Pose, Rig, Spring, mannequin } from './rig.ts';
 
 /** Fournit le corps d'un joueur : modèle 3D si disponible, sinon mannequin. */
 export type BodyFactory = (team: 0 | 1, index: number) => THREE.Object3D;
@@ -26,29 +29,121 @@ export const steps = { count: 0, ring: Array.from({ length: 16 }, () => ({ n: -1
 class Actor {
   readonly root = new THREE.Group();
   readonly #rig: Rig;
-  readonly #pose = new Pose(); readonly #target = new Pose(); readonly #gait = new Gait();
+  readonly #pose = new Pose(); readonly #target = new Pose(); readonly #gait = new Gait(); readonly #inertia = new Inertia(); readonly #glide = new Glide(); readonly #turn = new Spring(); readonly #legs = new Spring(); readonly #velX = new Spring(); readonly #velZ = new Spring();
   readonly #a = restInput();
   readonly #pelvis: THREE.Object3D | null;
   px = 0; pz = 0; pyaw = 0; x = 0; z = 0; yaw = 0;
-  mood: Mood = 'none'; moodAt = 0;
-  #lift = 0; #vx = 0; #vz = 0; #loose = false;
+  #loose = false;
   /** Décalage visuel du corps vers la balle, dans le monde. */
   #ox = 0; #oz = 0;
   /** Dernier contact : place de la balle, instant, décalage restant. */
   readonly #hit = new THREE.Vector3(); #hitTick = -999; readonly #fix = new THREE.Vector3(); #fixed = false;
-  #near = 0; #side: 1 | -1 = 1; #toss = 0; #held = false;
+  #near = 0; #near0 = 0; #side: 1 | -1 = 1; #toss = 0; #held = false;
 
-  constructor(body: THREE.Object3D) { this.root.add(body); this.#rig = new Rig(body); this.#pelvis = this.#rig.bone('pelvis'); this.#a.hip = this.#rig.pelvisHeight; }
+  readonly id: number;
+  constructor(body: THREE.Object3D, id = 0) {
+    this.id = id;     this.root.add(body); this.#rig = new Rig(body); this.#pelvis = this.#rig.bone('pelvis'); this.#a.hip = this.#rig.pelvisHeight; this.#temper = temper(id); this.#face = new Face(body, id + 1); this.#cloth = new Cloth(body, this.root, id);
+  }
+
+  // --- Gestes hors échange ---------------------------------------------------
+  #temper; readonly #face: Face; readonly #cloth: Cloth; readonly #sampler = new Sampler(); readonly #gesture = new Pose();
+  #clip: Clip | null = null; #opts: PerformOptions = NONE; #time = 0; #flip = false; #uses = 0; #speed = 1; #until = Infinity;
+  /** Une cinématique tient ce joueur : la mise en scène automatique n'y touche plus. */
+  owned = false;
+  /** Geste à deux : l'autre corps, et qui mène. */
+  #mate: Actor | null = null; #lead = true; #wait = false; #waited = 0; #turned = 0;
+  /** Écart entre le corps affiché et la simulation, et vitesse affichée. */
+  #dx = 0; #dz = 0; #dyaw = 0; #mx = 0; #mz = 0; #weight = 0; #blend = 9; #snap = false; #calm = 0; #index = 0; #glance = 0; #glanceAt = 2;
+  /** Change de tempérament : planche de contrôle. */
+  temper(id: number): void { this.#temper = temper(id); }
+  get performing(): boolean { return this.#clip !== null; }
+
+  perform(name: MoveName, o: PerformOptions, mate: Actor | null, owned: boolean, until = Infinity): void {
+    const set = CLIPS[name]; const pair = set[0].pair && mate !== null;
+    // Le partenaire a déjà lancé ce geste à deux : on y est.
+    if (pair && this.#mate === mate && this.#clip && (this.#clip === set[0] || this.#clip === set[1]) && this.#time < 0.6) { this.owned = this.owned || owned; return; }
+    this.#drop(); const solo = set.length > 1 && !set[0].pair ? set[(this.id + this.#uses++) % set.length] : set[0];
+    this.#start(solo, o, owned, until); if (!mate) return; this.#mate = mate; this.#lead = true;
+    if (!pair) return; this.#wait = true; this.#waited = 0; this.#speed = o.speed ?? 1;
+    // L'autre rôle suit le meneur ; la consolation laisse l'autre à sa peine.
+    if (set.length > 1) { mate.#drop(); mate.#start(set[1], o, owned, until); mate.#mate = this; mate.#lead = false; mate.#speed = this.#speed; mate.#opts = NONE; mate.#wait = true; }
+    else if (name === 'console' && !mate.#clip) mate.perform('dejected', NONE, null, owned, until);
+  }
+  /** Copie au repos du joueur, prise à la fin du match : la simulation y garde figées la dernière vitesse et la dernière action. */
+  #still: PlayerState | null = null; #coast = false;
+  #start(c: Clip, o: PerformOptions, owned: boolean, until: number): void { this.#clip = c; this.#opts = o; this.#time = 0; this.#turned = 0; this.#speed = (o.speed ?? 1) * this.#temper.tempo; this.#flip = c.mirror && !c.aim && this.#temper.flip; this.owned = owned; this.#until = until; this.#wait = false; this.#blend = 0; }
+  /** Quitte un geste à deux sans laisser l'autre étreindre le vide. */
+  #drop(): void { const m = this.#mate; this.#mate = null; if (m && m.#mate === this && m.#clip?.pair) { m.#mate = null; const own = m.owned; const u = m.#until; m.#clip = null; m.perform('cheer-arms', NONE, null, own, u); } }
+  release(): void { if (!this.#clip) { this.owned = false; return; } this.#drop(); this.#clip = null; this.owned = false; this.#blend = 0; }
+
+  /** Avance le geste et déplace le corps affiché. Rien n'est écrit dans la simulation. */
+  #act(p: Readonly<PlayerState>, sx: number, sz: number, syaw: number, live: boolean, dt: number): void {
+    const c = this.#clip; const o = this.#opts; const move = Math.hypot(p.vx, p.vz); this.#blend += dt;
+    if (!c) {
+      // Fin de match : la simulation s'arrête net, le corps finit sa foulée.
+      if (this.#coast) { const e = Math.exp(-5 * dt); this.#mx *= e; this.#mz *= e; this.#dx += this.#mx * dt; this.#dz += this.#mz * dt; if (Math.hypot(this.#mx, this.#mz) < 0.3) this.#coast = false; return; }
+      // Retour vers la simulation : au pas entre deux échanges, tout de suite si le jeu a repris.
+      const k = Math.exp(-(live ? 9 : 5) * dt); const d = Math.hypot(this.#dx, this.#dz); const max = live ? 9 : 3.6; const step = Math.min(d * (1 - k), max * dt) * (live ? 1 : 0.06 + 0.94 * ease(this.#blend / 0.5)); if (d > 0.001) { this.#mx = dt > 0 ? (-this.#dx / d) * (step / dt) : 0; this.#mz = dt > 0 ? (-this.#dz / d) * (step / dt) : 0; this.#dx *= 1 - step / d; this.#dz *= 1 - step / d; } else this.#dx = this.#dz = this.#mx = this.#mz = 0;
+      this.#dyaw *= k; this.#weight = Math.max(0, this.#weight - dt / 0.22); return;
+    }
+    this.#until -= dt; if (this.#until <= 0) { this.release(); return; }
+    this.#weight = Math.min(1, this.#weight + dt / 0.12); const m = this.#mate; let x = sx + this.#dx; let z = sz + this.#dz; let yaw = syaw + this.#dyaw;
+    let gx = NaN; let gz = 0; let gyaw = NaN; let pace = 1.45 * this.#speed; const walk = c.walk;
+    if (o.x !== undefined && o.z !== undefined) { gx = o.x; gz = o.z; } if (o.yaw !== undefined) gyaw = o.yaw;
+    if (!this.owned && move > 0.8) { gx = sx; gz = sz; gyaw = syaw; pace = 6; }
+    if (m && c.pair) {
+      const mx = m.root.position.x; const mz = m.root.position.z; const my = Math.PI - m.root.rotation.y; const bx = Math.sin(my); const bz = -Math.cos(my);
+      if (c.aside) {
+        // À côté de l'autre, sur le flanc le plus proche, tourné vers lui.
+        const s = (x - mx) * -bz + (z - mz) * bx > 0 ? 1 : -1; if (this.#wait) this.#flip = s > 0; const q = this.#flip ? 1 : -1; gx = mx + bx * c.gap - bz * c.aside * q; gz = mz + bz * c.gap + bx * c.aside * q; gyaw = Math.atan2(mx - x, z - mz);
+      } else if (this.#wait || !this.#lead) { const d = Math.hypot(x - mx, z - mz) || 1; gyaw = Math.atan2(mx - x, z - mz); if (this.#lead) { if (!(gx === gx)) { gx = mx + ((x - mx) / d) * c.gap; gz = mz + ((z - mz) / d) * c.gap; } } else if (this.#wait && m.#opts.x !== undefined) { gx = mx + ((x - mx) / d) * c.gap; gz = mz + ((z - mz) / d) * c.gap; } }
+      const d = c.aside ? Math.hypot(gx - x, gz - z) : Math.abs(Math.hypot(x - mx, z - mz) - c.gap); pace = d > 1.6 ? 5.2 : 1.9;
+      if (this.#wait && this.#lead) {
+        this.#waited += dt; if (d < (c.aside ? 0.16 : 0.22) || this.#waited > 4) { this.#wait = false; this.#time = 0; m.#wait = false; if (!c.aside) m.#time = 0; }
+      }
+      if (!this.#wait && !this.#lead) {
+        // Rôle porté par le meneur : même horloge, place fixe devant lui.
+        this.#time = m.#time - dt * this.#speed; const gap = c.gap + (c.hold[1] > c.hold[0] ? 0 : 0.34 * ease((m.#time - c.end + 0.6) / 0.6)); gx = mx + bx * gap; gz = mz + bz * gap; gyaw = my + Math.PI; const k = 1 - Math.exp(-18 * dt); this.#mx = this.#mz = 0; x += (gx - x) * k; z += (gz - z) * k; yaw += wrap(gyaw - yaw) * k; gx = NaN; gyaw = NaN;
+      }
+    } else if (!(gyaw === gyaw) && !walk) { const l = o.lookAt; if (m) gyaw = Math.atan2(m.root.position.x - x, z - m.root.position.z); else if (l && (c.aim || Math.abs(wrap(Math.atan2(l.x - x, z - l.z) - yaw)) > 1.1)) gyaw = Math.atan2(l.x - x, z - l.z) - (c.aim ? 0.3 : 0); }
+    if (!this.#wait) this.#time += dt * this.#speed;
+    this.#sampler.read(c, this.#time, o.loop ?? false, this.#flip, this.#temper.amp);
+    let tx = 0; let tz = 0; const f = this.#sampler;
+    if (gx === gx) {
+      const ex = gx - x; const ez = gz - z; const d = Math.hypot(ex, ez); if (d > 0.015) { const v = Math.min(pace, d * (pace > 3 ? 7 : 4) + 0.05); tx = (ex / d) * v; tz = (ez / d) * v; } if (d > 0.5 && !(m && c.pair)) gyaw = Math.atan2(ex, -ez);
+    } else if (!this.#wait) { const v = f.vf * this.#speed; const sn = Math.sin(yaw); const cs = -Math.cos(yaw); tx = sn * v; tz = cs * v; }
+    const acc = 1 - Math.exp(-(pace > 3 || f.vf > 0 ? 16 : 9) * dt); this.#mx += (tx - this.#mx) * acc; this.#mz += (tz - this.#mz) * acc; if (Math.hypot(this.#mx, this.#mz) < 0.03 && tx === 0) this.#mx = this.#mz = 0;
+    x += this.#mx * dt; z += this.#mz * dt;
+    if (!this.owned) { const cx = clamp(x, Math.abs(z) < ALLEY_Z ? -3.1 : -6.4, Math.abs(z) < ALLEY_Z ? 3.1 : 6.4); const cz = clamp(z, -18.6, 18.6); if (Math.abs(cx - x) < 0.4) x = cx; z = cz; }
+    // Rotation propre au geste (vrille, porté), ajoutée au cap ; gyaw la mène ailleurs sinon.
+    const spin = -(f.yaw - this.#turned); this.#turned = f.yaw; yaw += spin; if (gyaw === gyaw && (this.#lead || this.#wait) && Math.abs(f.yaw) < 0.01) yaw += clamp(wrap(gyaw - yaw) * (1 - Math.exp(-8 * dt)), -7 * dt, 7 * dt);
+    this.#dx = x - sx; this.#dz = z - sz; this.#dyaw = wrap(yaw - syaw);
+  }
+
+  /** Pose le geste par-dessus la posture de déplacement, puis vise ce qu'il doit montrer. */
+  #gestures(a: ReturnType<typeof restInput>, x: number, z: number, yaw: number): number {
+    const c = this.#clip!; const g = this.#gesture; const f = this.#sampler; const run = clamp(Math.hypot(this.#mx, this.#mz) / 1.3, 0, 1); f.pose(g); const m = this.#mate;
+    let upper = 1; if (this.#wait && m && c.pair) upper = clamp(1.6 - Math.hypot(m.root.position.x - x, m.root.position.z - z) * 0.45, 0, 1);
+    // Main sur un corps accroupi : on se penche au lieu d'étirer le bras.
+    if (m && c.aside) { m.#rig.point('spine_03', 0, 1.35, -0.1, m.root, v); const low = clamp((1.18 - v.y) * 1.1, 0, 1); g.y -= 0.34 * low; g.add(1, 0.3 * low); g.add(2, 0.25 * low); g.z -= 0.08 * low; g.width += 0.04 * low; }
+    if (c.aim && this.#opts.lookAt) {
+      const l = this.#opts.lookAt; const w = ease((this.#time - 0.24) / 0.16) * (1 - ease((this.#time - 1.95) / 0.3)); const s = yaw; const dx = l.x - x; const dy = l.y - 1.3; const dz = l.z - z; const d = Math.hypot(dx, dy, dz) || 1; const px = -(dx * Math.cos(s) + dz * Math.sin(s)) / d; const front = (dx * Math.sin(s) - dz * Math.cos(s)) / d; g.hand(false, -0.17 + px * 0.95, 1.3 + (dy / d) * 0.95 + g.y, front * 0.95, w); g.er = 0.6; this.#index = w;
+    }
+    overlay(this.#target, g, run, upper, c.walk);
+    // Regard : point demandé, partenaire, ou droit devant.
+    const l = this.#opts.lookAt; const k = f.look; let ly = 0; let lp = 0; let has = false; if (l) { v.set(l.x, l.y, l.z); has = true; } else if (m) { v.set(m.root.position.x, 1.5, m.root.position.z); has = true; }
+    if (has) { const bx = v.x - x; const bz = v.z - z; ly = clamp(-wrap(Math.atan2(bx, -bz) - yaw), -1.2, 1.2); lp = clamp(-Math.atan2(v.y - 1.45, Math.max(0.6, Math.hypot(bx, bz))), -0.8, 0.6); }
+    a.lookYaw = ly * k; a.lookPitch = lp * k; const t = this.#target; t.add(4, a.lookPitch * 0.45, a.lookYaw * 0.42); t.add(5, a.lookPitch * 0.45, a.lookYaw * 0.45); t.add(3, 0, a.lookYaw * 0.13);
+    for (let i = 0; i < 4; i++) this.#face.want[i] = clamp(f.face(i), 0, 1) * upper;
+    return f.lift;
+  }
 
   capture(p: Readonly<PlayerState>, tick: number, bx: number, by: number, bz: number, first: boolean): void {
     const jump = first || Math.hypot(p.x - this.x, p.z - this.z) > 1.5;
     this.px = jump ? p.x : this.x; this.pz = jump ? p.z : this.z; this.pyaw = jump ? p.yaw : this.yaw;
-    if (jump) { this.#ox = this.#oz = 0; this.#hitTick = -999; }
+    if (jump) { this.#ox = this.#oz = this.#dx = this.#dz = this.#dyaw = this.#mx = this.#mz = 0; this.#hitTick = -999; this.#snap = true; if (this.#clip && !this.owned) this.release(); this.#blend = 9; }
     if (!jump && this.#dug && this.#hitTick !== tick) {
       this.#hitTick = tick; this.#hit.set(bx, by, bz); this.#fixed = false;
-      // L'aide au placement déplace le joueur d'un coup : le corps affiché, lui, garde sa continuité.
-      const ex = p.x - (this.x + p.vx * DT); const ez = p.z - (this.z + p.vz * DT);
-      if (Math.hypot(ex, ez) < 0.6) { this.px += ex; this.pz += ez; this.#ox -= ex; this.#oz -= ez; }
     }
     this.#dug = false; this.x = p.x; this.z = p.z; this.yaw = p.yaw;
   }
@@ -59,38 +154,46 @@ class Actor {
   /** `ball` est la balle affichée : elle est recalée contre la hanche autour de la frappe, puis rendue à sa trajectoire. */
   update(p: Readonly<PlayerState>, m: Match, alpha: number, dt: number, time: number, ball: THREE.Vector3): void {
     const a = this.#a; const s = m.state; const live = s.phase === 'rally' || s.phase === 'serve';
-    const yaw = this.pyaw + wrap(this.yaw - this.pyaw) * alpha; const fx = Math.sin(yaw); const fz = -Math.cos(yaw);
-    const x = this.px + (this.x - this.px) * alpha; const z = this.pz + (this.z - this.pz) * alpha;
+    let yaw = this.pyaw + wrap(this.yaw - this.pyaw) * alpha; let x = this.px + (this.x - this.px) * alpha; let z = this.pz + (this.z - this.pz) * alpha;
+    if (live && this.#clip && !this.owned) this.release();
+    if (s.phase !== 'over') { this.#still = null; this.#coast = false; }
+    else { if (!this.#still) { this.#still = { ...p, vx: 0, vz: 0, action: 'idle', actionTick: s.tick }; this.#coast = true; this.#mx = p.vx; this.#mz = p.vz; } p = this.#still; }
+    this.#act(p, x, z, yaw, live, dt); x += this.#dx; z += this.#dz; yaw += this.#dyaw; const acting = this.#clip !== null;
+    // Le regard et le buste visent tout de suite ; le bassin et les jambes suivent, avec un léger retard continu.
+    const aim = yaw; const snap = this.#snap; if (snap) this.#turn.set(yaw); else if (dt > 0) { this.#turn.x = yaw + wrap(this.#turn.x - yaw); this.#turn.step(yaw, acting ? 34 : p.action === 'dive' ? 30 : 24, dt); } yaw = this.#turn.x; const twist = clamp(-wrap(aim - yaw), -0.9, 0.9); a.twist = twist;
+    const fx = Math.sin(yaw); const fz = -Math.cos(yaw);
+    // Vitesse montrée : celle de la simulation, plus celle du geste.
+    const own = acting && (this.owned || Math.hypot(p.vx, p.vz) <= 0.8); const vx = own ? this.#mx : p.vx + (acting ? 0 : this.#mx); const vz = own ? this.#mz : p.vz + (acting ? 0 : this.#mz);
     a.t = (s.tick - p.actionTick + alpha) * DT; a.time = time;
     // Vitesse affichée et accélération lissée.
-    a.speed = Math.hypot(p.vx, p.vz); const inv = a.speed > 0.05 ? 1 / a.speed : 0;
-    const f = (p.vx * fx + p.vz * fz) * inv; const r = (p.vx * -fz + p.vz * fx) * inv;
-    const k = 1 - Math.exp(-13 * dt); a.fwd += (f - a.fwd) * k; a.strafe += (-r - a.strafe) * k;
-    if (dt > 0) {
-      const q = 1 - Math.exp(-9 * dt); const ax = (p.vx - this.#vx) / 0.11; const az = (p.vz - this.#vz) / 0.11; this.#vx += (p.vx - this.#vx) * q; this.#vz += (p.vz - this.#vz) * q;
-      a.accF = ax * fx + az * fz; a.accS = -(ax * -fz + az * fx);
-    }
-    a.legYaw += (legYawFor(a.fwd, a.strafe, a.speed, a.legYaw) - a.legYaw) * (1 - Math.exp(-11 * dt));
+    if (snap) { this.#velX.set(vx); this.#velZ.set(vz); this.#legs.set(0); }
+    else if (dt > 0) { this.#velX.step(vx, 30, dt); this.#velZ.step(vz, 30, dt); }
+    const sx = this.#velX.x; const sz = this.#velZ.x; a.speed = Math.hypot(sx, sz); const inv = 1 / Math.max(0.6, a.speed);
+    a.fwd = (sx * fx + sz * fz) * inv; a.strafe = -(sx * -fz + sz * fx) * inv; const ax = this.#velX.v; const az = this.#velZ.v; a.accF = ax * fx + az * fz; a.accS = -(ax * -fz + az * fx);
+    if (dt > 0) this.#legs.step(legYawFor(a.fwd, a.strafe, a.speed, this.#legs.x), 15, dt); a.legYaw = this.#legs.x;
     a.lead = this.#gait.lead; a.bob = this.#gait.bob;
 
     // Contact : prévu pendant la frappe armée, connu ensuite.
     const since = (s.tick - this.#hitTick + alpha) * DT; const after = this.#hitTick > 0 && since < 0.45 && since > -0.05;
-    let near = 0;
+    let near = 0; let go = 0;
     if (after) near = since < 0.05 ? 1 : Math.exp(-(since - 0.05) * 9);
     else if (live && (p.action === 'swing' || p.action === 'charge' || p.action === 'dive') && !(s.phase === 'serve' && !s.tossed)) {
-      const n = predict(p, s.ball); if (n >= 0) { near = Math.max(0, 1 - Math.max(0, n - alpha) / (AHEAD - 2)); this.#hit.set(hx, hy, hz); if (p.action === 'charge') near *= 0.35; }
+      const n = predict(p, s.ball); if (n >= 0) { near = Math.max(0, 1 - Math.max(0, n - alpha) / (AHEAD - 2)); this.#hit.set(hx, hy, hz); go = near; if (p.action === 'charge') near *= 0.35; }
     }
     // L'anticipation monte vite mais jamais d'un coup ; au contact, elle est entière.
+    if (!after) this.#near0 = this.#near;
     this.#near = after ? near : this.#near + (near - this.#near) * (1 - Math.exp(-(near > this.#near ? 30 : 12) * dt)); a.near = this.#near;
     const cx = this.#hit.x - x - this.#ox; const cz = this.#hit.z - z - this.#oz;
-    if (after) this.#side = p.side; else if (this.#near < 0.25) { const q = near > 0 ? this.#hit : ball; const v = (q.x - x) * -fz + (q.z - z) * fx; if (Math.abs(v) > 0.06) this.#side = v >= 0 ? 1 : -1; }
+    // Le côté choisi pendant l'approche tient jusqu'au bout du geste : le corps ne se retourne jamais au contact.
+    if (after) { if (!this.#after && this.#near0 < 0.25) this.#side = p.side; } else if (this.#near < 0.25) { const q = near > 0 ? this.#hit : ball; const v = (q.x - x) * -fz + (q.z - z) * fx; if (Math.abs(v) > 0.06) this.#side = v >= 0 ? 1 : -1; }
     a.ballSide = this.#side; a.hitY = this.#hit.y;
     if (this.#near > 0.02 && since < 0.03) { const right = (cx * -fz + cz * fx) * this.#side; const front = cx * fx + cz * fz; a.bearing = Math.atan2(front, Math.max(0.12, right)); }
 
     // Glissement du corps vers la balle. Les pieds restent plantés : c'est le bassin qui va la chercher.
     const pel = this.#pelvis;
     if (pel && dt > 0) {
-      const w = near > 0 ? ease(near) : 0; let tx = 0; let tz = 0;
+      // Même en plein armé, le bassin va chercher la balle : le relâché de dernière seconde trouve le corps déjà en place.
+      const w = this.#clip ? 0 : ease(after ? near : go); let tx = 0; let tz = 0;
       if (w > 0) {
         const gx = pel.matrixWorld.elements[12]; const gz = pel.matrixWorld.elements[14]; let nx = this.#hit.x - gx; let nz = this.#hit.z - gz;
         // Balle sous le bassin : on la prend par le côté.
@@ -99,10 +202,10 @@ class Actor {
         tx *= w; tz *= w;
       }
       if (s.phase === 'serve' && s.server === p.id) { tx += fz * SERVE_SIDE * (1 - w); tz -= fx * SERVE_SIDE * (1 - w); }
-      const q = 1 - Math.exp(-(after ? (since < 0.05 ? 40 : 9) : w > 0 ? 24 : 8) * dt); this.#ox += (tx - this.#ox) * q; this.#oz += (tz - this.#oz) * q;
+      if (Math.abs(z) < ALLEY_Z && Math.abs(x) < ALLEY_X) tx = clamp(x + tx, 0.24 - ALLEY_X, ALLEY_X - 0.24) - x;
+      this.#glide.step(x + tx, z + tz, near > 0 || (after && since < 0.05) ? 40 : 17, dt, snap, near > 0 ? 0.03 : 0.013); this.#ox = this.#glide.x - x; this.#oz = this.#glide.z - z;
     }
 
-    if (Math.abs(z) < ALLEY_Z && Math.abs(x) < ALLEY_X) this.#ox = clamp(x + this.#ox, 0.24 - ALLEY_X, ALLEY_X - 0.24) - x;
     this.root.position.set(x + this.#ox, 0, z + this.#oz); this.root.rotation.y = Math.PI - yaw;
     const bx = ball.x - x; const bz = ball.z - z; const bd = Math.hypot(bx, bz);
     a.lookYaw = clamp(-wrap(Math.atan2(bx, -bz) - yaw), -1.25, 1.25);
@@ -110,25 +213,64 @@ class Actor {
     a.holding = s.phase === 'serve' && !s.tossed && s.server === p.id;
     if (this.#held && !a.holding && s.tossed && s.phase === 'serve') this.#toss = 1; this.#held = a.holding; this.#toss = Math.max(0, this.#toss - dt / 0.38); a.toss = this.#toss;
     a.tired = clamp(1 - p.stamina / (PLAYERS.stamina.tiredBelow * 1.5), 0, 1);
-    a.mood = s.phase === 'pause' || s.phase === 'over' ? (time >= this.moodAt ? this.mood : 'none') : 'none'; a.moodT = time - this.moodAt;
+    // Hors de l'échange, le corps se redresse ; il se remet en garde dès que la balle part.
+    const calm = s.phase === 'pause' || s.phase === 'over' ? 1 : s.phase === 'serve' && !s.tossed ? 0.55 : 0; this.#calm += (calm - this.#calm) * (1 - Math.exp(-(calm > this.#calm ? 3.5 : 9) * dt)); a.calm = this.#calm;
+    if (dt > 0 && !acting) this.#eyes(a, m, p, x, z, yaw, calm, dt);
 
-    const { rate, lift } = animate(this.#target, p, a);
-    const kk = 1 - Math.exp(-rate * dt);
-    this.#pose.damp(this.#target, kk); this.#lift += (lift - this.#lift) * (1 - Math.exp(-Math.max(rate, after && since < 0.06 ? 85 : 24) * dt));
-    this.#feet(dt, p);
+    let { rate, lift } = animate(this.#target, p, a); const t = this.#target;
+    if (acting) { lift = this.#gestures(a, x, z, yaw); rate = this.#blend < 0.4 ? 11 : 20; } else { this.#mien(p, a, live); if (this.#blend < 0.35 && !(live && p.action !== 'idle')) rate = Math.min(rate, 11); }
+    this.#breathe(t, a, acting);
+    // Raideur du fondu : ferme pour frapper, souple pour enchaîner les allures.
+    this.#inertia.step(t, this.#pose, lift, clamp(rate * 1.3, 13, 52), dt, snap); this.#snap = false;
+    this.#feet(dt, p, this.#glide.vx, this.#glide.vz, acting && lift > 0.05);
     this.root.updateMatrixWorld(true);
-    this.#rig.apply(this.#pose, this.#lift);
+    this.#reach(); this.#rig.apply(this.#pose, this.#inertia.lift); if (!acting) this.#index = 0; this.#rig.hands(this.#pose.fl, this.#pose.fr, this.#index, time + this.id * 7);
+    this.#face.update(dt, a.tired); this.#cloth.update(dt, time);
     this.#after = after; this.#since = since;
   }
 
-  #feet(dt: number, p: Readonly<PlayerState>): void {
+  /** Mains tenues par le partenaire : le point visé suit son corps, pas une place fixe. */
+  #reach(): void {
+    const m = this.#mate; const h = this.#pose.hands; const o = HOLD.mate * 8; if (h[o + 3] < 0.01 && h[o + 7] < 0.01) return; if (!m) { h[o + 3] = h[o + 7] = 0; return; }
+    const c = this.#clip; const bone = c?.bone ?? 'spine_03';
+    for (let i = 0; i < 2; i++) { const j = o + i * 4; if (h[j + 3] < 0.01) continue; m.#rig.point(bone, h[j], h[j + 1], h[j + 2], m.root, v); this.root.worldToLocal(v); const b = i * 4; h[b] = v.x; h[b + 1] = v.y; h[b + 2] = v.z; h[b + 3] = Math.max(h[b + 3] * 0.5, h[j + 3]); }
+  }
+
+  /** Regard vivant : la balle surtout ; au calme, un coup d'œil au coéquipier ou à l'adversaire. */
+  #eyes(a: ReturnType<typeof restInput>, m: Match, p: Readonly<PlayerState>, x: number, z: number, yaw: number, calm: number, dt: number): void {
+    if ((this.#glanceAt -= dt) <= 0) { this.#glance = this.#glance ? 0 : 1 + ((p.id * 3 + this.#uses + m.state.tick) % (m.state.players.length - 1) | 0); this.#glanceAt = this.#glance ? 0.7 : 1.7 + ((m.state.tick * 7 + p.id * 13) % 20) / 10; }
+    if (calm < 0.5 || !this.#glance || a.holding) return; const q = m.state.players[(p.id + this.#glance) % m.state.players.length]; const d = -wrap(Math.atan2(q.x - x, z - q.z) - yaw); if (Math.abs(d) < 1.5) { a.lookYaw = clamp(d, -1.1, 1.1); a.lookPitch = 0.02; }
+  }
+
+  /** Mains et visage pendant l'échange. */
+  #mien(p: Readonly<PlayerState>, a: ReturnType<typeof restInput>, live: boolean): void {
+    const t = this.#target; const f = this.#face.want; let grip = 0.34; let strain = 0; let shout = a.tired * (0.3 + 0.25 * Math.sin(a.time * (1.6 + a.tired * 3.4) + p.id)); let sad = 0;
+    switch (p.action) {
+      case 'charge': grip = 0.45 + 0.45 * p.charge; strain = 0.3 + 0.6 * p.charge; break;
+      case 'swing': grip = 0.9; strain = 1; break;
+      case 'strike': grip = a.t < 0.12 ? 0.95 : 0.4; strain = a.t < 0.12 ? 1 : 0.2; shout = a.t < 0.2 ? 0.55 * p.charge : shout; break;
+      case 'whiff': grip = 0.08; shout = 0.5; sad = 0.4; break;
+      case 'body': grip = 0.1; strain = 0.9; break;
+      case 'dive': grip = 0.05; strain = 0.8; shout = 0.4; break;
+      case 'getUp': grip = 0.2; strain = 0.5; break;
+      default: if (live && a.speed > 3) { grip = 0.62; strain = 0.15; } if (p.calling > 0) shout = 0.9;
+    }
+    if (a.holding || a.toss > 0) grip = 0.18; t.fl = t.fr = grip; f[0] = 0; f[1] = clamp(shout, 0, 1); f[2] = strain; f[3] = sad;
+  }
+
+  /** Souffle : le ventre puis la poitrine, d'autant plus fort que le joueur est épuisé. S'ajoute à tout. */
+  #breathe(t: Pose, a: ReturnType<typeof restInput>, acting: boolean): void { if (!acting) return; const b = Math.sin(a.time * (1.9 + a.tired * 3.2) + this.id) * (0.014 + a.tired * 0.03); t.add(2, -b * 1.5); t.add(3, -b); t.add(6, 0, 0, b); t.add(10, 0, 0, -b); }
+
+  #feet(dt: number, p: Readonly<PlayerState>, vx: number, vz: number, air: boolean): void {
     const th = this.root.rotation.y; const g = this.#gait;
     // Au sol, les jambes suivent le corps ; en se relevant, les appuis repartent de là où sont vraiment les pieds.
     if (this.#target.ik < 0.02) { this.#loose = true; return; }
     if (this.#loose) { this.#loose = false; for (let i = 0; i < 2; i++) { const b = this.#rig.bone(i ? 'foot_r' : 'foot_l'); if (b) g.plant(i as 0 | 1, b.matrixWorld.elements[12], b.matrixWorld.elements[14], th); } }
     if (dt <= 0) return;
+    if (air) g.snap();
+    for (let i = 0; i < 2; i++) if ((i ? this.#pose.kr : this.#pose.kl) > 0.6) { const b = this.#rig.bone(i ? 'foot_r' : 'foot_l'); if (b) g.plant(i as 0 | 1, b.matrixWorld.elements[12], b.matrixWorld.elements[14], th); }
     g.wall = Math.abs(p.z) < ALLEY_Z + 0.35 && Math.abs(p.x) < ALLEY_X ? ALLEY_X - 0.1 : Infinity;
-    g.update(this.#target, this.#pose, this.root.position.x, this.root.position.z, th, p.vx, p.vz, dt);
+    g.update(this.#target, this.#pose, this.root.position.x, this.root.position.z, th, vx, vz, dt);
     if (g.landed) { const q = steps.ring[steps.count % 16]; const f = g.at((g.landed - 1) as 0 | 1); q.n = steps.count++; q.x = f.x; q.z = f.z; q.speed = this.#a.speed + Math.hypot(this.#a.accF, this.#a.accS) * 0.12; }
   }
 
@@ -147,7 +289,7 @@ class Actor {
     else { v.subVectors(this.#fix, this.#hit).multiplyScalar(pre); ball.add(v); }
   }
 }
-const v = new THREE.Vector3();
+const v = new THREE.Vector3(); const NONE: PerformOptions = {};
 
 let hx = 0; let hy = 0; let hz = 0;
 /** Pas restants avant le contact probable, ou -1. Même critère que la règle : la balle est à portée et ne s'approche plus. */
@@ -166,13 +308,13 @@ function predict(p: Readonly<PlayerState>, b: Readonly<BallState>): number {
   return -1;
 }
 
-export class Actors {
+export class Actors implements Troupe {
   readonly group = new THREE.Group();
   readonly list: Actor[] = [];
   #fresh = true; #bx = 0; #by = 0; #bz = 0;
 
   constructor(m: Match, make: BodyFactory) {
-    for (const p of m.state.players) { const a = new Actor(make(p.team, p.id % m.playersPerTeam)); this.list.push(a); this.group.add(a.root); }
+    for (const p of m.state.players) { const a = new Actor(make(p.team, p.id % m.playersPerTeam), p.id); this.list.push(a); this.group.add(a.root); }
     this.capture(m);
   }
   /** À appeler après chaque pas simulé, une seule fois. */
@@ -186,15 +328,27 @@ export class Actors {
     if (!this.#fresh) for (const e of m.events) if (e.type === 'serve') this.#fresh = true; else if (e.type === 'strike') {
       this.list[e.player].struck(hits.count); const h = hits.ring[hits.count % 8]; h.n = hits.count++; h.x = this.#bx; h.y = this.#by; h.z = this.#bz; h.vx = b.vx; h.vy = b.vy; h.vz = b.vz; h.quality = e.quality; h.kind = e.kind; h.speed = e.speed; h.charge = e.charge;
     }
+    for (const e of m.events) if (e.type === 'point') this.#reactions.point(e, m);
     for (const p of s.players) this.list[p.id].capture(p, s.tick, this.#bx, this.#by, this.#bz, this.#fresh);
     this.#fresh = false; this.#bx = b.x; this.#by = b.y; this.#bz = b.z;
   }
-  pointScored(team: 0 | 1, m: Match, time: number): void {
-    for (const p of m.state.players) { const a = this.list[p.id]; a.mood = p.team === team ? 'joy' : 'grief'; a.moodAt = time + (p.id % 2) * 0.12; }
+  /** Conservé pour l'application : les réactions partent de l'événement lu dans `capture`. */
+  pointScored(_team: 0 | 1, _m: Match, _time: number): void { /* voir Reactions */ }
+
+  readonly #reactions = new Reactions(this);
+  get count(): number { return this.list.length; }
+  place(i: number): Readonly<{ x: number; z: number }> { return this.list[i].root.position; }
+  /** Geste demandé par une cinématique : prioritaire, et tenu jusqu'à `release`. */
+  perform(player: number, clip: ClipName, options: PerformOptions = NONE): void {
+    const a = this.list[player]; if (!a) return; const m = options.partner !== undefined && options.partner !== player ? this.list[options.partner] ?? null : null; a.perform(clip, options, m, true);
+  }
+  release(player: number): void { this.list[player]?.release(); }
+  cue(player: number, clip: MoveName, o: PerformOptions, end: number): void {
+    const a = this.list[player]; const m = o.partner !== undefined ? this.list[o.partner] ?? null : null; if (!a || a.owned || (m && CLIPS[clip][0].pair && m.owned)) return; a.perform(clip, o, m, false, end > 1e8 ? Infinity : end - this.#reactions.time);
   }
   /** Déplace aussi `ball`, la balle affichée, pour qu'elle touche la hanche au moment de la frappe. */
   update(m: Match, alpha: number, dt: number, time: number, ball: THREE.Vector3): void {
-    for (const p of m.state.players) this.list[p.id].update(p, m, alpha, dt, time, ball);
+    this.#reactions.update(m, dt); for (const p of m.state.players) this.list[p.id].update(p, m, alpha, dt, time, ball);
     let best: Actor | null = null; for (const a of this.list) if (a.claim > (best?.claim ?? 0)) best = a; best?.stick(ball);
   }
 }

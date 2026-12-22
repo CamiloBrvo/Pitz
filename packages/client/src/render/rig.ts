@@ -23,6 +23,14 @@ const GROUND: [BoneName, number][] = [
   ['pelvis', 0.13], ['spine_03', 0.13], ['head', 0.08], ['hand_l', 0.04], ['hand_r', 0.04],
 ];
 
+/** Attaches des mains : corps, poitrine, bassin, tête, cuisse du même côté, partenaire (converti en repère du corps par `Actors`). */
+export const HOLDS = 6;
+export const HOLD = { body: 0, chest: 1, pelvis: 2, head: 3, thigh: 4, mate: 5 } as const;
+const HOLD_BONE = [-1, B.spine_03, B.pelvis, B.head, -2, -1] as const;
+const FINGERS = ['index', 'middle', 'ring', 'pinky', 'thumb'] as const;
+/** Une phalange : os, repos, axe de flexion dans l'os, part de flexion, décalage de rythme. */
+interface Joint { b: THREE.Object3D; rest: THREE.Quaternion; ax: THREE.Vector3; k: number; f: number; left: boolean }
+
 /** Posture : angles (x, y, z) par os dans les axes du personnage, qui regarde +Z, sa gauche vers +X. */
 export class Pose {
   readonly r = new Float32Array(BONES.length * 3);
@@ -32,23 +40,33 @@ export class Pose {
   ik = 0;
   /** Par pied, gauche puis droit, dans le repère du corps : x, garde au sol, z, orientation, talon levé (+) ou pointe levée (-). */
   readonly feet = new Float32Array(10);
-  /** Par main, gauche puis droite : x, y, z du poignet dans le repère du corps, puis poids. */
-  readonly hands = new Float32Array(8);
+  /**
+   * Poignets visés, par attache (voir HOLD), puis par main, gauche puis droite : x, y, z, poids.
+   * Attache 0 : repère du corps. Les autres : point de la posture debout, porté par l'os auquel il est attaché.
+   */
+  readonly hands = new Float32Array(HOLDS * 8);
+  /** Coude écarté du corps, de 0 à 1. */
+  el = 0; er = 0;
+  /** Doigts, de 0 (main ouverte) à 1 (poing). */
+  fl = 0.35; fr = 0.35;
+  /** Genou gauche et genou droit posés au sol, de 0 à 1. */
+  kl = 0; kr = 0;
   /** Appuis voulus : demi-écart, avance de chaque pied, orientation des jambes, vivacité du replacement. */
   width = 0.15; zl = 0; zr = 0; legYaw = 0; quick = 0;
   /** Pied gauche et pied droit repliés sous le corps, en mètres (sauts). */
   tl = 0; tr = 0;
   clear(): this {
-    this.r.fill(0); this.hands.fill(0); this.x = this.y = this.z = this.pitch = this.roll = this.yaw = this.ik = this.zl = this.zr = this.legYaw = this.quick = this.tl = this.tr = 0;
-    this.width = 0.15; return this;
+    this.r.fill(0); this.hands.fill(0); this.x = this.y = this.z = this.pitch = this.roll = this.yaw = this.ik = this.zl = this.zr = this.legYaw = this.quick = this.tl = this.tr = this.el = this.er = this.kl = this.kr = 0;
+    this.width = 0.15; this.fl = this.fr = 0.35; return this;
   }
-  hand(left: boolean, x: number, y: number, z: number, w: number): void { const i = left ? 0 : 4; this.hands[i] = x; this.hands[i + 1] = y; this.hands[i + 2] = z; this.hands[i + 3] = w; }
+  hand(left: boolean, x: number, y: number, z: number, w: number, hold = 0): void { const i = hold * 8 + (left ? 0 : 4); this.hands[i] = x; this.hands[i + 1] = y; this.hands[i + 2] = z; this.hands[i + 3] = w; }
   add(b: number, x: number, y = 0, z = 0): void { const i = b * 3; this.r[i] += x; this.r[i + 1] += y; this.r[i + 2] += z; }
   damp(t: Pose, k: number): void {
     for (let i = 0; i < this.r.length; i++) this.r[i] += (t.r[i] - this.r[i]) * k;
     this.x += (t.x - this.x) * k; this.y += (t.y - this.y) * k; this.z += (t.z - this.z) * k;
-    this.ik += (t.ik - this.ik) * k; this.tl += (t.tl - this.tl) * k; this.tr += (t.tr - this.tr) * k;
-    for (let i = 0; i < 8; i += 4) {
+    this.ik += (t.ik - this.ik) * k; this.tl += (t.tl - this.tl) * k; this.tr += (t.tr - this.tr) * k; this.kl += (t.kl - this.kl) * k; this.kr += (t.kr - this.kr) * k;
+    this.el += (t.el - this.el) * k; this.er += (t.er - this.er) * k; this.fl += (t.fl - this.fl) * k; this.fr += (t.fr - this.fr) * k;
+    for (let i = 0; i < this.hands.length; i += 4) {
       const fresh = this.hands[i + 3] < 0.02;
       if (t.hands[i + 3] > 0) for (let j = 0; j < 3; j++) this.hands[i + j] += (t.hands[i + j] - this.hands[i + j]) * (fresh ? 1 : k);
       this.hands[i + 3] += (t.hands[i + 3] - this.hands[i + 3]) * k;
@@ -56,6 +74,71 @@ export class Pose {
     this.pitch += (t.pitch - this.pitch) * k; this.roll += (t.roll - this.roll) * k; this.yaw += (t.yaw - this.yaw) * k;
   }
 }
+
+/**
+ * Fondu par inertie. La posture affichée est la posture voulue plus un écart qui s'éteint : quand la cible bouge
+ * d'un trait continu, elle est suivie sans retard ; quand elle saute (changement d'action, appui, regard), le saut passe
+ * dans l'écart, avec la vitesse en cours, et l'articulation ne casse ni en position ni en vitesse.
+ */
+const N0 = BONES.length * 3; const N1 = N0 + 16; const NC = N1 + HOLDS * 8;
+export class Inertia {
+  readonly #t = new Float32Array(NC); readonly #o = new Float32Array(NC); readonly #ov = new Float32Array(NC); readonly #out = new Float32Array(NC); readonly #v = new Float32Array(NC);
+  readonly #pt = new Float32Array(NC); readonly #pd = new Float32Array(NC); readonly #held = new Uint8Array(NC); #fresh = true;
+  /** Hauteur affichée au-dessus du sol. */
+  lift = 0;
+  /** `w` : raideur (1/s) avec laquelle l'écart s'éteint. `snap` : pas de fondu, le corps vient d'être replacé. */
+  step(to: Pose, out: Pose, lift: number, w: number, dt: number, snap: boolean): void {
+    const t = this.#t; gather(to, t, lift); const o = this.#o; const ov = this.#ov; const y = this.#out; const v = this.#v; const pt = this.#pt; const pd = this.#pd; const held = this.#held;
+    if (snap || this.#fresh) { this.#fresh = false; y.set(t); pt.set(t); o.fill(0); ov.fill(0); v.fill(0); pd.fill(0); held.fill(1); }
+    else if (dt > 0) {
+      const e = Math.exp(-w * dt); const slow = Math.min(1, dt * 60);
+      for (let i = 0; i < NC; i++) {
+        // Main sans attache : son point visé ne se voit pas, il peut sauter.
+        if (i >= N1 && (i - N1) % 4 < 3) { const k = N1 + ((i - N1) | 3); if (y[k] < 0.02) { pt[i] = t[i]; y[i] = t[i]; o[i] = ov[i] = v[i] = pd[i] = 0; held[i] = 1; continue; } if (t[k] <= 0) t[i] = pt[i]; }
+        const d = t[i] - pt[i]; const eps = i < N0 ? 0.03 : i < N0 + 6 || i === N0 + 15 ? 0.007 : 0.05;
+        if (!held[i] && Math.abs(d - pd[i]) > eps * (0.4 + 0.6 * slow)) { o[i] = y[i] + v[i] * dt - t[i]; ov[i] = v[i]; held[i] = 1; }
+        else {
+          // Une image après un saut, la vitesse de la nouvelle cible est connue : l'écart en part.
+          if (held[i]) { held[i] = 0; ov[i] -= d / dt; }
+          const c = (ov[i] + w * o[i]) * dt; o[i] = (o[i] + c) * e; ov[i] = (ov[i] - w * c) * e; pd[i] = d;
+        }
+        const n = t[i] + o[i]; v[i] = (n - y[i]) / dt; y[i] = n; pt[i] = t[i];
+      }
+    }
+    this.lift = Math.max(0, y[N0 + 15]); scatter(y, out);
+  }
+}
+/** Même fondu pour la place du corps au sol : un élan soudain devient une poussée, un écart au sol se résorbe. */
+export class Glide {
+  x = 0; z = 0; vx = 0; vz = 0; #ox = 0; #oz = 0; #ux = 0; #uz = 0; #px = 0; #pz = 0; #dx = 0; #dz = 0; #held = true;
+  step(x: number, z: number, w: number, dt: number, snap: boolean, gate = 0.013): void {
+    if (snap) { this.x = this.#px = x; this.z = this.#pz = z; this.vx = this.vz = this.#ox = this.#oz = this.#ux = this.#uz = this.#dx = this.#dz = 0; this.#held = true; return; }
+    if (dt <= 0) return; const dx = x - this.#px; const dz = z - this.#pz;
+    // Seuil au-dessus de toute accélération ordinaire de la course : elle passe telle quelle, sans retard.
+    if (!this.#held && Math.hypot(dx - this.#dx, dz - this.#dz) > gate) { this.#ox = this.x + this.vx * dt - x; this.#oz = this.z + this.vz * dt - z; this.#ux = this.vx; this.#uz = this.vz; this.#held = true; }
+    else {
+      if (this.#held) { this.#held = false; this.#ux -= dx / dt; this.#uz -= dz / dt; } const e = Math.exp(-w * dt); const cx = (this.#ux + w * this.#ox) * dt; const cz = (this.#uz + w * this.#oz) * dt;
+      this.#ox = (this.#ox + cx) * e; this.#oz = (this.#oz + cz) * e; this.#ux = (this.#ux - w * cx) * e; this.#uz = (this.#uz - w * cz) * e; this.#dx = dx; this.#dz = dz;
+    }
+    const nx = x + this.#ox; const nz = z + this.#oz; this.vx = (nx - this.x) / dt; this.vz = (nz - this.z) / dt; this.x = nx; this.z = nz; this.#px = x; this.#pz = z;
+  }
+}
+/** Suivi amorti d'une valeur seule, continu en vitesse. */
+export class Spring {
+  x = 0; v = 0;
+  step(to: number, w: number, dt: number): number { const e = Math.exp(-w * dt); const o = this.x - to; const c = (this.v + w * o) * dt; this.x = to + (o + c) * e; this.v = (this.v - w * c) * e; return this.x; }
+  set(x: number): void { this.x = x; this.v = 0; }
+}
+function gather(p: Pose, a: Float32Array, lift: number): void {
+  a.set(p.r); a.set(p.hands, N1); let i = N0; a[i++] = p.x; a[i++] = p.y; a[i++] = p.z; a[i++] = p.pitch; a[i++] = p.roll; a[i++] = p.yaw; a[i++] = p.ik; a[i++] = p.tl; a[i++] = p.tr; a[i++] = p.kl; a[i++] = p.kr; a[i++] = p.el; a[i++] = p.er; a[i++] = p.fl; a[i++] = p.fr; a[i] = lift;
+}
+function scatter(a: Float32Array, p: Pose): void {
+  for (let i = 0; i < N0; i++) p.r[i] = a[i]; for (let i = N1; i < NC; i++) p.hands[i - N1] = (i - N1) % 4 === 3 ? unit(a[i]) : a[i]; let i = N0;
+  p.x = a[i++]; p.y = a[i++]; p.z = a[i++]; p.pitch = a[i++]; p.roll = a[i++]; p.yaw = a[i++]; p.ik = unit(a[i++]); p.tl = Math.max(0, a[i++]); p.tr = Math.max(0, a[i++]); p.kl = unit(a[i++]); p.kr = unit(a[i++]); p.el = a[i++]; p.er = a[i++]; p.fl = a[i++]; p.fr = a[i];
+}
+const unit = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+/** Minimum arrondi sur une largeur k : aucune cassure quand la jambe devient la limite. */
+const soft = (a: number, b: number, k: number): number => { const h = Math.max(0, k - Math.abs(a - b)) / k; return Math.min(a, b) - h * h * k * 0.25; };
 
 const LEGS = [[B.thigh_l, B.calf_l, B.foot_l, B.ball_l], [B.thigh_r, B.calf_r, B.foot_r, B.ball_r]] as const;
 const ARMS = [[B.upperarm_l, B.lowerarm_l, B.hand_l], [B.upperarm_r, B.lowerarm_r, B.hand_r]] as const;
@@ -81,6 +164,8 @@ export class Rig {
   readonly pelvisHeight: number;
   /** Du centre du bassin au bord de la ceinture, sur le côté : c'est là que la balle frappe. */
   readonly hipRadius: number;
+  readonly #fingers: readonly Joint[];
+  readonly #at = new THREE.Vector3();
   /** Positions au repos, dans le repère du corps. */
   readonly #pos: THREE.Vector3[];
   readonly #heel: number;
@@ -112,6 +197,7 @@ export class Rig {
     this.#base.copy(pos[B.pelvis]); this.pelvisHeight = this.#base.y;
     const pel = this.#bones[B.pelvis];
     if (pel) this.#toLocal.copy(pel.parent!.matrixWorld).invert().multiply(model.matrixWorld);
+    this.#fingers = fingers(model, inv);
     if (at) at.add(model);
   }
 
@@ -127,7 +213,7 @@ export class Rig {
     const pel = this.#bones[B.pelvis]; if (!pel) return;
     pp.set(this.#base.x + p.x, this.#base.y + p.y + lift, this.#base.z + p.z);
     if (p.ik > 0.001) { pp.y = this.#standing(p, pp, lift); for (let s = 0; s < 2; s++) this.#leg(s, p, pp, lift); }
-    for (let s = 0; s < 2; s++) if (p.hands[s * 4 + 3] > 0.01) this.#arm(s, p, pp);
+    for (let h = 0; h < HOLD.mate; h++) for (let s = 0; s < 2; s++) if (p.hands[h * 8 + s * 4 + 3] > 0.01) this.#arm(s, p, pp, h);
     for (let i = 0; i < BONES.length; i++) {
       const b = this.#bones[i]; if (!b) continue; const par = this.#parent[i];
       this.#world[i].copy(this.#cum[i]).multiply(this.#cal[i]).multiply(this.#rest[i]);
@@ -146,7 +232,7 @@ export class Rig {
     // Sans appuis visés, le point le plus bas touche le sol ; avec, on interdit seulement de le traverser.
     const free = -low + lift; const held = Math.max(0, -low - 0.012);
     const dy = free + (held - free) * Math.min(1, p.ik); pp.y += dy; pel.matrixWorld.elements[13] += dy;
-    pel.position.copy(v.copy(pp).applyMatrix4(this.#toLocal));
+    pel.position.copy(v.copy(pp).applyMatrix4(this.#toLocal)); this.#at.copy(pp);
   }
 
   /** Hauteur du bassin que les deux jambes peuvent atteindre sans s'étirer. */
@@ -157,7 +243,8 @@ export class Rig {
       const len = (this.#len(t, c) + this.#len(c, f)) * 0.985; const h2 = (hj.x - tgt.x) ** 2 + (hj.z - tgt.z) ** 2;
       const top = tgt.y + Math.sqrt(Math.max(0.09, len * len - h2)) - (hj.y - at.y);
       // Le pied en l'air ne tire pas le bassin vers le bas.
-      if (top < y) y += (top - y) * Math.max(0, 1 - Math.max(0, p.feet[j + 1]) * 14);
+      // Un pied trop loin talonne et finit par décoller (gait.ts) : il n'aspire jamais le bassin vers le sol.
+      const low = -soft(-top, -(y - 0.13), 0.08); y += (soft(y, low, 0.05) - y) * Math.max(0, 1 - Math.max(0, p.feet[j + 1]) * 8) * (1 - (s ? p.kr : p.kl));
     }
     return y;
   }
@@ -177,25 +264,48 @@ export class Rig {
 
   #leg(s: number, p: Pose, at: THREE.Vector3, lift: number): void {
     const [t, c, f, b] = LEGS[s]; this.#joint(t, B.pelvis, at, hj); this.#ankle(p, s, lift);
-    const yaw = p.feet[s * 5 + 3]; pole.set(Math.sin(yaw), 0.12, Math.cos(yaw));
+    const kn = s ? p.kr : p.kl; const yaw = p.feet[s * 5 + 3] * (1 - kn); pole.set(Math.sin(yaw), 0.12, Math.cos(yaw));
+    if (kn > 0.01) {
+      // Genou au sol : la hauteur du bassin décide où il se pose, et le tibia repose derrière lui, orteils retournés.
+      const l1 = this.#len(t, c); const l2 = this.#len(c, f); const dh = Math.min(l1 * 0.98, Math.max(0.02, hj.y - KNEE)); const up = this.#pos[f].y + 0.045;
+      mid.set(hj.x * 1.15, up, hj.z + Math.sqrt(l1 * l1 - dh * dh) - Math.sqrt(l2 * l2 - (up - KNEE) ** 2)); tgt.lerp(mid, kn); e.set(1.25, 0, 0); q.setFromEuler(e); qf.slerp(q, kn);
+    }
     this.#two(t, c, hj, pole, p.ik);
     this.#cum[f].slerp(qf, p.ik); this.#cum[b].copy(this.#cum[f]);
   }
 
-  #arm(s: number, p: Pose, at: THREE.Vector3): void {
-    const [u, l, h] = ARMS[s]; const j = s * 4; const w = p.hands[j + 3];
+  #arm(s: number, p: Pose, at: THREE.Vector3, hold: number): void {
+    const [u, l, h] = ARMS[s]; const j = hold * 8 + s * 4; const w = p.hands[j + 3]; const out = s ? p.er : p.el;
     // Chaîne bassin → épaule.
     this.#joint(B.spine_01, B.pelvis, at, hj); mid.copy(hj);
     for (let i: number = B.spine_01; i !== u;) { const n: number = i < B.spine_03 ? i + 1 : i === B.spine_03 ? u - 1 : u; this.#joint(n, i, mid, hj); mid.copy(hj); i = n; }
-    tgt.set(p.hands[j], p.hands[j + 1], p.hands[j + 2]); pole.set(s === 0 ? 0.45 : -0.45, -1, -0.45);
+    this.#held(HOLD_BONE[hold] === -2 ? LEGS[s][0] : HOLD_BONE[hold], p.hands[j], p.hands[j + 1], p.hands[j + 2], at, tgt); pole.set((s === 0 ? 1 : -1) * (0.45 + 0.75 * out), -1 + 0.95 * out, -0.45);
     // Le coude plie vers l'arrière : l'axe avant de l'os regarde à l'opposé du coude.
-    this.#two(u, l, hj, pole, w, -1); this.#cum[h].slerp(this.#cum[l], w);
+    this.#two(u, l, hj, pole, w, -1); const i = h * 3; e.set(p.r[i], p.r[i + 1], p.r[i + 2], 'YXZ'); q.setFromEuler(e); this.#cum[h].slerp(qa.copy(this.#cum[l]).multiply(q), w);
+  }
+  /** Point de la posture debout, porté par un os. `bone` négatif : repère du corps, sans attache. */
+  #held(bone: number, x: number, y: number, z: number, at: THREE.Vector3, out: THREE.Vector3): void {
+    if (bone < 0) { out.set(x, y, z); return; }
+    mid2.copy(at); for (let i: number = B.pelvis; i !== bone;) { const n = bone <= B.head ? i + 1 : bone; this.#joint(n, i, mid2, out); mid2.copy(out); i = n; }
+    const k = this.pelvisHeight / REF; out.set(x * k, y * k, z * k).sub(this.#pos[bone]).applyQuaternion(this.#cum[bone]).add(mid2);
+  }
+  /** Même calcul après `apply`, dans le monde : sert à poser la main d'un autre joueur sur ce corps. */
+  point(bone: BoneName, x: number, y: number, z: number, root: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 { this.#held(B[bone], x, y, z, this.#at, out); return root.localToWorld(out); }
+
+  /** Phalanges : `curl` par main, plus un léger mouvement propre à chaque doigt. `point` tend l'index droit. */
+  hands(l: number, r: number, point: number, time: number): void {
+    for (const j of this.#fingers) {
+      const c = j.left ? l : j.f === 7 ? r + (-0.3 - r) * point : r; const live = Math.sin(time * (0.7 + j.f * 0.13) + j.f * 2.1) * 0.06 * (1 - c);
+      j.b.quaternion.copy(j.rest).multiply(tmp.setFromAxisAngle(j.ax, (c + live) * j.k));
+    }
   }
 
   /** Chaîne à deux os de `from` vers `tgt`, pliée du côté de `pole`. */
   #two(a: number, b: number, from: THREE.Vector3, bend: THREE.Vector3, w: number, face = 1): void {
     const end = a === B.thigh_l ? B.foot_l : a === B.thigh_r ? B.foot_r : b + 1; const l1 = this.#len(a, b); const l2 = this.#len(b, end);
-    dir.subVectors(tgt, from); const d = Math.min((l1 + l2) * 0.998, Math.max(Math.abs(l1 - l2) + 0.03, dir.length())); dir.normalize();
+    dir.subVectors(tgt, from);
+    // Extension amortie : le genou ne claque pas quand la jambe arrive au bout de sa longueur.
+    const far = l1 + l2; const zone = far * 0.045; const raw = Math.max(Math.abs(l1 - l2) + 0.03, dir.length()); const d = raw > far - zone ? far - zone * Math.exp(-(raw - far + zone) / zone) * 0.95 - zone * 0.05 : raw; dir.normalize();
     bend.addScaledVector(dir, -bend.dot(dir)); if (bend.lengthSq() < 1e-5) bend.set(0, 0, 1); bend.normalize();
     const k = (l1 * l1 + d * d - l2 * l2) / (2 * d); const h = Math.sqrt(Math.max(0, l1 * l1 - k * k));
     mid.copy(from).addScaledVector(dir, k).addScaledVector(bend, h);
@@ -212,7 +322,28 @@ export class Rig {
   /** Hauteur du sol sous le personnage, dans le monde. */
   setGround(y: number): void { this.#ground = y; void this.#model; }
 }
-const tmp = new THREE.Quaternion();
+const tmp = new THREE.Quaternion(); const mid2 = new THREE.Vector3();
+/** Hauteur de bassin du corps sur lequel les points d'attache ont été relevés. */
+const REF = 0.865;
+/** Hauteur de l'articulation du genou quand il touche le sol. */
+const KNEE = 0.065;
+
+/** Axe de flexion de chaque doigt, déduit du plan de la paume au repos : indépendant de l'orientation des os. */
+function fingers(model: THREE.Object3D, inv: THREE.Quaternion): Joint[] {
+  const out: Joint[] = []; const at = (n: string): THREE.Vector3 | null => { const b = model.getObjectByName(n); return b ? model.worldToLocal(b.getWorldPosition(new THREE.Vector3())) : null; };
+  for (const s of ['l', 'r'] as const) {
+    const i = at(`index_01_${s}`); const p = at(`pinky_01_${s}`); if (!i || !p) continue; const across = i.clone().sub(p).normalize().multiplyScalar(s === 'l' ? -1 : 1);
+    FINGERS.forEach((f, n) => {
+      for (let k = 1; k <= 3; k++) {
+        const b = model.getObjectByName(`${f}_0${k}_${s}`); if (!b) continue; const w = b.getWorldQuaternion(new THREE.Quaternion()).premultiply(inv).invert();
+        // Le pouce se rabat en travers de la paume, moins que les autres doigts.
+        const a = across.clone(); if (f === 'thumb') { const d = at(`thumb_03_${s}`)!.sub(at(`thumb_01_${s}`)!).normalize(); a.copy(i).sub(at(`thumb_01_${s}`)!).cross(d).normalize(); a.addScaledVector(d, -a.dot(d)).normalize(); a.negate(); }
+        out.push({ b, rest: b.quaternion.clone(), ax: a.applyQuaternion(w).normalize(), k: f === 'thumb' ? 0.85 : k === 1 ? 1.35 : k === 2 ? 1.65 : 1.05, f: n + (s === 'l' ? 0 : 7), left: s === 'l' });
+      }
+    });
+  }
+  return out;
+}
 
 /** Bord latéral de la ceinture au repos, bras exclus. */
 function beltWidth(model: THREE.Object3D, y0: number): number {

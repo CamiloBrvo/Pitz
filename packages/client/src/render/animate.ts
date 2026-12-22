@@ -8,8 +8,6 @@ const ease = (t: number): number => { const k = clamp(t, 0, 1); return k * k * (
 /** Au service, le corps se tient à gauche de la balle : elle reste visible depuis la caméra, puis tombe sur la hanche droite. */
 export const SERVE_SIDE = 0.27;
 
-export type Mood = 'none' | 'joy' | 'grief';
-
 /** Contexte lu par la posture, dans le repère du joueur. */
 export interface AnimInput {
   /** Secondes depuis le début de l'action. */
@@ -18,6 +16,8 @@ export interface AnimInput {
   fwd: number; strafe: number; speed: number;
   /** Accélération lissée, avant et gauche (m/s²). */
   accF: number; accS: number;
+  /** Avance du buste sur le bassin quand le joueur tourne (radians). */
+  twist: number;
   /** Orientation des jambes par rapport au buste, avance du pied gauche (-1 à 1) et oscillation du bassin. */
   legYaw: number; lead: number; bob: number;
   ballSide: 1 | -1; lookYaw: number; lookPitch: number;
@@ -27,11 +27,13 @@ export interface AnimInput {
   hip: number;
   /** Lancer de service : 1 au lâcher, puis retombe. */
   toss: number;
-  holding: boolean; tired: number; mood: Mood; moodT: number; time: number;
+  holding: boolean; tired: number; time: number;
+  /** Hors de l'échange : 1 debout et relâché, 0 en garde. */
+  calm: number;
 }
 export const restInput = (): AnimInput => ({
-  t: 0, fwd: 0, strafe: 0, speed: 0, accF: 0, accS: 0, legYaw: 0, lead: 0, bob: 0, ballSide: 1, lookYaw: 0, lookPitch: 0, near: 0, hitY: 0.95, bearing: 0.6, hip: 0.93, toss: 0,
-  holding: false, tired: 0, mood: 'none', moodT: 0, time: 0,
+  t: 0, fwd: 0, strafe: 0, speed: 0, accF: 0, accS: 0, twist: 0, legYaw: 0, lead: 0, bob: 0, ballSide: 1, lookYaw: 0, lookPitch: 0, near: 0, hitY: 0.95, bearing: 0.6, hip: 0.93, toss: 0,
+  holding: false, tired: 0, time: 0, calm: 0,
 });
 
 /** Orientation des jambes : elles tournent vers la course, ou à l'opposé si le joueur recule. */
@@ -47,27 +49,32 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
   const run = clamp(a.speed / 4.6, 0, 1.4); const still = 1 - min(1, run * 2.5); const f = a.fwd * run; const l = a.strafe * run;
   // Garde basse : genoux fléchis, appuis larges, poids sur l'avant du pied.
   o.width = 0.18 - 0.09 * min(1, run); o.zl = 0.05 * still; o.zr = -0.05 * still; o.legYaw = a.legYaw;
-  o.y = -0.075 - 0.02 * min(1, run) + a.bob; o.z = 0.02 + clamp(a.accF, -20, 20) * 0.004; o.x = clamp(a.accS, -20, 20) * 0.007;
-  o.add(B.pelvis, 0.12, a.legYaw * 0.55); twist(o, -a.legYaw * 0.5);
-  o.add(B.spine_01, 0.1); o.add(B.spine_02, 0.07);
-  arms(o, -0.2, 0.2, 0.75);
+  const g = 1 - a.calm; o.y = -0.02 - 0.055 * g - 0.02 * min(1, run) * g + a.bob; o.z = 0.02 + clamp(a.accF, -20, 20) * 0.004; o.x = clamp(a.accS, -20, 20) * 0.007;
+  o.add(B.pelvis, 0.03 + 0.09 * g, a.legYaw * 0.55); twist(o, -a.legYaw * 0.5 + a.twist * 0.95);
+  // La tête part la première dans un virage, le buste suit, le bassin ferme la marche.
+  const lead = clamp(a.accS * 0.011, -0.22, 0.22); o.add(B.neck_01, 0, lead * 0.5 + a.twist * 0.1); o.add(B.head, 0, lead * 0.5 + a.twist * 0.1);
+  o.add(B.spine_01, 0.1 * g); o.add(B.spine_02, 0.07 * g - 0.03 * a.calm);
+  arms(o, 0.02 - 0.22 * g, 0.16 + 0.04 * g, 0.32 + 0.43 * g);
   // Respiration et transfert de poids au repos.
   const br = sin(a.time * (1.6 + a.tired * 3.4) + p.id) * (0.012 + a.tired * 0.035);
   o.add(B.spine_02, -br * 1.6); o.add(B.spine_03, -br); o.add(B.clavicle_l, 0, 0, br); o.add(B.clavicle_r, 0, 0, -br);
   const sway = sin(a.time * 0.9 + p.id * 2) * still; o.x += sway * 0.022; o.add(B.pelvis, 0, 0, sway * 0.025); o.add(B.spine_01, 0, 0, -sway * 0.03);
 
-  const push = Math.hypot(a.accF, a.accS);
-  if (push > 2) {
-    // Freinage : bassin bas et en arrière, bras qui s'ouvrent, tant que l'élan n'est pas absorbé.
-    const b = clamp(-(a.accF * a.fwd + a.accS * a.strafe) / 22, 0, 1); const stop = max(b, still * clamp(push / 22, 0, 1)); o.y -= 0.11 * stop; o.z -= 0.05 * stop * (a.accF < 0 ? 1 : -1); spread(o, 0.4 * stop); o.width += 0.05 * stop;
-    const lf = clamp(a.accF, -22, 22) * 0.014; const ls = clamp(a.accS, -22, 22) * 0.014; o.add(B.pelvis, lf * 0.45, 0, -ls * 0.4); o.add(B.spine_01, lf * 0.5, 0, -ls * 0.4); o.add(B.spine_02, lf * 0.25, 0, -ls * 0.2); o.add(B.neck_01, -lf * 0.5); o.add(B.head, -lf * 0.3, 0, ls * 0.4);
+  const push = Math.hypot(a.accF, a.accS); const firm = ease((push - 1) / 5);
+  if (push > 1) {
+    // Le corps penche toujours dans le sens de la poussée au sol : en avant au départ, en arrière au freinage, vers l'intérieur d'un virage.
+    const against = clamp(-(a.accF * a.fwd + a.accS * a.strafe) / 24, 0, 1); const b = against * min(1, a.speed * 0.5); const go = clamp((a.accF * a.fwd + a.accS * a.strafe) / 26, 0, 1);
+    o.y -= (0.1 * b + 0.035 * go) * firm; o.z -= 0.04 * b * Math.sign(a.fwd) * abs(a.fwd); spread(o, 0.34 * b); o.width += 0.05 * b;
+    const lf = clamp(a.accF, -30, 30) * 0.0165 * firm; const ls = clamp(a.accS, -30, 30) * 0.0155 * firm; o.add(B.pelvis, lf * 0.5, 0, -ls * 0.5); o.add(B.spine_01, lf * 0.45, 0, -ls * 0.3); o.add(B.spine_02, lf * 0.2, 0, -ls * 0.15); o.add(B.neck_01, -lf * 0.5, 0, ls * 0.25); o.add(B.head, -lf * 0.35, 0, ls * 0.45);
+    // Bras de contrepoids : ils partent à l'opposé de la poussée.
+    o.add(B.upperarm_l, lf * 0.5 - 0.25 * go * firm, 0, max(0, -ls) * 0.7); o.add(B.upperarm_r, lf * 0.5 + 0.25 * go * firm, 0, -max(0, ls) * 0.7);
   }
-  if (run > 0.02) {
+  if (run > 0.001) {
     // Le buste mène au départ, retient à l'arrêt et penche vers l'intérieur des virages.
     const s = a.lead * min(1.2, run); const lean = 0.05 * f + 0.05 * max(0, f - 1); const side = 0.05 * l;
     o.add(B.pelvis, lean * 0.45, -0.13 * s, -side * 0.4 - 0.04 * s); o.add(B.spine_01, lean * 0.5, 0.1 * s, -side * 0.4 + 0.03 * s); o.add(B.spine_02, lean * 0.25, 0.14 * s, -side * 0.2); o.add(B.spine_03, 0, 0.1 * s);
     o.add(B.neck_01, -lean * 0.5, -0.12 * s); o.add(B.head, -lean * 0.3, -0.08 * s, side * 0.4);
-    const w = 0.72 * (0.45 + 0.55 * abs(a.fwd)); o.add(B.upperarm_l, s * w + 0.1 * run, 0, -0.02); o.add(B.upperarm_r, -s * w + 0.1 * run, 0, 0.02);
+    const w = 0.62 * (0.6 + 0.4 * abs(a.fwd)) * (0.75 + 0.35 * run); o.add(B.upperarm_l, s * w + 0.1 * run, 0, -0.02); o.add(B.upperarm_r, -s * w + 0.1 * run, 0, 0.02);
     // Coudes ouverts derrière, fermés devant.
     o.add(B.lowerarm_l, -0.65 * run + 0.25 * s); o.add(B.lowerarm_r, -0.65 * run - 0.25 * s);
   }
@@ -77,7 +84,7 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
     if (p.action === 'idle' && !a.holding) { o.hand(true, 0.2, a.hip * 0.66, 0.22, 0.95 * k); o.hand(false, -0.2, a.hip * 0.66, 0.22, 0.95 * k); }
   }
 
-  const sd = p.action === 'strike' ? p.side : a.ballSide;
+  const sd = a.ballSide;
   switch (p.action) {
     case 'charge': case 'swing': {
       // Armé : la hanche se dérobe, le poids passe sur la jambe opposée, puis tout part ensemble vers la balle.
@@ -91,7 +98,7 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
       // La jambe du côté de la balle passe devant et reçoit le poids.
       if (p.kind === 'normal') { if (sd > 0) o.zr += 0.34 * thru * (1 - 0.7 * back); else o.zl += 0.34 * thru * (1 - 0.7 * back); }
       if (p.kind === 'jump') { const u = max(0, 1 - (a.t / 0.3) ** 2); out.lift *= u; o.tl *= u; o.tr *= u; } else if (back > 0) o.y -= 0.05 * sin(back * PI);
-      out.rate = a.t < 0.06 ? 85 : 22; break;
+      out.rate = a.t < 0.06 ? 27 : 19; break;
     }
     case 'whiff': {
       // Dans le vide : la rotation n'est arrêtée par rien, le corps part en vrille et se rattrape d'un pas.
@@ -111,10 +118,12 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
       out.lift = 0.12 * sin(clamp(a.t / 0.2, 0, 1) * PI); out.rate = 28; look(o, a, 0.6); return out;
     }
     case 'getUp': {
-      // Du flanc au genou, du genou à la garde, en poussant sur la main.
-      const k = a.t / 0.56; const r = 1 - ease(k / 0.5); slide(o, sd, r, r); o.ik = ease((k - 0.12) / 0.3);
-      const c = sin(clamp((k - 0.1) / 0.9, 0, 1) * PI); o.y = -0.075 - 0.42 * c; o.z += 0.05 * c; o.width = 0.18; if (sd > 0) { o.zr = -0.26 * c; o.zl = 0.2 * c; } else { o.zl = -0.26 * c; o.zr = 0.2 * c; }
-      o.add(B.pelvis, 0.2 * c); o.add(B.spine_01, 0.3 * c); o.add(B.spine_02, 0.15 * c); o.quick = k > 0.5 ? 1 : 0; out.rate = 17; break;
+      // Du flanc au genou, puis la jambe libre se jette devant : le relevé finit dans la première foulée.
+      const k = a.t / 0.5; const r = 1 - ease(k / 0.5); const go = min(1, run * 1.6); const pose = o.y; const wide = o.width; slide(o, sd, r, r); o.ik = ease(k / 0.24);
+      const c = (1 - ease((k - 0.2) / 0.78)) * (1 - 0.3 * go); o.y = pose - 0.4 * c; o.z += 0.05 * c; o.width = wide + (0.18 - wide) * (1 - go) * (1 - k); const far = 0.24 * c * (1 - go); if (sd > 0) { o.zr -= far; o.zl += far * 0.8; } else { o.zl -= far; o.zr += far * 0.8; }
+      // Genoux repliés tant que les pieds ne portent pas : des jambes tendues pousseraient le bassin en l'air.
+      const f = ease(k / 0.12) * c * (1 - 0.35 * r); o.add(B.thigh_l, -1.1 * f); o.add(B.thigh_r, -1.1 * f); o.add(B.calf_l, 2 * f); o.add(B.calf_r, 2 * f);
+      o.add(B.pelvis, 0.2 * c); o.add(B.spine_01, 0.28 * c); o.add(B.spine_02, 0.14 * c); o.quick = k > 0.5 && go < 0.3 ? 1 : 0; out.rate = k < 0.4 ? 22 : 15; break;
     }
     default:
       if (a.holding || a.toss > 0) {
@@ -124,23 +133,7 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
       }
       if (p.calling > 0) { const w = sin(a.time * 13) * 0.18; const left = p.id % 2 === 0; o.add(left ? B.upperarm_l : B.upperarm_r, -0.4, 0, (left ? 1 : -1) * (2.15 + w)); o.add(left ? B.lowerarm_l : B.lowerarm_r, 0.35); }
   }
-  if (a.mood === 'joy') {
-    // Deux façons de fêter : bonds bras levés, ou poing qui frappe l'air.
-    const k = ease(a.moodT / 0.22); const hop = max(0, sin(a.moodT * 7.2)); const fade = 1 - 0.6 * ease((a.moodT - 1.6) / 0.8); out.lift += hop * 0.2 * k * fade; o.y -= 0.1 * max(0, -sin(a.moodT * 7.2)) * k * fade; o.width = 0.2;
-    if (p.id % 2 === 0) { o.add(B.upperarm_l, -0.3 * k, 0, 2.45 * k); o.add(B.upperarm_r, -0.3 * k, 0, -2.45 * k); o.add(B.lowerarm_l, 0.45 * k); o.add(B.lowerarm_r, 0.45 * k); o.add(B.spine_02, -0.16 * k); o.add(B.head, -0.22 * k); }
-    else { const j = sin(a.moodT * 7.2); o.add(B.upperarm_r, (-1.9 - 0.45 * j) * k, 0, -0.25 * k); o.add(B.lowerarm_r, (-0.7 + 0.4 * j) * k); o.add(B.upperarm_l, 0.25 * k, 0, 0.35 * k); o.add(B.lowerarm_l, -0.5 * k); twist(o, 0.3 * k); o.add(B.head, -0.12 * k); }
-    out.rate = 18;
-  } else if (a.mood === 'grief') {
-    const k = ease(a.moodT / 0.5); const no = sin(a.moodT * 4.5) * 0.22 * k * (1 - ease((a.moodT - 1.6) / 0.6));
-    if (p.id % 2 === 0) {
-      // Mains sur les cuisses, tête basse.
-      o.y -= 0.09 * k; o.z -= 0.1 * k; o.add(B.pelvis, 0.28 * k); o.add(B.spine_01, 0.34 * k); o.add(B.spine_02, 0.24 * k); o.add(B.neck_01, 0.2 * k, no); o.hand(true, 0.21, a.hip * 0.64, 0.24, k); o.hand(false, -0.21, a.hip * 0.64, 0.24, k);
-    } else {
-      // Épaules tombées, bras ballants, regard au sol.
-      o.add(B.spine_01, 0.1 * k); o.add(B.spine_02, 0.2 * k); o.add(B.spine_03, 0.12 * k); o.add(B.neck_01, 0.34 * k, no); o.add(B.head, 0.16 * k); o.add(B.upperarm_l, 0.2 * k, 0, -0.12 * k); o.add(B.upperarm_r, 0.2 * k, 0, 0.12 * k); o.add(B.lowerarm_l, 0.6 * k); o.add(B.lowerarm_r, 0.6 * k);
-    }
-    out.rate = 9;
-  } else look(o, a, p.action === 'strike' ? 0.75 : 1);
+  look(o, a, p.action === 'strike' ? 0.75 : 1);
   return out;
 }
 const out = { rate: 14, lift: 0 };
