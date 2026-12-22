@@ -18,6 +18,7 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-10 | Extrémité nord en gradins, sud ouvert | Photos et FLAAR 2023, voir HISTOIRE | Avec les plans |
 | D-12 | Mode Traditionnel décrit dans `rules.json` mais désactivé | Le prompt veut toutes les valeurs dans ce fichier et le mode après la version 1 | Après la version 1 |
 | D-11 | Précisions de règles dans `REGLES.md` | Cas non traités par le prompt | Étapes 1 et 2 |
+| D-13 | Jeu personnel, jamais vendu (réponse de Camilo, 22/12/2026) | Les ressources non commerciales deviennent utilisables, avec crédit | Si le jeu est partagé ou vendu |
 
 ## Contradictions et risques du prompt
 
@@ -31,9 +32,8 @@ Une décision = un choix, une raison, et quand le revoir.
 | `WebGPURenderer` | Lenteurs signalées avec beaucoup d'objets séparés | Mesure à l'étape 1, plan B prévu |
 | Dimensions du terrain | Aucune source ouverte ne les donne | ROUGE, architecture paramétrique |
 | Visages et animations de hanche | Poste le plus difficile ; le résultat fait par scripts risque d'être moyen | Essai d'un seul joueur au début de l'étape 4 |
-| Scans 3D | Non commerciaux | Dépend de la question 1 |
+| Scans 3D | Non commerciaux | Réglé : usage personnel (D-13) |
 | Disque | 8,8 Go libres, plein à 98 % | Libérer de la place avant l'étape 4 |
 
 ## Questions ouvertes
-1. Le jeu pourra-t-il être vendu ou rapporter de l'argent ?
-2. Peux-tu obtenir les plans de Hohmann et Vogrin, ou de Strömsvik ? Utile avant l'étape 4.
+1. Peux-tu obtenir les plans de Hohmann et Vogrin, ou de Strömsvik ? Utile avant l'étape 4.

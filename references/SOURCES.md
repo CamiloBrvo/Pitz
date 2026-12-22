@@ -69,15 +69,15 @@ Aucun contournement tenté.
 
 Priorité : 1. myminifactory (ara de façade), 2. `core.ac.uk/download/33140444.pdf` (MayaArch3D détaillé), 3. Peabody (escalier), 4. Getty (nouvelle adresse à trouver).
 
-## Scans 3D, non téléchargés
+## Scans 3D
 
 | Objet | Auteur | Licence | Taille |
 |---|---|---|---|
-| Escalier, https://zenodo.org/records/10233757 | atsushinoguchi | CC BY-NC-SA 2.0 | 11,5 Mo |
-| Stèle N, https://zenodo.org/records/10353926 | atsushinoguchi | CC BY-NC-SA 2.0 | 4,5 Mo |
-| Stèle M, https://sketchfab.com/3d-models/stela-m-copan-bc32280f31a5431fae4734fadafa0846 | AtsushiNoguchi | CC BY-NC-SA 4.0 | 203 163 faces |
+| Escalier, https://zenodo.org/records/10233757 | atsushinoguchi | CC BY-NC-SA 2.0 | 11,5 Mo, `scans/escalier-10L-26.glb` |
+| Stèle N, https://zenodo.org/records/10353926 | atsushinoguchi | CC BY-NC-SA 2.0 | 4,5 Mo, `scans/stele-n.glb` |
+| Stèle M, https://sketchfab.com/3d-models/stela-m-copan-bc32280f31a5431fae4734fadafa0846 | AtsushiNoguchi | CC BY-NC-SA 4.0 | 203 163 faces, non téléchargé : compte Sketchfab nécessaire |
 
-En attente de la réponse sur l'usage commercial.
+Utilisables avec crédit : le jeu est personnel et non commercial. La stèle N date de 761 : référence pour le roi, pas dans le décor.
 
 ## Liens qui répondent, sans fichier enregistré
 

@@ -14,6 +14,6 @@ Aucune pour l'instant.
 | MPFB, ressources de base | CC0, lu sur [la page de licence](https://static.makehumancommunity.org/about/license.html) | Oui. Vêtements et cheveux de tiers : vérifier un par un |
 | Dessins de Maudslay, 1889 | « No Copyright - United States » (Smithsonian), noté pour chaque planche dans SOURCES.md | Oui, à vérifier hors États-Unis |
 | Vase Cleveland 1990.180 | CC0 (API du musée) | Oui |
-| Scans 3D de l'escalier et des stèles M et N | CC BY-NC-SA | **Non si le jeu devient commercial.** Le partage à l'identique s'impose aussi aux dérivés |
+| Scans 3D de l'escalier et des stèles M et N | CC BY-NC-SA | Oui, le jeu est personnel et non commercial (D-13). Auteur à créditer. Si le jeu est un jour partagé, les modèles dérivés gardent la même licence |
 
 Le reste de `references/` sert uniquement à observer.
