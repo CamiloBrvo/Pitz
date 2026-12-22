@@ -141,7 +141,7 @@ class Actor {
   capture(p: Readonly<PlayerState>, tick: number, bx: number, by: number, bz: number, first: boolean): void {
     const jump = first || Math.hypot(p.x - this.x, p.z - this.z) > 1.5;
     this.px = jump ? p.x : this.x; this.pz = jump ? p.z : this.z; this.pyaw = jump ? p.yaw : this.yaw;
-    if (jump) { this.#ox = this.#oz = this.#dx = this.#dz = this.#dyaw = this.#mx = this.#mz = 0; this.#hitTick = -999; this.#snap = true; if (this.#clip && !this.owned) this.release(); this.#blend = 9; }
+    if (jump) { this.#ox = this.#oz = this.#dx = this.#dz = this.#dyaw = this.#mx = this.#mz = 0; this.#hitTick = -999; this.#snap = true; this.#cloth.settle(); if (this.#clip && !this.owned) this.release(); this.#blend = 9; }
     if (!jump && this.#dug && this.#hitTick !== tick) {
       this.#hitTick = tick; this.#hit.set(bx, by, bz); this.#fixed = false;
     }
@@ -246,8 +246,8 @@ class Actor {
   #mien(p: Readonly<PlayerState>, a: ReturnType<typeof restInput>, live: boolean): void {
     const t = this.#target; const f = this.#face.want; let grip = 0.34; let strain = 0; let shout = a.tired * (0.3 + 0.25 * Math.sin(a.time * (1.6 + a.tired * 3.4) + p.id)); let sad = 0;
     switch (p.action) {
-      case 'charge': grip = 0.45 + 0.45 * p.charge; strain = 0.3 + 0.6 * p.charge; break;
-      case 'swing': grip = 0.9; strain = 1; break;
+      case 'charge': grip = 0.45 + 0.45 * p.charge; strain = 0.12 + 0.33 * p.charge; break; // Les yeux restent ouverts : on vise.
+      case 'swing': grip = 0.9; strain = 0.6; break;
       case 'strike': grip = a.t < 0.12 ? 0.95 : 0.4; strain = a.t < 0.12 ? 1 : 0.2; shout = a.t < 0.2 ? 0.55 * p.charge : shout; break;
       case 'whiff': grip = 0.08; shout = 0.5; sad = 0.4; break;
       case 'body': grip = 0.1; strain = 0.9; break;
@@ -273,6 +273,9 @@ class Actor {
     g.update(this.#target, this.#pose, this.root.position.x, this.root.position.z, th, vx, vz, dt);
     if (g.landed) { const q = steps.ring[steps.count % 16]; const f = g.at((g.landed - 1) as 0 | 1); q.n = steps.count++; q.x = f.x; q.z = f.z; q.speed = this.#a.speed + Math.hypot(this.#a.accF, this.#a.accS) * 0.12; }
   }
+
+  /** Tissus et cheveux au repos, sans élan : à appeler à un changement de plan. */
+  settle(): void { this.#cloth.settle(); }
 
   /** Priorité sur la balle affichée : une frappe faite passe avant toute frappe attendue. */
   get claim(): number { return this.#after ? (this.#since < STICK ? 3 - this.#since : 0) : this.#near > 0.72 ? this.#near : 0; }
@@ -312,6 +315,9 @@ export class Actors implements Troupe {
   readonly group = new THREE.Group();
   readonly list: Actor[] = [];
   #fresh = true; #bx = 0; #by = 0; #bz = 0;
+
+  /** Changement de plan : tissus et cheveux de tous les joueurs au repos. */
+  settle(): void { for (const a of this.list) a.settle(); }
 
   constructor(m: Match, make: BodyFactory) {
     for (const p of m.state.players) { const a = new Actor(make(p.team, p.id % m.playersPerTeam), p.id); this.list.push(a); this.group.add(a.root); }

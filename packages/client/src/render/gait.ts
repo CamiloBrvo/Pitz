@@ -11,6 +11,8 @@ const V = [0, 1, 2.5, 4.6, 6.4]; const CYCLE = [1.0, 0.86, 0.72, 0.6, 0.52]; con
 const table = (t: readonly number[], v: number): number => { let i = 0; while (i < V.length - 2 && v > V[i + 1]) i++; const k = clamp((v - V[i]) / (V[i + 1] - V[i]), 0, 1); return t[i] + (t[i + 1] - t[i]) * k; };
 /** Écart horizontal au-delà duquel un pied planté ne peut plus rester en arrière (m). */
 const REACH = 0.6;
+/** Le même retard, quand l'autre pied porte déjà : le pied arrière quitte le sol plus tôt. */
+const LATE = 0.5;
 /** Anticipation du corps au moment de poser un pied : un appui se place là où l'élan va, pas là où il est (s). */
 const FORESEE = 0.11;
 
@@ -69,8 +71,9 @@ export class Gait {
         if (go) {
           start = c < sw * 0.5 && g.rest > duty * T * 0.55;
           // Dépassé par un virage : ce pied part maintenant, et la cadence repart de lui.
-          if (!start && far > REACH && dx * wx + dz * wz > 0 && g.rest > 0.05) { start = true; if (!o.swing || o.s > 0.45) this.#phase = i ? 0.5 : 0; }
-          if (start) g.dur = clamp(sw * T, 0.16, 0.34);
+          if (!start && far > (!o.swing && o.rest > 0.02 ? LATE : REACH) && dx * wx + dz * wz > 0 && g.rest > 0.05) { start = true; if (!o.swing || o.s > 0.45) this.#phase = i ? 0.5 : 0; }
+          // Pied en retard : retour d'autant plus vif.
+          if (start) g.dur = clamp(sw * T, 0.16, 0.34) * (1 - 0.35 * clamp((far - 0.4) / 0.4, 0, 1));
         } else {
           const e = far + max(0, Math.abs(wrap(la - g.yaw)) - 0.4) * 0.3; const eo = hypot(o.x - x + nx, o.z - z + nz);
           start = !o.swing && o.rest > 0.04 && e > (stance.quick > 0 ? 0.09 : 0.14) && (e >= eo * 0.6 || stance.quick > 0); if (start) g.dur = stance.quick > 0 ? 0.13 : 0.24;
