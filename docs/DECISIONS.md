@@ -28,6 +28,7 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-20 | Animations calculées en code sur un squelette commun | Contact toujours à la même image, un seul jeu de postures pour tous les corps. Moins riche qu'une capture de mouvement |  |
 | D-21 | Soleil d'aube placé au nord-nord-est | ROUGE : lumière rasante dans l'allée, choisie pour l'image et non d'après l'astronomie |  |
 | D-22 | Deux amis peuvent choisir le même camp en salon privé | Sans cela, ils étaient toujours adversaires |  |
+| D-23 | PC d'abord, mobile en tout dernier | Demande de Camilo : voir ce que donne le jeu sur ordinateur et l'améliorer avant d'adapter au téléphone |  |
 
 ## Contradictions et risques du prompt
 
