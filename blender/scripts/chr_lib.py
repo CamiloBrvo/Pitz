@@ -8,7 +8,7 @@ from mathutils import Vector, Matrix, Quaternion, Euler
 from mathutils.bvhtree import BVHTree
 import env_lib as E
 from env_lib import ROOT, TMP, lin, sstep, select, tris, setup_view, shot, cycles
-OUT = os.path.join(ROOT, 'assets/models/chars'); REN = os.path.join(ROOT, 'blender/characters'); os.makedirs(OUT, exist_ok=True); os.makedirs(REN, exist_ok=True)
+OUT = os.environ.get('CHR_OUT') or os.path.join(ROOT, 'assets/models/chars'); REN = os.path.join(ROOT, 'blender/characters'); os.makedirs(OUT, exist_ok=True); os.makedirs(REN, exist_ok=True)
 E.OUT = OUT
 
 def services():
@@ -47,7 +47,7 @@ def human(name, macro, targets, height, curl=.55, rig=True):
     o = H.create_human(mask_helpers=False, macro_detail_dict=m); o.name = name
     for n, w in expand(targets): T.load_target(o, target_files()[n], weight=w, name=n)
     T.bake_targets(o)
-    V = verts(o); b = V[:13380]; s = height / (b[:, 2].max() - b[:, 2].min()); V = (V - [0, 0, b[:, 2].min()]) * s; set_verts(o, V)
+    V = verts(o); b = V[:13380]; s = height / (b[:, 2].max() - b[:, 2].min()); V = (V - [0, 0, b[:, 2].min()]) * s; set_verts(o, V); o['k'] = float(s)
     arm = None
     if rig:
         arm = H.add_builtin_rig(o, 'game_engine'); arm.name = 'Armature'
@@ -85,7 +85,7 @@ def pose_rest(o, arm, fn, others=()):
 NB = 13380
 class Hum:
     def __init__(s, name, macro, targets, height, curl=.55, pose=None, tone=0.):
-        o, arm = human(name, macro, targets, height, curl); s.name = name; s.o = o; s.arm = arm
+        o, arm = human(name, macro, targets, height, curl); s.name = name; s.o = o; s.arm = arm; s.k = o['k']
         s.dz = 0.; s.pull()
         if pose: pose_rest(o, arm, lambda: pose(s)); s.pull()
         if tone: s.sculpt(tone); s.pull()
@@ -150,7 +150,7 @@ class Geo:
                 a, b, c, d = i * m + j, i * m + (j + 1) % m, (i + 1) * m + (j + 1) % m, (i + 1) * m + j; q = (a, b, c, d); u = (U[i, j], U[i, j + 1], U[i + 1, j + 1], U[i + 1, j])
                 F.append(q[::-1] if flip else q); uv.append(u[::-1] if flip else u)
         if out is not False:                                                        # faces tournées vers l'extérieur
-            c = P.mean(1, keepdims=True) if closed else np.array([[out if out is not None else (0, .02, 0)]]); d = P - c if np.ndim(out) < 2 else np.asarray(out)[:, None]
+            c = P.mean(1, keepdims=True) if closed else np.array([[out if out is not None else (0, .02, 0)]]); d = P - c if np.ndim(out) < 2 else np.asarray(out) if np.ndim(out) == 3 else np.asarray(out)[:, None]
             if not closed and np.ndim(out) < 2: d = d * [1, 1, 0]
             a = P[:-1, :-1]; nn = np.cross(P[:-1, 1:] - a, P[1:, :-1] - a); s_ = (nn * np.broadcast_to(d, P.shape)[:-1, :-1]).sum()
             if (s_ < 0) != flip: F = [q[::-1] for q in F]; uv = [u[::-1] for u in uv]
@@ -174,7 +174,7 @@ def skin_to(o, W, bn, arm):
         g = o.vertex_groups.new(name=n); ix = np.nonzero(W[:, j])[0]; q = np.round(W[ix, j], 3)
         for v in np.unique(q): g.add(ix[q == v].tolist(), float(v), 'REPLACE')
     o.parent = arm; m = o.modifiers.new('Armature', 'ARMATURE'); m.object = arm
-def pbr(name, col, nrm, orm, double=False, alpha=False):
+def pbr(name, col, nrm, orm, double=False, alpha=False, thin=False):
     """matériau couleur + normale + ORM (occlusion R, rugosité G), métal 0."""
     m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; N = nt.nodes; L = nt.links; b = N['Principled BSDF']; b.inputs['Metallic'].default_value = 0; m.use_backface_culling = not double
     t = N.new('ShaderNodeTexImage'); t.image = col; L.new(t.outputs[0], b.inputs['Base Color'])
@@ -182,6 +182,7 @@ def pbr(name, col, nrm, orm, double=False, alpha=False):
     if nrm: t = N.new('ShaderNodeTexImage'); t.image = nrm; k = N.new('ShaderNodeNormalMap'); k.uv_map = 'UVMap'; L.new(t.outputs[0], k.inputs['Color']); L.new(k.outputs[0], b.inputs['Normal'])
     if orm:
         t = N.new('ShaderNodeTexImage'); t.image = orm; q = N.new('ShaderNodeSeparateColor'); L.new(t.outputs[0], q.inputs[0]); L.new(q.outputs[1], b.inputs['Roughness'])
+        if thin: L.new(q.outputs[2], b.inputs['Metallic'])                              # canal B : finesse (lumière qui traverse) ; chr_pack.mjs remet le métal à 0
         E.wire_ao(m, orm, 'UVMap'); g = [n for n in N if n.type == 'GROUP'][0]; L.new(q.outputs[0], g.inputs[0])
     else: b.inputs['Roughness'].default_value = .6
     return m

@@ -39,7 +39,15 @@ class Floor {
 /**
  * Place le public sur les surfaces réelles du décor (placement ROUGE, PROMPT section 8) :
  * nobles à l'est et à l'ouest, roi au centre est, peuple au nord, prêtres, gardes et musiciens au sud.
+ * Vendeurs et porteurs circulent dans des couloirs laissés libres, au nord derrière les gradins et au sud derrière les musiciens (ROUGE).
  */
+/** Couloirs des passants : le premier fait le tour des gradins, le second longe le sud. Nombres pairs x, z ; `stops` = étapes où l'on s'arrête. */
+const LANES: readonly { at: readonly number[]; stops: readonly number[]; top: number }[] = [
+  { at: [-12.6, -16.2, -12.6, -21, -11.8, -25.2, -6, -25.4, 0, -25.4, 6, -25.4, 11.8, -25.2, 12.6, -21, 12.6, -16.2], stops: [1, 3, 5, 7], top: 4 },
+  { at: [-13, 22.5, -9.5, 26.2, -3, 26.6, 4, 26.6, 9.5, 26.2, 13, 22.5], stops: [1, 3, 4], top: 2 },
+];
+const LANE_Z = -25.3;
+
 export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, seed = 11): Spot[] {
   let s = seed; const rnd = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const floor = new Floor(ground);
@@ -47,6 +55,7 @@ export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, s
   const put = (x: number, z: number, role: Role, seated: boolean, top: number, min = -0.5): boolean => {
     // Places réservées : dais du roi, torches et encensoirs.
     if (venue === 'copan' && ((role !== 'king' && x > 0 && Math.abs(z) < 2.3 && Math.abs(x - SLOPE_X - 1.5) < 2.5) || (Math.abs(Math.abs(x) - 7) < 1 && Math.abs(z - 20.9) < 0.9))) return false;
+    if (venue === 'copan' && Math.abs(z - LANE_Z) < 0.62) return false;
     const y = floor.at(x, z, top); if (y === null || y < min) return false;
     for (const o of out) if (Math.abs(o.y - y) < 0.6 && (o.x - x) ** 2 + (o.z - z) ** 2 < 0.24) return false;
     const tz = Math.max(-ALLEY_Z, Math.min(ALLEY_Z, z * 0.7)); const tx = Math.abs(z) > BACK_Z ? x * 0.3 : 0;
@@ -64,5 +73,9 @@ export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, s
   fill(9, () => [-6 + rnd() * 5, BACK_Z + 1.6 + rnd() * 1.4, 'musician', false, 4]);
   fill(Math.round(wanted * 0.05), () => [1.5 + rnd() * 6, BACK_Z + 1.8 + rnd() * 2.5, 'priest', false, 4]);
   fill(Math.round(wanted * 0.05), () => [(rnd() < 0.5 ? -1 : 1) * (7.6 + rnd() * 2.5), BACK_Z + rnd() * 4, 'guard', false, 4]);
+  // Enfants devant leurs parents, un pour douze villageois.
+  const folk = out.filter((o) => o.role === 'villager'); for (let k = 0; k < folk.length; k += 12) { const o = folk[k]; const n = out.length; if (put(o.x + (rnd() < 0.5 ? -0.5 : 0.5), o.z + 0.12, 'villager', false, o.y + 0.3) && out[n]) out[n].child = true; }
+  const paths = LANES.map((l) => { const at: number[] = []; for (let i = 0; i < l.at.length; i += 2) at.push(l.at[i], floor.at(l.at[i], l.at[i + 1], l.top) ?? 0, l.at[i + 1]); return { at: Float32Array.from(at), stops: l.stops }; });
+  const walkers = Math.max(3, Math.round(wanted * 0.026)); for (let i = 0; i < walkers; i++) { const p = paths[i % 3 === 2 ? 1 : 0]; out.push({ x: p.at[0], y: p.at[1], z: p.at[2], yaw: 0, role: 'villager', seated: false, path: p }); }
   return out;
 }
