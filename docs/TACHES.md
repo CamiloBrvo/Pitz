@@ -11,6 +11,7 @@
 - [x] **6. Cité** : Grande Place, escalier, acropole, quartiers, vallée, terrain de village
 - [x] **7. En ligne** : serveur arbitre, salons privés, reprise après coupure
 - [ ] **8. Finition PC** : budgets et mesures faits (60 images/s en 1080p et 1440p sur ce Mac) ; relecture finale en cours, puis avis du joueur
+- [ ] **9. Haute qualité** (D-24, `DIRECTION_QUALITE.md`) : personnages, architecture, végétation, rendu, animations et célébrations, cinématiques, interface
 
 ## Ne peut pas être vérifié sans toi
 - [ ] Écouter les sons (seulement mesurés)

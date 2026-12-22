@@ -79,7 +79,39 @@ export interface Ui {
   matchEnded(request: MatchRequest, session: GameSession): void;
   showPause(): void;
   error(message: string): void;
+  /** Habillage d'une cinématique : bandes, titre, sous-titre. `null` rend l'écran au jeu. */
+  cine?(view: CineView | null): void;
 }
+
+export interface CineView {
+  kind: 'opening' | 'entrance' | 'point' | 'macaw' | 'victory' | 'defeat';
+  /** Hauteur des bandes noires, de 0 à 1. */
+  bars: number;
+  title?: string;
+  subtitle?: string;
+  /** Carton de présentation d'un joueur. */
+  card?: { name: string; role: string; team: 0 | 1 };
+  /** Une touche passe la scène. */
+  skippable: boolean;
+}
+
+/** Gestes joués hors de l'échange. Réalisés par render/performance.ts. */
+export type ClipName =
+  | 'stand-proud' | 'walk-in' | 'salute-king' | 'stretch' | 'tie-belt' | 'stare-down'
+  | 'cheer-arms' | 'cheer-chest' | 'cheer-jump' | 'cheer-run' | 'cheer-kneel' | 'embrace' | 'lift-mate' | 'dance' | 'point-at-macaw'
+  | 'dejected' | 'hands-on-knees' | 'kneel-defeat' | 'console' | 'respect';
+export interface PerformOptions {
+  /** Position et cap voulus dans le monde ; absents : sur place. */
+  x?: number; z?: number; yaw?: number;
+  /** Point regardé par la tête. */
+  lookAt?: { x: number; y: number; z: number };
+  /** Partenaire d'un geste à deux. */
+  partner?: number;
+  loop?: boolean; speed?: number;
+}
+
+/** Réglages d'image momentanés, lus par `Stage.look`. */
+export interface StageLook { focus?: number; blur?: number; exposure?: number; fade?: number }
 
 /** Réalisé par packages/client/src/ui/controls.ts : `export function createControls(canvas: HTMLElement, settings: Settings): Controls` */
 export interface Controls {

@@ -29,6 +29,7 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-21 | Soleil d'aube placé au nord-nord-est | ROUGE : lumière rasante dans l'allée, choisie pour l'image et non d'après l'astronomie |  |
 | D-22 | Deux amis peuvent choisir le même camp en salon privé | Sans cela, ils étaient toujours adversaires |  |
 | D-23 | PC seulement ; le mobile est retiré du programme jusqu'à nouvel ordre | Demande de Camilo : voir ce que donne le jeu sur ordinateur et l'améliorer avant d'adapter au téléphone |  |
+| D-24 | Budgets PC relevés : 3 M triangles et 400 appels en Élevé, 30 Mo au premier chargement ; 60 images/s inchangées | Demande de Camilo : qualité de Sylvaile. Une image ne coûte que 4,5 ms sur 16,7, la marge existe |  |
 
 ## Contradictions et risques du prompt
 
