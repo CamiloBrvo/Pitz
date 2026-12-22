@@ -43,10 +43,10 @@ export class App implements AppApi {
     this.stage = await Stage.create(canvas, this.follow.camera, this.settings);
     this.stage.scene.add(this.scenery.group, this.#effects.group);
     progress(0.35);
-    await this.scenery.loadNear('copan');
+    await this.scenery.loadNear('copan', this.settings.quality);
     progress(0.9);
     this.#seat('copan');
-    void this.scenery.loadFar();
+    void this.scenery.loadFar(this.settings.quality);
     addEventListener('resize', () => this.stage.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.online && !this.#ended) this.pause(true); });
     this.stage.renderer.setAnimationLoop((t: number) => this.#frame(t));
@@ -64,7 +64,7 @@ export class App implements AppApi {
     this.session = session;
     this.#actors = new Actors(session.match, this.bodies); this.stage.scene.add(this.#actors.group);
     this.stage.setAmbience(request.kind === 'tutorial' ? 'dawn' : request.ambience);
-    const venue = request.kind === 'local' ? request.venue : 'copan'; this.scenery.showCity(venue === 'copan'); await this.scenery.loadNear(venue); this.#venue = venue; this.#seat(venue);
+    const venue = request.kind === 'local' ? request.venue : 'copan'; await this.scenery.loadNear(venue, this.settings.quality); this.#venue = venue; this.#seat(venue);
     if (this.session !== session) return;
     this.#captureBall(true); this.#yaw = session.match.state.players[session.localId].team === 0 ? 0 : Math.PI;
     this.follow.reset(); this.parts.controls?.reset(this.#yaw); if (this.parts.controls) this.parts.controls.enabled = true;
@@ -92,7 +92,7 @@ export class App implements AppApi {
     if (!this.session.online) this.session.paused = paused;
     if (this.parts.controls) this.parts.controls.enabled = !paused;
   }
-  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); this.#seat(this.#venue); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) this.session.timeScale = this.settings.gameSpeed; }
+  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); void this.scenery.loadNear(this.#venue, this.settings.quality).then(() => this.#seat(this.#venue)); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) this.session.timeScale = this.settings.gameSpeed; }
 
   #clear(): void {
     if (this.#actors) { this.stage.scene.remove(this.#actors.group); this.#actors = null; }

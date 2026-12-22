@@ -7,8 +7,8 @@ import type { Ambience, QualityPreset, Settings } from '../app/contracts.ts';
 interface Mood { sun: number; sunI: number; az: number; el: number; zenith: number; horizon: number; glow: number; ground: number; hemi: number; fog: number; fogNear: number; fogFar: number; exposure: number; mist: number }
 /** Le soleil d'aube vient du nord-nord-est : choix ROUGE pour que la lumière rase l'allée malgré les bâtiments. */
 const MOODS: Record<Ambience, Mood> = {
-  dawn: { sun: 0xffc27a, sunI: 5.2, az: 24, el: 25, zenith: 0x4f86b8, horizon: 0xf4d3a4, glow: 0xffb066, ground: 0x7a5238, hemi: 1.05, fog: 0xe9c79c, fogNear: 45, fogFar: 760, exposure: 1.0, mist: 0.5 },
-  noon: { sun: 0xfff0d6, sunI: 5.4, az: 165, el: 68, zenith: 0x2f77bd, horizon: 0xbfdcea, glow: 0xffffff, ground: 0x8a6a4c, hemi: 1.25, fog: 0xc6dbe2, fogNear: 120, fogFar: 1300, exposure: 0.92, mist: 0.1 },
+  dawn: { sun: 0xffc27a, sunI: 5.2, az: 24, el: 25, zenith: 0x4f86b8, horizon: 0xf4d3a4, glow: 0xffb066, ground: 0x7a5238, hemi: 1.05, fog: 0xe9c79c, fogNear: 90, fogFar: 1900, exposure: 1.0, mist: 0.34 },
+  noon: { sun: 0xfff0d6, sunI: 5.4, az: 165, el: 68, zenith: 0x2f77bd, horizon: 0xbfdcea, glow: 0xffffff, ground: 0x8a6a4c, hemi: 1.25, fog: 0xc6dbe2, fogNear: 200, fogFar: 2300, exposure: 0.92, mist: 0.1 },
 };
 const PRESET: Record<QualityPreset, { ratio: number; shadow: number; post: boolean; samples: number }> = {
   low: { ratio: 1, shadow: 1024, post: false, samples: 0 }, medium: { ratio: 1.25, shadow: 2048, post: true, samples: 0 }, high: { ratio: 1.75, shadow: 2048, post: true, samples: 4 },
@@ -78,7 +78,7 @@ export class Stage {
     // Brouillard atmosphérique, plus dense au ras du sol à l'aube.
     const dist = positionWorld.sub(vec3(0, 0, 0)).length(); const far = smoothstep(m.fogNear, m.fogFar, dist);
     const low = smoothstep(26, 0, positionWorld.y).mul(smoothstep(28, 170, dist)).mul(m.mist);
-    this.scene.fogNode = fog(color(m.fog), max(far, low).min(0.96)); void normalWorldGeometry;
+    this.scene.fogNode = fog(color(m.fog), max(far, low).min(0.86)); void normalWorldGeometry;
   }
 
   resize(): void {

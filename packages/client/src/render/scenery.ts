@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
 import { MACAWS } from '@pitz/game-core';
-import type { Venue } from '../app/contracts.ts';
+import type { QualityPreset, Venue } from '../app/contracts.ts';
 import { gltf } from './characters.ts';
 import { greyCourt } from './grey-court.ts';
+import { Landscape } from './landscape.ts';
 
 const DIR = 'models/env/';
 const cache = new Map<string, Promise<THREE.Group | null>>();
@@ -17,36 +18,45 @@ function prepare(g: THREE.Object3D, cast: boolean, receive: boolean): void {
   g.traverse((o) => {
     const m = o as THREE.Mesh; if (!m.isMesh) return;
     m.castShadow = cast; m.receiveShadow = receive; m.matrixAutoUpdate = false; m.updateMatrix();
-    const mat = m.material as THREE.MeshStandardMaterial; mat.envMapIntensity = 1; if (mat.map) mat.map.anisotropy = 8; mat.metalness = 0;
+    const mat = m.material as THREE.MeshStandardMaterial; if (mat.map) mat.map.anisotropy = 8; mat.metalness = 0;
   });
 }
 
-/** Décor de la partie : terrain d'abord, cité ensuite. */
+/** Décor de la partie : terrain d'abord, vallée et cité ensuite. */
 export class Scenery {
   readonly group = new THREE.Group();
+  /** Surfaces proches où le public peut se tenir. */
   readonly court = new THREE.Group(); readonly far = new THREE.Group();
-  readonly macaws: THREE.Object3D[] = [];
-  #venue: Venue | null = null;
+  #land: Landscape | null = null; #venue: Venue | null = null; #quality: QualityPreset | null = null; #city = false;
 
   constructor() { this.group.add(this.court, this.far); }
 
-  async loadNear(venue: Venue): Promise<void> {
-    if (this.#venue === venue) return; this.#venue = venue;
-    this.court.clear(); this.macaws.length = 0;
-    if (venue === 'village') { const v = await loadModel('village_court.glb'); if (v) prepare(v, true, true); this.court.add(v ?? greyCourt()); }
-    const [court, buildings, head] = venue === 'copan' ? await Promise.all([loadModel('court.glb'), loadModel('buildings.glb'), loadModel('macaw_head.glb')]) : [null, null, await loadModel('macaw_head.glb')];
-    if (this.#venue !== venue) return;
-    if (venue === 'copan') { if (court) { prepare(court, true, true); this.court.add(court); } else this.court.add(greyCourt()); if (buildings) { prepare(buildings, true, true); this.court.add(buildings); } }
-    if (head) for (const m of MACAWS) {
-      // La tête regarde -Z dans son fichier ; elle fait face à l'allée.
-      const o = head.clone(); o.position.set(m.x, m.y, m.z); o.rotation.y = m.x < 0 ? -Math.PI / 2 : Math.PI / 2; o.updateMatrixWorld(true);
-      o.traverse((c) => { c.castShadow = c.receiveShadow = true; }); this.court.add(o); this.macaws.push(o);
+  async loadNear(venue: Venue, quality: QualityPreset): Promise<void> {
+    if (this.#venue !== venue) {
+      this.#venue = venue; const copan = venue === 'copan';
+      const [court, buildings, head] = await Promise.all([copan ? loadModel('court.glb') : null, copan ? loadModel('buildings.glb') : null, loadModel('macaw_head.glb')]);
+      if (this.#venue !== venue) return;
+      this.court.clear();
+      if (copan) { if (court) { prepare(court, true, true); this.court.add(court); } else this.court.add(greyCourt()); if (buildings) { prepare(buildings, true, true); this.court.add(buildings); } }
+      if (head) for (const m of MACAWS) {
+        // La tête regarde -Z dans son fichier ; elle fait face à l'allée.
+        const o = head.clone(); o.position.set(m.x, m.y, m.z); o.rotation.y = m.x < 0 ? -Math.PI / 2 : Math.PI / 2;
+        o.traverse((c) => { c.castShadow = c.receiveShadow = true; }); this.court.add(o);
+      }
+      this.#quality = null;
     }
+    this.far.visible = venue === 'copan';
+    if (venue === 'village' || this.#city) await this.#valley(venue, quality);
   }
 
-  async loadFar(): Promise<void> {
-    if (this.far.children.length) return;
-    for (const f of ['terrain.glb', 'city.glb']) { const g = await loadModel(f); if (g) { prepare(g, false, true); this.far.add(g); } }
+  async #valley(venue: Venue, quality: QualityPreset): Promise<void> {
+    if (this.#quality === quality) return; this.#quality = quality;
+    const props = await loadModel('props.glb'); if (this.#venue !== venue || this.#quality !== quality) return;
+    this.#land?.dispose(); this.#land = new Landscape(props, venue, quality); this.#land.raise(props); this.group.add(this.#land.group);
   }
-  showCity(v: boolean): void { this.far.visible = v; }
+
+  async loadFar(quality: QualityPreset): Promise<void> {
+    const g = await loadModel('city.glb'); if (g && !this.far.children.length) { prepare(g, false, true); this.far.add(g); }
+    this.#city = true; if (this.#venue) await this.#valley(this.#venue, quality);
+  }
 }
