@@ -5,7 +5,7 @@ import type { ClipId, Track, Tracks } from './npc-clips.ts';
 import type { Role } from './crowd.ts';
 
 /** Réactions que l'on peut demander au public. */
-export type Mood = 'calm' | 'joy' | 'awe' | 'grief' | 'tense' | 'hush' | 'bow';
+export type Mood = 'calm' | 'joy' | 'awe' | 'grief' | 'tense' | 'hush' | 'bow' | 'point' | 'rise' | 'chat';
 export interface Ask {
   /** Force de 0 à 1,5. Un public réservé réagit peu sous 0,6. */
   power?: number;
@@ -15,6 +15,10 @@ export interface Ask {
   team?: 0 | 1;
   /** Point d'où part la vague ; absent : le centre du terrain. */
   x?: number; z?: number;
+  /** Zone concernée, en mètres : les autres ne bougent pas. La vague part alors de son centre. */
+  zone?: { x: number; z: number; r: number };
+  /** Point à regarder pendant la réaction. L'objet est relu à chaque image : une position vivante de joueur convient. */
+  look?: { readonly x: number; readonly y: number; readonly z: number };
 }
 export interface Path { /** x, y, z de chaque étape. */ at: Float32Array; stops: readonly number[] }
 export interface Seat { x: number; y: number; z: number; yaw: number; role: Role; seated: boolean; child?: boolean; path?: Path }
@@ -35,14 +39,15 @@ export class Person {
   group = -1; mate: Person | null = null; speaking = 0;
   a: Track = STILL; b: Track = STILL; ta = 0; tb = 0; va = 1; vb = 1; mix = 1; rate = 3; clip: ClipId = 'idle0';
   mood: Mood = 'calm'; until = 0; moodEnd = 0; pend: Mood | null = null; pendAt = 0; pendEnd = 0; power = 0;
-  /** 0 balle, 1 voisin, 2 au loin, 3 roi. */ gaze = 0; gazeEnd = 0; head = 0; tilt = 0; wantHead = 0; wantTilt = 0; wantYaw = 0; farX = 0; farZ = 0;
+  /** Point demandé par une mise en scène. */ spot: { readonly x: number; readonly y: number; readonly z: number } | null = null;
+  /** 0 balle, 1 voisin, 2 au loin, 3 roi, 4 point demandé. */ gaze = 0; gazeEnd = 0; head = 0; tilt = 0; wantHead = 0; wantTilt = 0; wantYaw = 0; farX = 0; farZ = 0;
   leg = 0; along = 0; halt = 0; led = false; way: 1 | -1 = 1; readonly walker: boolean;
   constructor(i: number, cast: Cast, seat: Seat, size: number, temper: number, quick: number) { this.i = i; this.cast = cast; this.seat = seat; this.x = seat.x; this.y = seat.y; this.z = seat.z; this.yaw0 = this.yaw = this.wantYaw = PI - seat.yaw; this.size = size; this.temper = temper; this.quick = quick; this.walker = !!seat.path; }
 }
 
 export class Society {
   readonly people: Person[] = []; readonly data: Float32Array; time = 0;
-  #s: number; #ball: { readonly x: number; readonly y: number; readonly z: number } = { x: 0, y: 1.2, z: 0 }; #tension = 0; #band: 'rest' | 'play' | 'roll' = 'rest'; #bandEnd = 2; #bpm = 70; #groups: Person[][] = []; #chat = 0; #tick = 0; #lastPoint = -9; #beat = 0; #serve = -9; readonly #king: { x: number; y: number; z: number };
+  #s: number; #ball: { readonly x: number; readonly y: number; readonly z: number } = { x: 0, y: 1.2, z: 0 }; #tension = 0; #band: 'rest' | 'play' | 'roll' = 'rest'; #bandEnd = 2; #bpm = 70; #groups: Person[][] = []; #chat = 0; #tick = 0; #lastPoint = -9; #beat = 0; readonly #king: { x: number; y: number; z: number };
 
   constructor(seats: readonly Seat[], pick: (s: Seat, rnd: () => number, i: number) => Cast | null, seed: number, king: { x: number; y: number; z: number }) {
     this.#s = seed; this.#king = king; const rnd = this.#rnd; let i = 0;
@@ -75,12 +80,14 @@ export class Society {
 
   /** Vague de réaction : elle part d'un point, court à 20 m/s, et chacun la reçoit avec son propre retard. */
   ask(mood: Mood, o: Ask = {}): void {
-    const { power = 1, time = mood === 'calm' ? 0 : 4, x = 0, z = 0 } = o;
+    const { power = 1, time = mood === 'calm' ? 0 : 4, x = o.zone?.x ?? 0, z = o.zone?.z ?? 0 } = o; const near = o.zone;
     for (const p of this.people) {
+      if (near && hypot(p.x - near.x, p.z - near.z) > near.r) continue;
       let m = mood; let k = power * (0.75 + p.temper * 0.5);
       if (o.team !== undefined && (m === 'joy' || m === 'awe')) { if (p.side === -1) { if (m === 'joy' && this.#rnd() < 0.45) continue; k *= 0.65; } else if (p.side !== o.team) { if (m === 'joy') m = 'grief'; else if (this.#rnd() < 0.35) m = 'grief'; } }
-      p.pend = m; p.power = k; p.pendAt = this.time + hypot(p.x - x, p.z - z) / 20 + this.#rnd() * (m === 'hush' ? 0.7 : 0.35) / p.quick; p.pendEnd = p.pendAt + time * (0.6 + this.#rnd() * 0.5 + p.temper * 0.4);
+      p.pend = m; p.power = k; p.spot = o.look ?? null; p.pendAt = this.time + hypot(p.x - x, p.z - z) / 20 + this.#rnd() * (m === 'hush' ? 0.7 : 0.35) / p.quick; p.pendEnd = p.pendAt + time * (0.6 + this.#rnd() * 0.5 + p.temper * 0.4);
     }
+    if (near && !this.people.some((p) => p.seat.role === 'musician' && p.pend === mood)) return;
     if (mood === 'joy' || mood === 'awe') { this.#band = 'roll'; this.#bandEnd = this.time + time * 0.9; } else if (mood === 'hush' || mood === 'bow') { this.#band = 'rest'; this.#bandEnd = this.time + time; }
   }
   /** Lit les événements d'un pas de simulation. */
@@ -89,7 +96,7 @@ export class Society {
       case 'point': { this.#lastPoint = this.time; const ara = e.macaw >= 0; const b = this.#ball; const last = max(m.state.score[0], m.state.score[1]) >= m.pointsToWin - 1; this.ask(ara ? 'awe' : 'joy', { team: e.team, power: ara ? 1.4 : min(1.2, 0.7 + this.#tension * 0.7), time: ara ? 7 : last ? 5 : 3.2 + this.#tension * 2, x: b.x, z: b.z }); break; }
       case 'strike': if (e.atMacaw) this.ask('hush', { time: 1.4 }); break;
       case 'over': this.ask('awe', { team: e.winner, power: 1.5, time: 12 }); break;
-      case 'serve': { this.#serve = this.time; const s = m.state; const near = max(s.score[0], s.score[1]) >= m.pointsToWin - 1 || s.golden; if (near) this.ask('tense', { time: 7, power: 1 }); break; }
+      case 'serve': { const s = m.state; const near = max(s.score[0], s.score[1]) >= m.pointsToWin - 1 || s.golden; if (near) this.ask('tense', { time: 7, power: 1 }); break; }
       case 'dive': for (const p of this.people) if (p.mood === 'calm' && this.#rnd() < 0.12) { p.pend = 'tense'; p.pendAt = this.time + this.#rnd() * 0.4; p.pendEnd = p.pendAt + 2; p.power = 0.8; } break;
       default: break;
     }
@@ -120,6 +127,9 @@ export class Society {
       case 'grief': if (p.clip !== 'groan' && p.clip !== 'sad' && p.clip !== 'refuse') { this.#play(p, noble ? 'refuse' : r < 0.7 ? 'groan' : 'worry', 5, v, 0); p.until = t + 3; } else { this.#play(p, r < 0.6 ? 'sad' : 'refuse', 2, v); p.gaze = r < 0.5 ? 1 : 2; } return;
       case 'tense': this.#play(p, noble ? (r < 0.5 ? 'idle3' : 'listen') : r < 0.42 ? 'tense' : r < 0.6 ? 'worry' : r < 0.75 ? 'point' : 'idle3', 2.6, v); p.gaze = 0; return;
       case 'hush': this.#play(p, r < 0.35 && !noble ? 'tense' : 'idle3', 3.2, 0.7); p.gaze = 0; return;
+      case 'point': this.#play(p, r < 0.6 ? 'point' : r < 0.8 ? 'rise' : 'shout', 3.4, v, 0); p.gaze = 0; p.until = t + 3; return;
+      case 'rise': this.#play(p, 'rise', 2.6, v); p.gaze = 0; return;
+      case 'chat': this.#play(p, r < 0.4 ? 'talk0' : r < 0.6 ? 'talk1' : r < 0.85 ? 'listen' : 'point', 2.4, v); p.gaze = p.mate && p.clip !== 'point' ? 1 : 0; p.until = t + 2.5 + r * 2; return;
       case 'bow': this.#play(p, 'bow', 2.4, 1, 0); p.gaze = 3; p.until = t + 5; return;
       default:
     }
@@ -167,20 +177,19 @@ export class Society {
     for (let i = 0; i < people.length; i++) {
       const p = people[i];
       if (p.pend && t >= p.pendAt) { const from = p.mood; p.mood = p.pend; p.moodEnd = p.pendEnd; p.pend = null; if (from !== p.mood || p.mood === 'joy' || p.mood === 'awe') { if (!p.walker || p.halt) p.until = 0; } }
-      if (p.mood !== 'calm' && t > p.moodEnd) { p.mood = 'calm'; p.until = min(p.until, t + this.#rnd() * 0.8); }
+      if (p.mood !== 'calm' && t > p.moodEnd) { p.mood = 'calm'; p.spot = null; p.until = min(p.until, t + this.#rnd() * 0.8); }
       if (p.walker) { if (!p.halt && (p.mood === 'joy' || p.mood === 'awe') && p.temper > 0.5) { p.halt = p.moodEnd; p.until = 0; } if (p.halt > t && p.mood !== 'calm' && t > p.until) this.#choose(p); this.#walk(p, dt); }
-      else if (t > p.until) this.#choose(p);
+      else if (t > p.until) this.#choose(p); if (p.spot && p.mood !== 'calm') p.gaze = 4;
       if (t > p.gazeEnd && p.mood === 'calm') { const r = this.#rnd(); p.gazeEnd = t + 1.5 + r * 4; if (p.clip !== 'point' && !(p.speaking > t)) p.gaze = this.#rnd() < 0.62 + tension * 0.5 ? 0 : p.mate && this.#rnd() < 0.6 ? 1 : 2; if (p.gaze === 2) { p.farX = p.x + sin(p.yaw0 + (r - 0.5) * 2.4) * 9; p.farZ = p.z + cos(p.yaw0 + (r - 0.5) * 2.4) * 9; } }
       // Regard : la cible est relue une image sur deux, la tête la rejoint à son rythme.
       if ((i + tick) % 2 === 0) {
-        const m = p.mate; const g = p.gaze; const k = this.#king; const tx = g === 0 ? ball.x : g === 1 && m ? m.x : g === 3 ? k.x : p.farX; const tz = g === 0 ? ball.z : g === 1 && m ? m.z : g === 3 ? k.z : p.farZ; const eye = p.y + p.cast.H * p.size * 0.92; const ty = g === 0 ? ball.y : g === 1 && m ? m.y + m.cast.H * m.size * 0.92 : g === 3 ? k.y : eye - 0.4;
-        const dx = tx - p.x; const dz = tz - p.z; const to = atan2(dx, dz); if (!p.walker && !p.led) p.wantYaw = p.cast.seat ? p.yaw0 : p.yaw0 + max(-0.6, min(0.6, wrap(to - p.yaw0) * (g === 1 ? 0.62 : 0.4)));
-        const calm = p.walker && !p.halt ? 0.35 : 1; p.wantHead = max(-1.05, min(1.05, wrap(to - p.yaw))) * calm; p.wantTilt = max(-0.4, min(0.5, atan2(eye - ty, hypot(dx, dz)))) * calm;
+        const m = p.mate; const g = p.gaze; const k = g === 4 && p.spot ? p.spot : this.#king; const tx = g === 0 ? ball.x : g === 1 && m ? m.x : g >= 3 ? k.x : p.farX; const tz = g === 0 ? ball.z : g === 1 && m ? m.z : g >= 3 ? k.z : p.farZ; const eye = p.y + p.cast.H * p.size * 0.92; const ty = g === 0 ? ball.y : g === 1 && m ? m.y + m.cast.H * m.size * 0.92 : g >= 3 ? k.y : eye - 0.4;
+        const dx = tx - p.x; const dz = tz - p.z; const to = atan2(dx, dz); if (!p.walker && !p.led) p.wantYaw = p.cast.seat ? p.yaw0 : p.yaw0 + (p.clip === 'point' ? max(-1.1, min(1.1, wrap(to - p.yaw0) * 0.95)) : max(-0.6, min(0.6, wrap(to - p.yaw0) * (g === 1 ? 0.62 : 0.4))));
+        const calm = p.walker && !p.halt ? 0.35 : p.clip === 'listen' || p.clip === 'shout' || p.clip === 'tense' ? 0.45 : 1; p.wantHead = max(-1.05, min(1.05, wrap(to - p.yaw))) * calm; p.wantTilt = max(-0.4, min(0.5, atan2(eye - ty, hypot(dx, dz)))) * calm;
       }
       const e = 1 - exp(-dt * (3.2 + p.quick * 3.4)); p.head += (p.wantHead - p.head) * e; p.tilt += (p.wantTilt - p.tilt) * e; p.yaw += wrap(p.wantYaw - p.yaw) * (1 - exp(-dt * (p.walker ? 5 : 2.4)));
       p.ta += dt * p.va; if (p.ta >= p.a.len) p.ta %= p.a.len; p.tb += dt * p.vb; if (p.tb >= p.b.len) p.tb %= p.b.len; p.mix = min(1, p.mix + dt * p.rate); const mx = p.mix * p.mix * (3 - 2 * p.mix);
       const o = i * F; d[o] = p.x; d[o + 1] = p.y; d[o + 2] = p.z; d[o + 3] = p.yaw; d[o + 5] = p.a.row + (p.ta / p.a.len) * p.a.frames + 0.5; d[o + 6] = p.b.row + (p.tb / p.b.len) * p.b.frames + 0.5; d[o + 7] = mx; d[o + 8] = p.head; d[o + 9] = p.tilt;
     }
-    void this.#serve;
   }
 }

@@ -77,7 +77,7 @@ class FolkLight extends THREE.PhysicalLightingModel {
   override indirect(b: THREE.NodeBuilder): void {
     super.indirect(b); const r = (b.context as unknown as { reflectedLight: { indirectDiffuse: { mulAssign(n: V3): void }; directDiffuse: { addAssign(n: V3): void } } }).reflectedLight; const N = normalView as unknown as V3; const edge = float(1).sub(N.dot(positionViewDirection as unknown as V3).saturate());
     // À contre-jour, seul le ciel éclaire : la peau reste chaude et lisible, comme celle des joueurs.
-    r.indirectDiffuse.mulAssign(mix(vec3(1.35), vec3(1.75, 1.5, 1.35), this.#skin).add(edge.pow(3).mul(0.6)) as unknown as V3);
+    r.indirectDiffuse.mulAssign(mix(vec3(1.35), vec3(1.5, 1.42, 1.34), this.#skin).add(edge.pow(3).mul(0.6)) as unknown as V3);
     const S = air.sunDir; const n = normalWorld; const back = n.dot(vec3(S.x, S.y.mul(0.35), S.z).normalize()).mul(0.7).add(0.3).saturate();
     r.directDiffuse.addAssign(air.sun.mul(edge.pow(3.4)).mul(back.mul(back)).mul(0.8).add(air.rimCool.mul(edge.pow(2.6)).mul(n.y.mul(0.5).add(0.5)).mul(0.14)).mul(air.rim).mul((diffuseColor.rgb as unknown as V3).mul(1.2).add(0.08).min(0.7)).mul(this.#ao) as unknown as V3);
   }
@@ -144,7 +144,7 @@ class Batch {
 }
 
 /** Relais des niveaux, en mètres pour une focale de 60 degrés. Au-delà du second, niveau lointain. */
-const REACH = { high: { near: 6.5, mid: 19, budget: 640e3, shade: 26 }, medium: { near: 4, mid: 12, budget: 320e3, shade: 18 } }; const BAND = 0.12;
+const REACH = { high: { near: 5.5, mid: 14, budget: 450e3, shade: 24 }, medium: { near: 3.5, mid: 9, budget: 230e3, shade: 16 } }; const BAND = 0.12;
 const PLAIN = ['ecru', 'white', 'red', 'rust', 'blue', 'ochre', 'dark', 'green']; const FIGURED = ['patA', 'patB', 'patC'];
 /** Étoffes par rang : le peuple porte surtout des tons de coton et de terre, la cour des rouges, des bleus et des motifs. */
 const TASTE: Record<string, readonly string[]> = { villager: ['ecru', 'ecru', 'ecru', 'white', 'rust', 'rust', 'ochre', 'red', 'dark', 'green', 'blue'], noble: ['white', 'white', 'red', 'blue', 'green', 'ochre', 'rust'], servant: ['ecru', 'ecru', 'white', 'rust'], musician: ['white', 'ecru', 'red', 'ochre', 'green'], priest: ['dark', 'dark', 'blue'], guard: ['ecru', 'rust'] };
@@ -185,9 +185,9 @@ export class Crowd {
     people.forEach((p, i) => {
       const v = k.people[this.#model[i]]; const taste = TASTE[p.seat.role] ?? TASTE.noble; const o = i * W; let first = '';
       for (const j of [0, 1]) {
-        const from = v.dom[j]; let to = ''; if (from && PLAIN.includes(from)) { do to = taste[Math.floor(rnd() * taste.length)]; while (to === first && rnd() < 0.8); } else if (from && FIGURED.includes(from)) to = FIGURED[Math.floor(rnd() * 3)]; first = to; const at = o + 12 + j * 4; const l = 0.78 + rnd() * 0.36; c.setRGB(l * (0.96 + rnd() * 0.08), l * (0.94 + rnd() * 0.10), l * (0.88 + rnd() * 0.18)); d[at] = c.r; d[at + 1] = c.g; d[at + 2] = c.b; d[at + 3] = to ? k.layers.indexOf(`m_${to}`) : -1;
+        const from = v.dom[j]; let to = ''; if (from && PLAIN.includes(from)) { do to = taste[Math.floor(rnd() * taste.length)]; while ((to === first && rnd() < 0.8) || (to === 'rust' && (v.female || p.seat.role === 'noble'))); } else if (from && FIGURED.includes(from)) to = FIGURED[Math.floor(rnd() * 3)]; first = to; const at = o + 12 + j * 4; const l = 0.78 + rnd() * 0.36; c.setRGB(l * (0.96 + rnd() * 0.08), l * (0.94 + rnd() * 0.10), l * (0.88 + rnd() * 0.18)); d[at] = c.r; d[at + 1] = c.g; d[at + 2] = c.b; d[at + 3] = to ? k.layers.indexOf(`m_${to}`) : -1;
       }
-      const l = 1.25 + rnd() * 0.6; d[o + 20] = l; d[o + 21] = l * (0.95 + rnd() * 0.08); d[o + 22] = l * (0.90 + rnd() * 0.14); d[o + 23] = rnd(); d[o + 27] = v.farAt;
+      const l = 1.0 + rnd() * 0.55; d[o + 20] = l; d[o + 21] = l * (1.02 + rnd() * 0.09); d[o + 22] = l * (1.06 + rnd() * 0.18); d[o + 23] = rnd(); d[o + 27] = v.farAt;
     });
   }
 
@@ -195,7 +195,7 @@ export class Crowd {
   cheer(k: number): void { const s = this.society; if (!s || k < 0.3 || s.informed) return; s.ask(k >= 1.15 ? 'awe' : 'joy', { power: k, time: 2.4 + k * 2.4 }); }
   /** Retient ou rend la voix. */
   hush(on: boolean): void { if (on === this.#hush) return; this.#hush = on; if (on) this.society?.ask('hush', { time: 60 }); else for (const p of this.society?.people ?? []) { if (p.mood === 'hush') p.moodEnd = 0; if (p.pend === 'hush') p.pend = null; } }
-  /** Demande une réaction : calm, joy, awe, grief, tense, hush, bow. Voir `Ask` pour la force, la durée, le camp et l'origine de la vague. */
+  /** Demande une réaction : joy acclamer, awe stupeur joyeuse, rise se dresser, tense se figer, grief soupirer, point montrer du doigt, chat bavarder, hush silence, bow s'incliner, calm fin. `Ask` donne force, durée, camp, zone et point à regarder. */
   ask(mood: Mood, o?: Ask): void { this.society?.ask(mood, o); }
   /** Point que les têtes suivent. L'objet est relu à chaque image : un seul appel suffit. */
   watch(ball: { x: number; y: number; z: number }): void { this.#ball = ball; this.society?.watch(ball); }
@@ -222,7 +222,7 @@ export class Crowd {
     this.#scale += tris > R.budget ? -0.02 : tris < R.budget * 0.85 && this.#scale < 1 ? 0.01 : 0; this.#scale = min(1, max(0.35, this.#scale));
   }
   dispose(): void {
-    this.#dead = true; for (const b of [...this.#near, ...this.#mid]) b.dispose(); this.#far?.dispose(); this.#shade?.dispose(); this.#feet?.dispose(); this.#data?.dispose(); const l = this.#look; l?.near.dispose(); l?.far.dispose(); l?.shade.dispose(); this.#probe.geometry.dispose(); (this.#probe.material as THREE.Material).dispose(); this.group.removeFromParent();
+    this.#dead = true; for (const b of [...this.#near, ...this.#mid]) b.dispose(); this.#far?.dispose(); this.#shade?.dispose(); this.#feet?.dispose(); this.#data?.dispose(); const l = this.#look; if (l) setTimeout(() => { l.near.dispose(); l.far.dispose(); l.shade.dispose(); }, 8000); /* une matière libérée pendant sa compilation fait échouer WebGL 2 */ this.#probe.geometry.dispose(); (this.#probe.material as THREE.Material).dispose(); this.group.removeFromParent();
   }
 }
 

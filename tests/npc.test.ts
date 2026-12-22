@@ -25,3 +25,7 @@ test('le public lit le match sans le modifier', () => {
   const m = new Match({ mode: 'duel' }, 3); const s = crowd(); s.watch(m.state.ball); const before = JSON.stringify(m.state); const ev = [{ type: 'point', team: 1, macaw: 0 }] as unknown as MatchEvent[]; s.events(ev, m); run(s, 3); assert.equal(JSON.stringify(m.state), before); assert.ok(s.people.some((p) => p.mood === 'awe')); assert.equal(s.data.length, s.people.length * TEXELS * 4);
 });
 test('on ne se précipite pas : le passant reste sur son chemin', () => { const s = crowd(); const w = s.people[s.people.length - 1]; for (let i = 0; i < 40; i++) { run(s, 0.5); assert.ok(Math.abs(w.x) < 5.4 && Math.abs(w.z + 25) < 0.4); } });
+test('une réaction ciblée reste dans sa zone et fixe le regard demandé', () => {
+  const s = crowd(); run(s, 1); s.ask('point', { zone: { x: 0, z: -22, r: 3 }, look: { x: -40, y: 1, z: -22 }, time: 4 }); run(s, 1.5); const on = (p: { x: number; z: number }): boolean => Math.hypot(p.x, p.z + 22) <= 3;
+  assert.ok(s.people.filter((p) => on(p) && !p.walker).every((p) => p.mood === 'point' && p.gaze === 4)); assert.ok(s.people.filter((p) => !on(p) && !p.walker).every((p) => p.mood === 'calm')); run(s, 8); assert.ok(s.people.every((p) => p.mood === 'calm' && !p.spot));
+});

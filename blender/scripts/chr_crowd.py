@@ -34,7 +34,8 @@ def palm(h, k): return (h.J[f'middle_01_{k}'] + h.J[f'thumb_02_{k}']) / 2 + (h.J
 def facepaint(kind, col='8f2415'):
     def f(s):
         P = s.P; ex, ey, ez, er = s.eyec; mx, mz, my = s.mouth; A = np.abs(P[:, 0]); Z = P[:, 2]; hd = s.w('head') * sstep(ey + .07, ey + .05, P[:, 1]); w = (fbm(P, 60, 2, 9) - .5) * .006
-        m = dict(low=sstep(ez - er * 1.5 + .002, ez - er * 1.5 - .002, Z + w) * sstep(my + .11, my + .09, P[:, 1]) * hd, band=sstep(.010, .008, np.abs(Z + w - (ez - .032))) * hd, dots=np.maximum(sstep(.0075, .006, np.hypot(A - ex * 1.35, Z - ez + .036)), sstep(.006, .005, np.hypot(A, Z - ez - .038))) * hd, brow=sstep(ez + .024, ez + .028, Z + w) * hd, body=(1 - hd) * .55 * sstep(.25, .5, fbm(P, 40, 2, 4)))[kind]
+        cheek = sstep(.022, .027, A) * sstep(my + .10, my + .085, P[:, 1]) * hd      # deux traits par joue et le menton : le bas du visage peint d'un bloc se lisait comme un masque
+        m = dict(low=np.maximum(np.maximum(sstep(.0042, .003, np.abs(Z + w * .4 - (ez - .034))), sstep(.0042, .003, np.abs(Z + w * .4 - (ez - .047)))) * cheek, .75 * sstep(mz - .012, mz - .016, Z + w * .5) * sstep(.020, .015, A) * sstep(my + .05, my + .035, P[:, 1]) * hd), band=sstep(.010, .008, np.abs(Z + w - (ez - .032))) * hd, dots=np.maximum(sstep(.0075, .006, np.hypot(A - ex * 1.35, Z - ez + .036)), sstep(.006, .005, np.hypot(A, Z - ez - .038))) * hd, brow=sstep(ez + .024, ez + .028, Z + w) * hd, body=(1 - hd) * .55 * sstep(.25, .5, fbm(P, 40, 2, 4)))[kind]
         s.col = mix(s.col, lin(col), m * .80 * (.8 + .4 * fbm(P, 300, 2, 7))).astype(np.float32); s.rough = mix(s.rough, .8, m * .6)
     return f
 # ---------- éléments ----------
@@ -102,7 +103,7 @@ def _(h, w, g):
 @var('noble_f1', macro=W_(.5, .48), t=ft(**ELITE, mouth_lowerlip_volume=.3), H=1.50, skin=dict(base='8a5a3e', brow=.8, fem=True, bruises=False, scars=False, lip='7d3527', dust=.1), pose=stand({'l': ((.22, .05, -1), (-.42, -.85, -.1)), 'r': ((-.22, .05, -1), (.42, -.85, -.18))}), face=facepaint('low'))
 def _(h, w, g):
     hair(h, g, w, nu=24, tie=(.45, .9), style='', high=.004, thick=.016); w.tunic([1.02, .84, .62, .40, .22, .10], 'patA', 'body', off=.022, flare=.50, nu=22, uvs=1.5, fold=.010); shawl(w, 'white', .90, .02); w.necklace(.30, .010, 'beadj', pend='jade'); w.collar(.058, .10, 'jade'); w.earflare('jade', .022); armband(w, 'jade', .78, .97, off=.007); z = updo(h, w, .20); hands_bowl(h, w, 'clay')
-def shawl(w, m, z, flare=.1, off=.016): zs = w.J['upperarm_l'][2] - .02; w.tunic(list(np.linspace(zs - .07, z, 3)), m, 'body', off=off + .012, flare=flare, nu=20, fold=.006, nf=6)
+def shawl(w, m, z, flare=.1, off=.028): zs = w.J['upperarm_l'][2] - .02; w.tunic(list(np.linspace(zs - .07, z, 3)), m, 'body', off=off + .012, flare=flare, nu=20, fold=.006, nf=6)
 def updo(h, w, H=.18, m='red'):
     """cheveux relevés en colonne, liés de bandes."""
     ez = h.eye['l'][0][2]; c = h.V[:NB][w.head].mean(0); top = h.V[:NB][:, 2].max(); p = np.array([[0, c[1] + .03, top - .02], [0, c[1] + .045, top + H * .3], [0, c[1] + .06, top + H * .65], [0, c[1] + .085, top + H]]); n = len(w.g.M); w.tube(p, [.050, .046, .052, .030], 'dark', 10, sway=[0, .1, .3, .6])

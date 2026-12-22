@@ -60,7 +60,8 @@ class Rig(Wear):
         if s.hold == 'span': a, b = s.anchor(P[1])[0], s.one('spine_03'); t = sstep(0, .75, np.linspace(0, 1, n))[:, None, None]; W = np.broadcast_to(a * (1 - t) + b * t, (n, k, NBN))
         elif s.hold: W = np.broadcast_to(s.one(s.hold), (n, k, NBN))
         elif cloth: W = s.clothw(P, closed, s.ctx[1])
-        elif s.ctx == 'limb': W = s.nearw(Q).reshape(n, k, NBN)
+        elif s.ctx == 'limb':                                                       # un bracelet ne suit que le bras, même main posée sur la cuisse
+            W = s.nearw(Q); ar = np.array([any(t in b for t in ('arm', 'hand', 'fingers')) for b in BONES]); W[:, ar if W[:, ar].sum() < W[:, ~ar].sum() else ~ar] = 0; m0 = W.mean(0); e = W.sum(1) < .05; W[e] = m0; W = (W / W.sum(1, keepdims=True)).reshape(n, k, NBN)
         elif s.ctx == 'head': W = np.broadcast_to(s.one('head'), (n, k, NBN))
         elif s.ctx == 'soft': W = s.soft(s.nearw(Q).reshape(n, k, NBN), closed, 2)
         else: W = np.broadcast_to(s.anchor(Q)[0], (n, k, NBN))
@@ -112,7 +113,7 @@ def occlusion(V, N, F, rays=36, R=.32):
 def make(name):
     before = set(bpy.data.objects); c = VAR[name]; pose = BIND.get(name) or c['pose']; h = Hum(name, c['macro'], c['t'], c['H'], c.get('curl', .75), pose, tone=c.get('sculpt', 0)); seat = bool(c.get('seat'))
     if seat: V = h.V[:NB]; b = V[h.w('pelvis') > .5]; h.shift(.452 - b[:, 2].min())
-    fk, fu = skins(name, h, c); g0 = Geo(h); w = Rig(h, seat); w.g = g0; c['dress'](h, w, w.g); g = w.g; HW = h.bone(('head', 1)); ge = Geo(h); HR.eyes(h, ge, ns=12, rings=(12, 26, 42, 62, 90)); CC.tuck(h, g); hid = CC.hidden(h, [g]); keep = ~(hid | inner(h)); V, W, S, F, U, M = [], [], [], [], [], []; n0 = 0; RM = w.RM
+    fk, fu = skins(name, h, c); g0 = Geo(h); w = Rig(h, seat); w.g = g0; c['dress'](h, w, w.g); g = w.g; HW = h.bone(('head', 1)); ge = Geo(h); HR.eyes(h, ge, ns=12, rings=(12, 26, 42, 62, 90)); arm = h.side('lowerarm') + .8 * h.side('upperarm') > .4; raw = h.V[:NB].copy(); CC.tuck(h, g); h.V[:NB][arm] = raw[arm]; hid = CC.hidden(h, [g]) & ~arm; keep = ~(hid | inner(h)); V, W, S, F, U, M = [], [], [], [], [], []; n0 = 0; RM = w.RM
     def put(P, wt, sw, faces, uvs, mats):
         nonlocal n0
         V.append(P); W.append(wt); S.append(sw); n0_ = n0; n0 += len(P)
@@ -125,7 +126,7 @@ def make(name):
     V, W, S, F, U, M = np.concatenate(V), np.concatenate(W), np.concatenate(S), np.array(F), np.array(U), np.array(M); N = vnorm(V, F); lay = np.array([{'face': 101, 'eye': 101, 'body': 100}.get(m, 0) if m in ('face', 'eye', 'body') else (len(CLOTH) + (1 if c.get('hairtone', '1')[0] > '1' and int(c.get('hairtone', '15')[:2], 16) > 0x25 else 0)) if m == 'hair' else CLOTH.index(m) for m in M])
     # deux étoffes dominantes : ce sont elles que chaque personne recolore ou change de motif
     ar = np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1); tot = {m: ar[M == m].sum() for m in set(M) if m in WEAVE}; dom = SLOT.get(name) or sorted(tot, key=tot.get)[::-1][:2]
-    slot = np.array([1 if len(dom) > 0 and m == dom[0] else 2 if len(dom) > 1 and m == dom[1] else 3 if m in ('face', 'body') else 4 if m == 'hair' else 5 if m in FEATH else 6 if m == 'eye' else 0 for m in M]); k = np.unique(F); A = np.ones(len(V)); A[k] = occlusion(V[k], N[k], np.searchsorted(k, F))
+    slot = np.array([1 if len(dom) > 0 and m == dom[0] else 2 if len(dom) > 1 and m == dom[1] else 3 if m in ('face', 'body') else 4 if m == 'hair' else 5 if m in FEATH else 6 if m == 'eye' else 0 for m in M]); k = np.unique(F); A = np.ones(len(V)); A[k] = occlusion(V[k], N[k], np.searchsorted(k, F)); q = np.where(arm)[0]; A[q] = .45 + .55 * A[q]                 # un bras sort de la cape : pas de noir figé dessus
     co = np.concatenate([F.reshape(-1, 1), np.round(U.reshape(-1, 2) * 8192), np.repeat(lay, 3)[:, None], np.repeat(slot, 3)[:, None]], 1).astype(np.int64); un, ix, inv = np.unique(co, axis=0, return_index=True, return_inverse=True); vi = un[:, 0]; uu = U.reshape(-1, 2)[ix]; idx = inv.reshape(-1, 3)
     wt = W[vi].copy(); o = np.argsort(-wt, 1)[:, :4]; ww = np.take_along_axis(wt, o, 1); ww[ww < .02] = 0; ww /= np.maximum(ww.sum(1, keepdims=True), 1e-6); wq = np.floor(ww * 255 + .5).astype(int); wq[:, 0] += 255 - wq.sum(1); y = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)
     hb = h.w('head'); hz = np.zeros(len(vi), np.float32); hz[vi < NB] = hb[vi[vi < NB]]; hz[un[:, 4] == 6] = 1; ha = np.zeros(len(vi)); ha[vi < NB] = h.side('hand', *[f'{f}_0{i}' for f in (*FINGERS, 'thumb') for i in (1, 2, 3)])[vi[vi < NB]]
