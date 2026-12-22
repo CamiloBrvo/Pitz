@@ -8,5 +8,6 @@
   - Vase Cleveland 1990.180, 600-1000 : https://www.clevelandart.org/art/1990.180
 - **Visible sur la source :** large protection en bandes autour du torse et des hanches, peau tachetée sur les hanches, genouillère, bandes au poignet et à la cheville, haute coiffe, corps peint en sombre (Dallas). Ceinture en bois et cuir, coiffe de cerf (Kimbell). Protection épaisse, plongeon (Cleveland).
 - **Inventé pour le jeu :** peinture rouge ou bleue par équipe, motif pour daltoniens, coiffe retirée avant le match, bleus et éraflures.
+- **Quatre joueurs du jeu (visages et histoires inventés) :** A, longue queue haute ; B, trapu, chignon, frange et bandeau ; C, le plus jeune et le plus mince, queue ligaturée attachée au sommet du crâne, ornements d'oreilles rouge et vert ; D, ancien champion d'une cinquantaine d'années, cheveux gris, rides et cicatrices, large bandeau, genouillère et longue bande à l'avant-bras gauche.
 - **Couleurs et matières :** coton écru à bordure rouge, cuir, bois, cordes, peau de cerf. Les couleurs du redessin sont simplifiées : ne pas les relever à la pipette.
 - **Validé par l'Historien :** non. À voir : les joueurs portent-ils la coiffe en jouant ? Les vases le montrent, le jeu l'enlève.

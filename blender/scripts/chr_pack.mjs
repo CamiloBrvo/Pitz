@@ -1,0 +1,23 @@
+// Compression des personnages : meshopt + webp. usage : node chr_pack.mjs in.glb out.glb tailleMax qualité
+import { NodeIO } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extensions';
+import { dedup, prune, weld, reorder, quantize, textureCompress } from '@gltf-transform/functions';
+import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
+import sharp from 'sharp';
+import { statSync } from 'node:fs';
+const [, , src, dst, size = '2048', q = '84'] = process.argv; const S = +size;
+await MeshoptEncoder.ready; await MeshoptDecoder.ready;
+const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
+const doc = await io.read(src);
+for (const m of doc.getRoot().listMaterials()) { m.setMetallicFactor(0); if (/hair|plume/.test(m.getName())) m.setAlphaMode('MASK').setAlphaCutoff(0.42); }
+const tc = (pattern, max, quality) => textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [Math.min(S, max), Math.min(S, max)], pattern, quality, effort: 6 });
+await doc.transform(
+  dedup({ propertyTypes: ['Accessor', 'Texture', 'Material'] }), prune({ keepAttributes: true, keepLeaves: true }), weld(),
+  tc(/skin_col$/, 2048, +q + 8), tc(/(?<!skin)_col$/, 2048, +q), tc(/skin_nrm$/, 2048, +q + 6), tc(/(?<!skin)_nrm$/, 2048, +q - 8), tc(/_orm$/, 1024, +q - 10),
+  reorder({ encoder: MeshoptEncoder, target: 'size' }), quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 13, quantizeWeight: 8 }),
+);
+doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
+await io.write(dst, doc);
+let tri = 0; for (const m of doc.getRoot().listMeshes()) { let t = 0; for (const p of m.listPrimitives()) t += p.getIndices().getCount() / 3; tri += t; console.log('  maillage', m.getName(), t, 'tris', m.listPrimitives().map((p) => p.getMaterial()?.getName()).join(' ')); }
+console.log(`${dst.split('/').pop()} : ${tri} tris, ${(statSync(dst).size / 1e6).toFixed(2)} Mo, os ${doc.getRoot().listSkins().map((s) => s.listJoints().length)}`);
+for (const t of doc.getRoot().listTextures()) console.log('  tex', t.getName(), t.getSize()?.join('x'), (t.getImage().byteLength / 1024 | 0) + ' Ko');
