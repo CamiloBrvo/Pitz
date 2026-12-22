@@ -31,10 +31,12 @@ function paint(src: THREE.MeshStandardMaterial, mask: THREE.Texture, team: 0 | 1
 export async function loadBodies(light: boolean, patterns: () => boolean): Promise<BodyFactory | null> {
   const s = light ? '_lod1' : ''; const [a, b, mask] = await Promise.all([load(`player_a${s}.glb`), load(`player_b${s}.glb`), new THREE.TextureLoader().loadAsync(`${DIR}player_paint.webp`).catch(() => null)]);
   const models = [a, b].filter((m) => m !== null); if (!models.length) return null;
+  // Les deux autres arrivent en arrière-plan : un match lancé avant se joue avec les deux premiers.
+  if (models.length === 2) void Promise.all([load(`player_c${s}.glb`), load(`player_d${s}.glb`)]).then(([c, d]) => { if (c && d) models.push(c, d); });
   if (mask) { mask.flipY = false; mask.colorSpace = THREE.NoColorSpace; mask.anisotropy = 4; }
   const made = new Map<string, THREE.Material>();
   return (team, index) => {
-    const c = clone(models[(index + team) % models.length]);
+    const c = clone(models[(team * 2 + index) % models.length]);
     c.traverse((o) => {
       const m = o as THREE.SkinnedMesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
       const src = m.material as THREE.MeshStandardMaterial; if (!mask || !/skin|gear/i.test(src.name)) return;

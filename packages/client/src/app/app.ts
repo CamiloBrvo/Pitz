@@ -105,7 +105,7 @@ export class App implements AppApi {
   settingsChanged(): void { this.#save(); this.stage.apply(this.settings); void this.scenery.loadNear(this.#venue, this.settings.quality).then(() => this.#seat(this.#venue)); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) { this.session.timeScale = this.settings.gameSpeed; const k = this.session.match.config.assistScale; if (k && !this.#tuto) k[0] = this.settings.placementAssist; } }
 
   #clear(): void {
-    if (this.#actors) { this.stage.scene.remove(this.#actors.group); this.#actors = null; }
+    if (this.#actors) { this.#actors.dispose(); this.#actors = null; }
     this.#tuto?.dispose(); this.#tuto = null;
     this.session?.dispose(); this.session = null; if (this.parts.controls) this.parts.controls.enabled = false;
   }

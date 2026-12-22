@@ -45,6 +45,8 @@ export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, s
   const floor = new Floor(ground);
   const out: Spot[] = [];
   const put = (x: number, z: number, role: Role, seated: boolean, top: number, min = -0.5): boolean => {
+    // Places réservées : dais du roi, torches et encensoirs.
+    if (venue === 'copan' && ((role !== 'king' && x > 0 && Math.abs(z) < 2.3 && Math.abs(x - SLOPE_X - 1.5) < 2.5) || (Math.abs(Math.abs(x) - 7) < 1 && Math.abs(z - 20.9) < 0.9))) return false;
     const y = floor.at(x, z, top); if (y === null || y < min) return false;
     for (const o of out) if (Math.abs(o.y - y) < 0.6 && (o.x - x) ** 2 + (o.z - z) ** 2 < 0.24) return false;
     const tz = Math.max(-ALLEY_Z, Math.min(ALLEY_Z, z * 0.7)); const tx = Math.abs(z) > BACK_Z ? x * 0.3 : 0;
@@ -56,7 +58,7 @@ export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, s
     fill(Math.min(40, wanted), () => { const side = rnd() < 0.5 ? -1 : 1; return rnd() < 0.7 ? [side * (SLOPE_X + 0.5 + rnd() * 1.6), (rnd() - 0.5) * 26, 'villager', false, 7] : [(rnd() - 0.5) * 12, -(BACK_Z + 0.8 + rnd() * 2), 'villager', false, 7]; });
     return out;
   }
-  put(SLOPE_X + 0.95, 0, 'king', true, 5.6, 3); for (const z of [-1.5, 1.5]) put(SLOPE_X + 1.0, z, 'servant', false, 5.6, 3);
+  put(SLOPE_X + 0.95, 0, 'king', true, 5.6, 3); for (const z of [-2.6, 2.6]) put(SLOPE_X + 1.0, z, 'servant', false, 5.6, 3);
   fill(Math.round(wanted * 0.24), () => { const side = rnd() < 0.5 ? -1 : 1; const front = rnd() < 0.55; return [side * (SLOPE_X + (front ? 0.55 : 1.25) + rnd() * 0.25), (rnd() - 0.5) * 26, rnd() < 0.9 ? 'noble' : 'servant', front && rnd() < 0.4, 5.6, 3]; });
   fill(Math.round(wanted * 0.6), () => [(rnd() - 0.5) * 30, -(BACK_Z + 0.4 + rnd() * 9), 'villager', false, 9]);
   fill(9, () => [-6 + rnd() * 5, BACK_Z + 1.6 + rnd() * 1.4, 'musician', false, 4]);

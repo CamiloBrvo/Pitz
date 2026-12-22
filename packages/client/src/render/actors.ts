@@ -176,6 +176,11 @@ export class Actors {
     this.capture(m);
   }
   /** À appeler après chaque pas simulé, une seule fois. */
+  /** Libère les squelettes : sans cela, chaque match laisse des textures d'os sur la carte graphique. */
+  dispose(): void {
+    this.group.removeFromParent();
+    this.group.traverse((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) { s.skeleton.dispose(); (s as unknown as THREE.EventDispatcher<{ dispose: object }>).dispatchEvent({ type: 'dispose' }); } });
+  }
   capture(m: Match): void {
     const s = m.state; const b = s.ball;
     if (!this.#fresh) for (const e of m.events) if (e.type === 'serve') this.#fresh = true; else if (e.type === 'strike') {
