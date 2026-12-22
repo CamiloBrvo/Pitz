@@ -1,38 +1,79 @@
+![Le roi de Copán sous son dais, au-dessus du terrain](docs/captures/roi-sous-le-dais.jpg)
+
 # Pitz : Les Seigneurs de Copán
 
-Jeu de balle maya en 3D, 2 contre 2, dans le navigateur. Copán, 755 apr. J.-C.
+**Le jeu de balle maya en 3D, à deux contre deux, dans le navigateur. Copán, 755 apr. J.-C.**
 
-**État : jouable en solo et en ligne sur sa propre machine.** Suivi : [docs/TACHES.md](docs/TACHES.md).
+La cité se relève de la mort de son roi. Sur le terrain sacré, on frappe une lourde balle de caoutchouc avec la hanche, on la fait rebondir sur les talus et on vise les têtes d'ara sculptées.
 
-- Le brief qui fait autorité : [docs/PROMPT.md](docs/PROMPT.md)
-- Où on en est : [docs/TACHES.md](docs/TACHES.md)
-- Choix et points ouverts : [docs/DECISIONS.md](docs/DECISIONS.md)
-- Règles : [docs/REGLES.md](docs/REGLES.md) · Histoire : [docs/HISTOIRE.md](docs/HISTOIRE.md) · Technique : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Sources : [references/SOURCES.md](references/SOURCES.md) · Crédits : [docs/CREDITS.md](docs/CREDITS.md)
+| | |
+|---|---|
+| ![Un joueur de l'équipe rouge pendant l'échange](docs/captures/joueur-en-match.jpg) | ![L'équipe adverse, peinte de points bleus](docs/captures/equipe-adverse.jpg) |
+| ![Le terrain de village](docs/captures/village.jpg) | ![Le roi sous son dais](docs/captures/roi-sous-le-dais.jpg) |
 
-## Prérequis
+## Le jeu
 
-- Node.js 24 LTS (`.nvmrc`)
-- Blender 5.3 pour régénérer les modèles
+- **Deux contre deux**, ou en duel, contre des bots de quatre niveaux
+- **La frappe à la hanche** : tout se joue sur le placement et le moment
+- **Les têtes d'ara** : les toucher directement change une partie
+- **Un didacticiel** en six leçons, avec un ancien champion
+- **Trois rivaux** et leurs paris en fèves de cacao
+- **Deux terrains** : le grand terrain de Copán, avec son roi et son public, et celui d'un village
+- **En ligne** : partie rapide ou salon privé, sur une machine ou un réseau local
+- **Des choix historiques expliqués** : ce qui est attesté, supposé ou inventé est noté dans [HISTOIRE.md](docs/HISTOIRE.md)
+
+> **En cours :** une grande montée en qualité des personnages, du décor, de la lumière, des animations, des cinématiques et de l'interface. Suivi dans [TACHES.md](docs/TACHES.md).
 
 ## Jouer
 
+Il faut [Node.js](https://nodejs.org) 24, un ordinateur avec clavier et souris (ou une manette), et un navigateur récent.
+
+**Sur Mac**, double-clique sur `Jouer à Pitz.command`. Le premier lancement installe et construit le jeu.
+
+**Sur tous les systèmes :**
+
 ```bash
+git clone https://github.com/CamiloBrvo/Pitz.git
+cd Pitz
 npm install
-```
-```bash
-npm run dev
-```
-Puis ouvrir http://localhost:5180. Pour le jeu en ligne, lancer aussi le serveur dans un second terminal :
-```bash
+npm run build
 npm run server
 ```
-Pour jouer entre machines d'un même réseau : `npm run build`, puis `HOST=0.0.0.0 npm run server`, et ouvrir l'adresse de la machine sur le port 5185.
+
+Ouvre ensuite http://localhost:5185. Pour jouer entre machines d'un même réseau, lance plutôt `HOST=0.0.0.0 npm run server` et ouvre l'adresse de cette machine sur le port 5185.
 
 ## Commandes
 
-| Commande | Rôle |
+| Touche | Action |
 |---|---|
+| Souris | Viser |
+| `Z` `Q` `S` `D` / `W` `A` `S` `D` / flèches | Se déplacer |
+| Clic gauche | Maintenir pour armer, relâcher pour frapper. Au service : un clic lance, le suivant frappe |
+| `Espace` | Plonger |
+| `Maj` | Courir |
+| `E` | Demander la balle |
+| `Échap` | Pause |
+
+Toutes les touches se changent dans les réglages.
+
+## Sous le capot
+
+[Three.js](https://threejs.org) (WebGPU, avec repli sur WebGL 2), physique [Rapier](https://rapier.rs), TypeScript. Décor, textures, sons et musique sont fabriqués par les scripts du projet ; les corps partent de la base libre MPFB. Détails dans [CREDITS.md](docs/CREDITS.md).
+
+| Dossier | Contenu |
+|---|---|
+| `packages/game-core/` | Règles, physique et bots, sans affichage |
+| `packages/client/` | Rendu, animation, interface et son |
+| `packages/server/` | Arbitre des parties en ligne |
+| `blender/` | Scripts de modélisation |
+| `assets/` | Modèles et textures exportés |
+| `tests/`, `tools/` | Tests, captures et mesures |
+
+### Développement
+
+| Commande | Effet |
+|---|---|
+| `npm run dev` | Serveur de développement sur http://localhost:5180 (`npm run server` en plus pour le jeu en ligne) |
 | `npm test` | Tests des règles, de l'interface et du réseau |
 | `npm run build` | Version finale dans `dist/`, échoue si un budget de taille est dépassé |
 | `npm run sim` | Matchs de bots simulés |
@@ -40,4 +81,6 @@ Pour jouer entre machines d'un même réseau : `npm run build`, puis `HOST=0.0.0
 | `node tests/e2e-play.ts` | Un échange joué au clavier et à la souris |
 | `node tests/e2e-online.ts` | Deux navigateurs dans un salon, après `npm run build` |
 
-Adresses utiles : `?stats=1` affiche les mesures, `?auto=1` fait jouer un bot à ta place, `/poses.html` montre toutes les postures.
+`?stats=1` affiche les mesures, `?auto=1` fait jouer un bot à ta place, `/poses.html` montre les postures. Blender 5.3 sert à régénérer les modèles.
+
+**Documents :** [brief](docs/PROMPT.md) · [règles](docs/REGLES.md) · [histoire](docs/HISTOIRE.md) · [technique](docs/ARCHITECTURE.md) · [décisions](docs/DECISIONS.md) · [direction artistique](docs/DIRECTION_QUALITE.md) · [sources](references/SOURCES.md)
