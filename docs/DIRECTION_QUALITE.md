@@ -21,6 +21,15 @@ Images de référence : `docs/refs-qualite/sylvaile-*.jpg`. État de départ : `
 ## Critère de réussite
 On compare les captures avant/après côte à côte, à 1920x1080. Un gros plan à 1,5 m doit tenir. Si l'amélioration ne saute pas aux yeux, le lot n'est pas fini. Chaque auteur regarde ses propres images et recommence au moins deux fois.
 
+## Priorité (D-25)
+1. **Les personnages**, joueurs et PNJ : vrais vêtements avec épaisseur, plis et trame, vrais cheveux en mèches, visages vivants. C'est là que le jeu doit progresser le plus.
+2. **Des PNJ qui vivent** : ils se parlent, s'interpellent, montrent la balle, portent, servent, jouent de la musique, réagissent chacun à leur manière.
+3. **Le vent partout** : tissus, plumes, cheveux, feuilles, fumée, avec les mêmes rafales. Source unique : `render/wind.ts` (lot Végétation).
+4. **Une image nette en 4K** à 60 images/s, avec un lancement rapide.
+5. **Le plaisir de jeu.** Rien de visuel ne doit gêner l'échange.
+
+Rien pour téléphone ni tactile : ce code est retiré.
+
 ## Budgets PC (D-24)
 | | Élevé | Moyen |
 |---|---|---|
@@ -34,9 +43,10 @@ Fichiers : joueurs 5 Mo chacun au plus ; public et roi 10 Mo ; architecture et a
 ## Lots et fichiers réservés
 | Lot | Fichiers |
 |---|---|
-| Personnages | `assets/models/chars/`, `blender/scripts/chr_*`, `blender/characters/`, `render/{characters,crowd,audience,skin}.ts`, `docs/personnages/` |
+| Personnages | `assets/models/chars/{player_*,rival_*,king}`, `blender/scripts/chr_*` sauf PNJ, `blender/characters/`, `render/{characters,skin}.ts`, `docs/personnages/` |
+| PNJ | `assets/models/chars/crowd*.glb`, `blender/scripts/chr_{crowd,people,npc*}.py`, `render/{crowd,audience,npc}.ts`, `tests/npc*` |
 | Architecture | `assets/models/env/{court,buildings,macaw_head,city,props}.glb`, `blender/scripts/env_*`, `blender/environment/`, `render/{scenery,fx-geometry,fx-sight,surfaces}.ts` |
-| Végétation | `assets/models/env/plants*.glb`, `blender/scripts/veg_*`, `blender/vegetation/`, `render/{landscape,foliage,fx-life}.ts` |
+| Végétation | `assets/models/env/plants*.glb`, `blender/scripts/veg_*`, `blender/vegetation/`, `render/{landscape,foliage,fx-life,wind}.ts` |
 | Rendu | `render/{stage,post,sky,fx-fire}.ts`, `tools/measure.ts` |
 | Animation | `render/{rig,animate,gait,actors,effects,performance,poses-dev,cloth}.ts` |
 | Cinématiques | `packages/client/src/cine/`, `app/`, `main.ts`, `render/follow-camera.ts` |
