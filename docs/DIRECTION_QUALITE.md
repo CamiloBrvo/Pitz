@@ -62,3 +62,9 @@ Un changement hors de son lot se demande dans le rapport final. `game-core` et `
 
 ## Machine
 Mac M3 Pro, 18 Go. Trois lots utilisent Blender : un seul processus Blender par lot à la fois, un seul navigateur par lot. Disque : 15 Go libres, supprimer ses fichiers provisoires. Vite tourne sur http://localhost:5180, ne pas le relancer.
+
+## Avis de Camilo sur les cinématiques (23 décembre 2026)
+
+- À garder : la cinématique d'ouverture explique les règles du jeu.
+- À améliorer partout : plus de vie dans chaque plan, plans variés et bien mélangés, cadrages soignés.
+- Contrôle de chaque plan : sujet lisible, visage dégagé, rien de coupé, au moins deux mouvements, aucun plan semblable au précédent.
