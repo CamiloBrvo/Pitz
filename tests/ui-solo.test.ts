@@ -57,12 +57,12 @@ describe('didacticiel', () => {
     tuto.dispose(); expect(activeTutorial()).toBeNull(); m.dispose();
   });
   it('aide après trois échecs, progression gardée, étapes passables', () => {
-    const m = new Match(Tutorial.config(), 5); const tuto = new Tutorial(() => 'touch', 1); tuto.start(m);
+    const m = new Match(Tutorial.config(), 5); const tuto = new Tutorial(() => 'gamepad', 1); tuto.start(m);
     expect(tuto.help()).toBe(false); expect(m.config.windowScale![0]).toBe(1.3);
     run(tuto, m, () => ({ ...NO_INPUT }), 40);
     expect(tuto.step).toBe(2); expect(tuto.help()).toBe(true); expect(m.config.windowScale![0]).toBeGreaterThanOrEqual(2);
     tuto.skip(); expect(tuto.step).toBe(3); expect(m.config.windowScale![0]).toBe(1.3);
-    expect(new Tutorial(() => 'touch').step).toBe(3);
+    expect(new Tutorial(() => 'gamepad').step).toBe(3);
     for (let i = 0; i < 4; i++) tuto.skip();
     expect(tuto.done).toBe(true); m.dispose();
   });

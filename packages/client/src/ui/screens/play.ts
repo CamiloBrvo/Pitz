@@ -1,7 +1,8 @@
 import { BOT_LEVELS, type BotLevel, type ModeName } from '@pitz/game-core';
 import type { Ambience, RivalId, Venue } from '../../app/contracts.ts';
 import { GOODS, RIVALS, type Good } from '../../solo/career.ts';
-import { button, choice, h } from '../dom.ts';
+import { goodIcon, place, portrait } from '../art.ts';
+import { button, choice, h, pictures } from '../dom.ts';
 import { t } from '../i18n/index.ts';
 import type { Ctx } from './context.ts';
 
@@ -13,22 +14,28 @@ const setup: { mode: ModeName; venue: Venue; ambience: Ambience; foe: BotLevel; 
 export function suggestLevel(foe: BotLevel): void { setup.foe = foe; }
 const levels = () => BOT_LEVELS.map((v) => ({ value: v, label: t(`level.${v}`), note: t(`level.${v}.note`) }));
 
+const VENUES: readonly Venue[] = ['copan', 'village'];
+
 export function quickPage(ctx: Ctx): HTMLElement {
-  const mate = choice(t('quick.mate'), 'mate', levels(), setup.mate, (v) => { setup.mate = v; });
+  const mate = choice(t('quick.mate'), 'mate', levels().map((l) => ({ value: l.value, label: l.label })), setup.mate, (v) => { setup.mate = v; });
   mate.hidden = setup.mode === 'duel';
-  return h('div', null,
+  const venue = pictures(t('quick.venue'), 'venue', VENUES.map((v) => ({ value: v, label: t(`venue.${v}`), note: t(`venue.${v}.note`), art: place(v, setup.ambience) })), setup.venue, (v) => { setup.venue = v; }, 'wide');
+  /** Les vues changent de ciel avec la lumière choisie. */
+  const light = (a: Ambience): void => { setup.ambience = a; venue.querySelectorAll('.frame').forEach((f, i) => { f.replaceChildren(place(VENUES[i], a)); }); };
+  return h('div', { class: 'pz-quick' },
     h('h2', null, t('menu.quick')),
-    choice(t('quick.mode'), 'mode', (['quick', 'normal', 'duel'] as const).map((v) => ({ value: v, label: t(`mode.${v}`), note: t(`mode.${v}.note`) })),
-      setup.mode, (v) => { setup.mode = v; mate.hidden = v === 'duel'; }),
-    choice(t('quick.foe'), 'foe', levels(), setup.foe, (v) => { setup.foe = v; }),
-    mate,
-    choice(t('quick.venue'), 'venue', (['copan', 'village'] as const).map((v) => ({ value: v, label: t(`venue.${v}`), note: t(`venue.${v}.note`) })), setup.venue, (v) => { setup.venue = v; }),
-    choice(t('quick.ambience'), 'amb', (['dawn', 'noon'] as const).map((v) => ({ value: v, label: t(`ambience.${v}`) })), setup.ambience, (v) => { setup.ambience = v; }),
-    h('div', { class: 'pz-actions' }, button(t('quick.start'), () => ctx.play({
-      kind: 'local', mode: setup.mode, venue: setup.venue, ambience: setup.ambience, foeLevel: setup.foe, mateLevel: setup.mate,
-      names: setup.mode === 'duel' ? [t('name.you'), t('name.foe')] : [t('name.you'), t('name.mate'), t('name.foe1'), t('name.foe2')],
-    }), { class: 'pz-btn main', key: 'start' })),
-  );
+    h('div', { class: 'pz-two' },
+      h('div', null,
+        pictures(t('quick.foe'), 'foe', levels().map((l) => ({ ...l, art: portrait(l.value) })), setup.foe, (v) => { setup.foe = v; }),
+        choice(t('quick.mode'), 'mode', (['quick', 'normal', 'duel'] as const).map((v) => ({ value: v, label: t(`mode.${v}`), note: t(`mode.${v}.note`) })),
+          setup.mode, (v) => { setup.mode = v; mate.hidden = v === 'duel'; }),
+        mate),
+      h('div', null, venue,
+        choice(t('quick.ambience'), 'amb', (['dawn', 'noon'] as const).map((v) => ({ value: v, label: t(`ambience.${v}`) })), setup.ambience, light),
+        h('div', { class: 'pz-actions' }, button(t('quick.start'), () => ctx.play({
+          kind: 'local', mode: setup.mode, venue: setup.venue, ambience: setup.ambience, foeLevel: setup.foe, mateLevel: setup.mate,
+          names: setup.mode === 'duel' ? [t('name.you'), t('name.foe')] : [t('name.you'), t('name.mate'), t('name.foe1'), t('name.foe2')],
+        }), { class: 'pz-btn main', key: 'start' })))));
 }
 
 let chosen: RivalId = 'weaver';
@@ -43,28 +50,32 @@ export function soloPage(ctx: Ctx): HTMLElement {
   for (const id of RIVALS) {
     const x = d.rivals[id];
     list.append(h('button', {
-      type: 'button', key: `rival.${id}`, class: 'pz-rival', attrs: { role: 'radio', 'aria-checked': String(id === chosen) },
+      type: 'button', key: `rival.${id}`, class: 'pz-card pz-rival', attrs: { role: 'radio', 'aria-checked': String(id === chosen) },
       on: { click: () => { chosen = id; ctx.refresh(); } },
-    }, h('strong', null, t(`rival.${id}.name`)), h('span', null, t(`level.${c.level(id)}`)),
-    h('span', null, x.wins + x.losses === 0 ? t('solo.never') : t('solo.record', { w: x.wins, l: x.losses }))));
+    }, h('span', { class: 'frame' }, portrait(id) as unknown as Node), h('span', { class: 'cap' }, h('strong', null, t(`rival.${id}.name`)),
+      h('small', null, `${t(`level.${c.level(id)}`)}, ${x.wins + x.losses === 0 ? t('solo.never').toLowerCase() : t('solo.record', { w: x.wins, l: x.losses })}`))));
   }
   const max = c.maxStake(good);
   const steps = [...new Set([0, 1, Math.ceil(max / 2), max])].filter((v) => v <= max).sort((a, b) => a - b);
-  return h('div', null,
-    h('h2', null, t('menu.solo')),
-    h('dl', { class: 'pz-purse' },
-      h('div', null, h('dt', null, t('solo.reputation')), h('dd', null, `${d.reputation}`, h('small', null, t(c.title)))),
-      ...GOODS.map((g) => h('div', null, h('dt', null, t(`good.${g}`)), h('dd', null, String(d.goods[g]))))),
+  /** La mise posée sur la natte, bien par bien. */
+  const pile = h('div', { class: 'pz-pile', attrs: { 'aria-hidden': 'true' } });
+  const lay = (): void => { pile.replaceChildren(...Array.from({ length: amount }, () => goodIcon(good) as unknown as Node)); };
+  lay();
+  const goods = h('div', { class: 'pz-seg goods', attrs: { role: 'radiogroup', 'aria-label': t('solo.stakeGood') } }, ...GOODS.map((g) => h('button', {
+    type: 'button', key: `good.${g}`, disabled: d.goods[g] === 0, attrs: { role: 'radio', 'aria-checked': String(g === good) }, on: { click: () => { good = g; amount = 0; ctx.refresh(); } },
+  }, goodIcon(g) as unknown as Node, h('span', null, t(`good.${g}`), h('small', null, t('solo.owned', { n: d.goods[g] }))))));
+  return h('div', { class: 'pz-solo' },
+    h('div', { class: 'pz-heading' }, h('h2', null, t('menu.solo')), h('p', { class: 'pz-fame' }, t('solo.reputation'), ' ', h('b', null, String(d.reputation)), ' ', h('em', null, t(c.title)))),
     list,
-    h('blockquote', null, h('p', null, t(c.greeting(chosen))), h('footer', null, t(`rival.${chosen}.about`), ' ', t(`tactic.${c.style(chosen)}`),
-      r.streak >= 1 ? ` ${t('solo.adapted')}` : null)),
-    choice(t('solo.stakeGood'), 'good', GOODS.map((g) => ({ value: g, label: t(`good.${g}`), disabled: d.goods[g] === 0 })), good, (v) => { good = v; amount = 0; ctx.refresh(); }),
-    choice(t('solo.stake'), 'stake', steps.map((v) => ({ value: v, label: v === 0 ? t('solo.none') : String(v), note: t(v === 0 ? 'solo.none.note' : 'solo.stake.note') })), amount, (v) => { amount = v; }),
-    h('div', { class: 'pz-actions' }, button(t('solo.start'), () => {
-      const name = t(`rival.${chosen}.name`);
-      ctx.play(c.begin(chosen, amount > 0 ? { good, amount } : null, [t('name.you'), t('name.mate'), name, t('name.foeMate')]));
-      amount = 0;
-    }, { class: 'pz-btn main', key: 'start' })),
-    h('p', { class: 'pz-hint' }, t('solo.fiction')),
+    h('div', { class: 'pz-two' },
+      h('div', null, h('blockquote', null, h('p', null, t(c.greeting(chosen))), h('footer', null, t(`rival.${chosen}.about`), ' ', t(`tactic.${c.style(chosen)}`),
+        r.streak >= 1 ? ` ${t('solo.adapted')}` : null)), h('p', { class: 'pz-hint fiction' }, t('solo.fiction'))),
+      h('div', null, h('h3', null, t('solo.stake')), goods,
+        h('div', { class: 'pz-mat' }, choice(t('solo.amount'), 'stake', steps.map((v) => ({ value: v, label: v === 0 ? t('solo.none') : String(v), note: t(v === 0 ? 'solo.none.note' : 'solo.stake.note') })), amount, (v) => { amount = v; lay(); }), pile),
+        h('div', { class: 'pz-actions' }, button(t('solo.start'), () => ctx.play(() => {
+          const name = t(`rival.${chosen}.name`);
+          const m = c.begin(chosen, amount > 0 ? { good, amount } : null, [t('name.you'), t('name.mate'), name, t('name.foeMate')]);
+          amount = 0; return m;
+        }), { class: 'pz-btn main', key: 'start' })))),
   );
 }

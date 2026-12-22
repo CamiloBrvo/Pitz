@@ -1,13 +1,17 @@
-// Parcours d'interface par-dessus le vrai jeu, avec vraies touches, vrais clics et vrais doigts (serveur 5180).
-// node tests/e2e-ui.ts [dossier de captures]. Moins d'une minute.
+// Parcours d'interface par-dessus le vrai jeu, avec vraies touches et vrais clics (serveur 5180).
+// node tests/e2e-ui.ts [dossier de captures]           parcours, moins d'une minute
+// node tests/e2e-ui.ts [dossier de captures | ""] tailles   écrans de 1280x720 à 3840x2160 et scènes, une minute
+// node tests/e2e-ui.ts "" salon                         double appui sur un défi, salon quitté quand on joue ailleurs
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
-const shots = process.argv[2]; const bad: string[] = []; const errors: string[] = []; let steps = 0;
+import { RULES, msToTicks } from '@pitz/game-core';
+const shots = process.argv[2]; const mode = process.argv[3] ?? 'parcours'; const sizes = mode === 'tailles'; const bad: string[] = []; const errors: string[] = []; let steps = 0;
 const ok = (v: unknown, what: string): void => { steps++; if (!v) { bad.push(what); console.log('ÉCHEC', what); } };
+const hold = msToTicks(RULES.serve.minHoldMs);
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
 
-async function open(w: number, h: number, touch: boolean, store: Record<string, unknown> = {}): Promise<{ c: BrowserContext; p: Page }> {
-  const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, locale: 'fr-FR' });
-  await c.addInitScript((s: Record<string, unknown>) => { if (localStorage.getItem('e2e')) return; localStorage.setItem('e2e', '1'); for (const k in s) localStorage.setItem(k, JSON.stringify(s[k])); }, store);
+async function open(w: number, h: number, store: Record<string, unknown> = {}): Promise<{ c: BrowserContext; p: Page }> {
+  const c = await b.newContext({ viewport: { width: w, height: h }, locale: 'fr-FR' });
+  await c.addInitScript((s: Record<string, unknown>) => { if (localStorage.getItem('e2e')) return; localStorage.setItem('e2e', '1'); localStorage.setItem('pitz.opening', '1'); localStorage.setItem('pitz.settings.v1', JSON.stringify({ cinematics: 'off' })); for (const k in s) localStorage.setItem(k, JSON.stringify(s[k])); }, store);
   // Sans la liaison de Vite, une modification faite ailleurs ne recharge pas la page en plein test.
   await c.addInitScript(() => { const W = window.WebSocket; window.WebSocket = new Proxy(W, { construct: (t, a: [string, string?]) => (String(a[1]).startsWith('vite') ? Object.assign(new EventTarget(), { readyState: 0, send() {}, close() {} }) : new t(...a)) }); });
   const p = await c.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await ready(p, true); return { c, p };
@@ -25,29 +29,31 @@ const finish = async (p: Page, won: boolean): Promise<void> => {
   await js(p, `(()=>{const m=pitz.session.match,t=${won ? 0 : 1};m.state.score[t]=m.pointsToWin-1;m.setRally({x:0,y:1,z:t?17:-17,vy:1,vz:t?9:-9},t)})()`);
   await p.waitForFunction('document.querySelector(".pz-book").dataset.mode==="end"', undefined, { timeout: 6000 });
 };
-/** Rien ne se couvre, rien ne sort de l'écran, zones tactiles d'au moins 44 px, joueur dégagé. */
+/** Rien ne se couvre, rien ne sort de l'écran, joueur dégagé. */
 const layout = async (p: Page, where: string): Promise<void> => {
-  const r = await js<string[]>(p, `(()=>{const out=[];const box=(s)=>[...document.querySelectorAll(s)].filter(e=>e.offsetParent!==null||getComputedStyle(e).position==='fixed'&&!e.hidden).map(e=>[s,e.getBoundingClientRect()]).filter(([,r])=>r.width>0);
-    const all=['.pz-board','.pz-lesson','.pz-stamina','.pz-turn','.pz-banner','.pz-prompt','.pz-sub','.pz-tb.strike','.pz-tb.dive','.pz-tb.call','.pz-tb.pause','.pz-stick'].flatMap(box);
-    all.forEach(([n,a],i)=>{if(a.left<-1||a.top<-1||a.right>innerWidth+1||a.bottom>innerHeight+1)out.push(n+' hors écran');for(const [m,c] of all.slice(i+1))if(a.left<c.right-1&&c.left<a.right-1&&a.top<c.bottom-1&&c.top<a.bottom-1)out.push(n+' couvre '+m);
-      if(n!=='.pz-stick'&&n.startsWith('.pz-tb')&&(a.width<44||a.height<44))out.push(n+' trop petit')});
+  const r = await js<string[]>(p, `(()=>{const out=[];const box=(s)=>[...document.querySelectorAll(s)].filter(e=>e.offsetParent!==null||getComputedStyle(e).position==='fixed'&&!e.hidden).map(e=>[s,e.getBoundingClientRect()]).filter(([s,r])=>r.width>0&&getComputedStyle(document.querySelector(s)).visibility!=='hidden');
+    const all=['.pz-board','.pz-lesson','.pz-stamina','.pz-net','.pz-banner','.pz-prompt','.pz-sub'].flatMap(box);
+    all.forEach(([n,a],i)=>{if(a.left<-1||a.top<-1||a.right>innerWidth+1||a.bottom>innerHeight+1)out.push(n+' hors écran '+[a.left,a.top,a.right,a.bottom].map(Math.round));for(const [m,c] of all.slice(i+1))if(a.left<c.right-1&&c.left<a.right-1&&a.top<c.bottom-1&&c.top<a.bottom-1)out.push(n+' couvre '+m)});
     // Du dessus de la tête à la taille, dans les limites où la caméra place le joueur.
     const P={l:innerWidth/2-innerHeight*.09,r:innerWidth/2+innerHeight*.09,t:innerHeight*.56,b:innerHeight*.8};
-    for(const [n,a] of all)if(!n.startsWith('.pz-tb')&&n!=='.pz-stick'&&a.left<P.r&&a.right>P.l&&a.top<P.b&&a.bottom>P.t)out.push(n+' cache le joueur');return out})()`);
+    for(const [n,a] of all)if(a.left<P.r&&a.right>P.l&&a.top<P.b&&a.bottom>P.t)out.push(n+' cache le joueur');return out})()`);
   ok(r.length === 0, `${where} : ${r.join(', ')}`);
 };
-const small = (p: Page): Promise<string[]> => js(p, `Promise.all(document.querySelector('.pz-page').getAnimations().map(a=>a.finished)).then(()=>[...document.querySelectorAll('.pz-book button,.pz-book input')].filter(e=>e.offsetParent).map(e=>[e.dataset.key,e.getBoundingClientRect()]).filter(([,r])=>r.width<43.5||r.height<43.5||r.right>innerWidth+1).map(([k])=>k))`);
+const small = (p: Page): Promise<string[]> => js(p, `Promise.all(document.querySelector('.pz-page').getAnimations().map(a=>a.finished)).then(()=>[...document.querySelectorAll('.pz-book button,.pz-book input')].filter(e=>e.offsetParent).map(e=>[e.dataset.key,e.getBoundingClientRect()]).filter(([,r])=>r.width<30||r.height<30||r.right>innerWidth+1).map(([k])=>k))`);
 
 // --- Ordinateur, clavier seul : duel, pause, réglages, abandon --------------------------------------------------
-{
-  const { c, p } = await open(1280, 720, false, { 'pitz.tutorial': { step: 0, done: true } }); const k = p.keyboard;
+if (mode === 'parcours') {
+  const { c, p } = await open(1280, 720, { 'pitz.tutorial': { step: 0, done: true } }); const k = p.keyboard;
   const focus = (): Promise<string> => js(p, 'document.activeElement?.dataset?.key ?? ""');
-  ok(await focus() === 'nav.quick', 'premier choix prêt au clavier'); await k.press('Enter'); ok(await focus() === 'mode.quick', 'la page prend le focus');
-  await k.press('ArrowRight'); await k.press('ArrowRight'); await k.press('Enter');
+  ok(await focus() === 'nav.quick', 'premier choix prêt au clavier'); await k.press('Enter'); ok(await focus() === 'foe.villager', 'la page prend le focus');
+  await k.press('ArrowRight'); await k.press('Enter'); ok(await js(p, `document.querySelector('[data-key="foe.warrior"]').getAttribute('aria-checked')==='true'`), 'adversaire choisi au clavier');
+  await k.press('ArrowDown'); for (let i = 0; i < 3 && await focus() !== 'mode.duel'; i++) await k.press('ArrowRight'); ok(await focus() === 'mode.duel', 'format atteint aux flèches'); await k.press('Enter'); await k.press('ArrowRight');
   for (let i = 0; i < 6 && await focus() !== 'start'; i++) await k.press('ArrowDown');
   ok(await focus() === 'start', 'bouton de départ atteint aux flèches'); ok(await js(p, `getComputedStyle(document.activeElement).outlineStyle!=='none'`), 'focus visible');
   await k.press('Enter'); await playing(p); ok(await js(p, 'pitz.session.match.playersPerTeam===1'), 'duel lancé');
-  await js(p, 'pitz.session.match.state.server=0'); await p.waitForTimeout(300); ok(await p.locator('.pz-prompt').isVisible(), 'consigne de service'); await layout(p, 'service 1280'); await shot(p, 'service-1280');
+  // Le premier match peut figer l'image le temps de préparer les matériaux : on compte en pas de jeu, pas en secondes.
+  const hint = await js<number[]>(p, `new Promise(done=>{const s=pitz.session.match.state,start=s.phaseTick=s.tick;s.server=0;let early=0,first=0;const end=performance.now()+12000;const look=()=>{const on=document.querySelector('.pz-prompt').classList.contains('on'),n=s.tick-start;if(on&&n<${hold})early++;if(on&&n>=${hold})first=n;if(first||performance.now()>end)done([early,first]);else requestAnimationFrame(look)};requestAnimationFrame(()=>requestAnimationFrame(look))})`);
+  ok(hint[0] === 0, 'consigne muette tant que le jeu ignore l’appui'); ok(hint[1] > 0, 'consigne de service'); await p.waitForTimeout(600); await layout(p, 'service 1280'); await shot(p, 'service-1280');
   await k.press('Escape'); await p.waitForTimeout(150); ok(await js(p, 'pitz.session.paused'), 'pause au clavier');
   await p.click(key('nav.settings')); ok((await small(p)).length === 0, `réglages, trop petit : ${await small(p)}`);
   await p.click(key('lang.en')); ok(await p.locator(key('nav.settings')).innerText() === 'Settings', 'anglais immédiat');
@@ -55,7 +61,7 @@ const small = (p: Page): Promise<string[]> => js(p, `Promise.all(document.queryS
   await p.locator(key('gameSpeed')).fill('0.7'); await p.locator(key('vol.master')).fill('0.3'); ok(await js(p, 'pitz.session.timeScale===0.7'), 'vitesse appliquée en match');
   await p.click(key('key.dive')); await k.press('KeyF'); ok(await js(p, `pitz.settings.keys.dive[0]==='KeyF'`), 'touche changée');
   await p.locator(key('nav.settings')).focus(); await k.press('Escape'); await k.press('Escape'); await playing(p); ok(!await js(p, 'pitz.session.paused'), 'reprise');
-  ok(await js(p, `document.querySelector('.pz-board .mine .name').textContent==='Us'`), 'score traduit'); await layout(p, 'texte 140 %'); await shot(p, 'texte140-1280');
+  ok(await js(p, `document.querySelector('.pz-board .mine .name').textContent==='Us'`), 'score traduit'); await p.waitForTimeout(500); await layout(p, 'texte 140 %'); await shot(p, 'texte140-1280');
   await k.press('Escape'); await p.waitForTimeout(400); await p.click(key('quit')); ok(await js(p, 'pitz.session===null'), 'abandon');
   await ready(p); const s = await js<Record<string, unknown>>(p, 'JSON.parse(JSON.stringify(pitz.settings))');
   ok(s.language === 'en' && s.textScale === 1.4 && s.landingMarker === 'discreet' && s.wideCamera === true && s.quality === 'medium' && s.gameSpeed === 0.7 && (s.volume as { master: number }).master === 0.3 && (s.keys as { dive: string[] }).dive[0] === 'KeyF', 'réglages gardés après rechargement');
@@ -66,35 +72,52 @@ const small = (p: Page): Promise<string[]> => js(p, `Promise.all(document.queryS
   await c.close();
 }
 // --- Rival : mise gagnée, revanche, puis mise perdue ; manette simulée dans les menus ----------------------------
-{
-  const { c, p } = await open(1280, 720, false, { 'pitz.tutorial': { step: 0, done: true } });
+if (mode === 'parcours') {
+  const { c, p } = await open(1280, 720, { 'pitz.tutorial': { step: 0, done: true } });
   const goods = (): Promise<number> => js(p, 'JSON.parse(localStorage.getItem("pitz.career")).goods.cacao');
   await js(p, `(()=>{const B=Array.from({length:17},()=>({pressed:false,value:0}));window.pad={connected:true,axes:[0,0,0,0],buttons:B};navigator.getGamepads=()=>[window.pad]})()`);
   const press = async (i: number): Promise<void> => { await js(p, `pad.buttons[${i}].pressed=true`); await p.waitForTimeout(90); await js(p, `pad.buttons[${i}].pressed=false`); await p.waitForTimeout(90); };
   await p.waitForTimeout(150); await press(13); ok(await js(p, `document.activeElement.dataset.key==='nav.solo'`), 'manette : descendre'); await press(0);
   ok(await p.locator('.pz-rivals').isVisible(), 'manette : valider'); ok(await js(p, `getComputedStyle(document.activeElement).outlineStyle!=='none'`), 'manette : focus visible');
   await p.click(key('stake.4')); await p.click(key('start')); await playing(p); ok(await goods() === 4, 'mise engagée');
-  await finish(p, true); ok(await goods() === 12, 'mise doublée'); await shot(p, 'fin-rival-1280'); ok(await p.locator('.pz-advice').isVisible(), 'conseil de fin');
+  await finish(p, true); ok(await goods() === 12, 'mise doublée'); await p.waitForTimeout(shots ? 900 : 0); await shot(p, 'fin-rival-1280'); ok(await p.locator('.pz-advice').isVisible(), 'conseil de fin');
   await p.click(key('again')); await playing(p);
   await js(p, 'pitz.session.match.state.server=0'); await p.waitForTimeout(900); await js(p, 'pad.buttons[7].value=1'); await p.waitForTimeout(250); ok(await p.locator('.pz-arc').isVisible() || await js(p, 'pitz.session.match.state.tossed'), 'manette : gâchette'); await js(p, 'pad.buttons[7].value=0');
   await press(9); ok(await js(p, 'pitz.session.paused'), 'manette : pause'); await press(1); await playing(p); ok(!await js(p, 'pitz.session.paused'), 'manette : reprise'); await finish(p, false); ok(await goods() === 12, 'revanche sans mise');
   await p.click(key('rivals')); await p.click(key('stake.5')); await p.click(key('start')); await playing(p); await finish(p, false); ok(await goods() === 7, 'mise perdue');
   await p.click(key('menu')); ok(await p.locator(key('nav.quick')).isVisible(), 'retour au menu'); await c.close();
 }
-// --- Téléphone : vrais appuis, vrai glissé, deux orientations -----------------------------------------------------
-{
-  const { c, p } = await open(390, 844, true); const cdp = await c.newCDPSession(p);
-  const finger = (type: string, ...pts: number[][]): Promise<unknown> => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: pts.map(([x, y, id = 0]) => ({ x, y, id })) });
-  await p.tap(key('tutorial')); await playing(p); await p.waitForTimeout(300); ok(await p.locator('.pz-turn').isVisible(), 'conseil de rotation'); ok(!await p.locator('.pz-prompt').isVisible(), 'une seule consigne'); await layout(p, 'didacticiel 390'); await shot(p, 'didacticiel-390');
-  const z0 = await js<number>(p, 'pitz.session.match.state.players[0].z'); await finger('touchStart', [70, 750]); await finger('touchMove', [70, 690]); await p.waitForTimeout(500);
-  await finger('touchStart', [70, 690], [320, 770, 1]); await p.waitForTimeout(350); ok(await js(p, `pitz.session.match.state.players[0].action==='charge'`), 'deux doigts : courir et charger'); ok(await p.locator('.pz-arc').isVisible(), 'arc de charge'); await shot(p, 'charge-390');
-  await finger('touchEnd'); ok(await js<number>(p, 'pitz.session.match.state.players[0].z') < z0 - 0.4, 'joystick');
-  await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(300); ok(!await p.locator('.pz-turn').isVisible(), 'conseil retiré en paysage'); await layout(p, 'didacticiel 844'); await shot(p, 'didacticiel-844');
-  const yaw = await js<number>(p, 'pitz.parts.controls.yaw'); await finger('touchStart', [500, 200]); await finger('touchMove', [560, 200]); await finger('touchEnd'); ok(await js<number>(p, 'pitz.parts.controls.yaw') > yaw + 0.2, 'visée au doigt');
-  await p.tap('.pz-tb.pause'); ok(await js(p, 'pitz.session.paused'), 'pause au doigt'); await p.tap(key('quit'));
-  for (const page of ['quick', 'solo', 'online', 'settings']) { await p.tap(key(`nav.${page}`)); const s = await small(p); ok(s.length === 0, `${page} 844, trop petit : ${s}`); await p.tap(key('back')); }
-  await p.tap(key('nav.quick')); await p.tap(key('start')); await playing(p); await js(p, 'pitz.session.match.state.server=0'); await p.waitForTimeout(200); await layout(p, 'service 844'); await shot(p, 'service-844');
-  await finish(p, true); await shot(p, 'fin-844'); await p.tap(key('again')); await playing(p); await c.close();
+// --- Tailles d'écran : rien ne sort, rien ne défile en largeur, le texte grandit avec l'image ; puis les scènes ------
+if (sizes) {
+  const { c, p } = await open(1280, 720, { 'pitz.tutorial': { step: 0, done: true } });
+  for (const [w, h] of [[3024, 1964], [3840, 2160], [2560, 1440], [1920, 1080], [1280, 720]]) {
+    await p.setViewportSize({ width: w, height: h });
+    for (const page of ['quick', 'solo', 'online', 'history', 'settings', 'credits']) {
+      await p.click(key(`nav.${page}`));
+      const out = await js<string[]>(p, `Promise.all(document.querySelector('.pz-book').getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>0))).then(()=>{const P=document.querySelector('.pz-page'),B=document.querySelector('.pz-codex').getBoundingClientRect(),o=[];if(P.scrollWidth>P.clientWidth+1)o.push('défile en largeur');if(B.right>innerWidth||B.bottom>innerHeight||B.top<0)o.push('codex hors écran');
+        for(const e of document.querySelectorAll('.pz-book button')){const r=e.getBoundingClientRect();if(e.offsetParent&&(r.right>innerWidth||r.height<innerHeight*.03))o.push(e.dataset.key)}return o})`);
+      ok(out.length === 0, `${page} ${w}x${h} : ${out.join(', ')}`); await shot(p, `${page}-${w}`);
+    }
+    await p.keyboard.press('Escape'); await p.waitForTimeout(100); await shot(p, `menu-${w}`);
+  }
+  await js(p, `pitz.parts.ui.cine({kind:'entrance',bars:1,skippable:true,card:{name:'La Tisseuse',line:'Défend sans se presser',team:1}})`); await p.waitForTimeout(700);
+  ok(await p.locator('.pz-cine .card').isVisible() && await p.locator('.pz-cine .skip').isVisible(), 'carton de présentation'); await js(p, 'pitz.parts.ui.cine(null)'); await p.waitForTimeout(600); ok(!await p.locator('.pz-cine').isVisible(), 'fin de scène'); await c.close();
+}
+// --- Double appui : une seule mise, une seule partie. Salon privé quitté quand on lance un autre jeu ----------------
+if (mode === 'salon') {
+  const { startServer } = await import('../packages/server/src/server.ts'); const server = await startServer({ port: 5196 });
+  const { c, p } = await open(1280, 720, { 'pitz.tutorial': { step: 0, done: true } });
+  const cacao = (): Promise<number> => js(p, 'JSON.parse(localStorage.getItem("pitz.career")).goods.cacao');
+  await js(p, `(()=>{window.starts=0;const f=pitz.start.bind(pitz);pitz.start=(r)=>{window.starts++;return f(r)}})()`);
+  await p.click(key('nav.solo')); await p.click(key('stake.4')); await js(p, `(()=>{const b=document.querySelector('[data-key="start"]');b.click();b.click();b.click()})()`); await playing(p);
+  ok(await cacao() === 4, `triple appui, une seule mise : ${await cacao()}`); ok(await js(p, 'starts===1'), 'triple appui, un seul lancement');
+  await js(p, 'pitz.quit()'); await p.waitForTimeout(300);
+  // Le salon passe par un serveur propre à ce test.
+  await js(p, `(()=>{const W=window.WebSocket;window.WebSocket=new Proxy(W,{construct:(t,a)=>new t('ws://localhost:5196'+new URL(a[0],location.href).pathname)})})()`);
+  await p.click(key('nav.online')); await p.getByRole('button', { name: /créer un salon/i }).click(); await p.locator('.pz-code output').waitFor({ timeout: 6000 }); ok(server.hub.rooms.size === 1, 'salon ouvert');
+  // Le didacticiel se lance depuis la page du salon, sans ouvrir d'autre page : seul le lancement peut quitter le salon.
+  await p.click(key('tutorial')); await playing(p); await p.waitForTimeout(400);
+  ok(server.hub.rooms.size === 0, 'salon quitté'); ok(await js(p, 'pitz.session.online===false'), 'didacticiel lancé'); await c.close(); await server.close();
 }
 await b.close();
 console.log(`${steps - bad.length}/${steps} vérifications`, errors.length ? `\n${errors.join('\n')}` : 'console propre'); process.exitCode = bad.length || errors.length ? 1 : 0;

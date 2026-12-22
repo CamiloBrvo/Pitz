@@ -1,4 +1,5 @@
 import type { ModeName } from '@pitz/game-core';
+import { portrait } from '../art.ts';
 import { button, choice, h } from '../dom.ts';
 import { hasKey, t } from '../i18n/index.ts';
 import { QUICK_MESSAGES, loadLobby, type Lobby, type QuickMessage } from '../lobby.ts';
@@ -6,6 +7,7 @@ import type { Ctx } from './context.ts';
 
 const NAME = 'pitz.name';
 const TIMEOUT = 8000;
+const FACES = ['warrior', 'noble', 'champion', 'villager'] as const;
 let lobby: Lobby | null = null;
 let failure: string | null = null;
 let loading = false;
@@ -24,9 +26,16 @@ function readName(): string {
 const clean = (s: string): string => s.replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
 export const currentLobby = (): Lobby | null => lobby;
+/** Affiche une erreur au prochain passage sur l'écran. */
+export function fail(code: string): void { leaveLobby(); failure = code; }
+
+let again = false;
+/** Revanche en salon privé : on reste assis, et on se déclare prêt dès que le serveur rouvre le salon. */
+export function rematch(): void { again = true; if (lobby?.status === 'waiting') { again = false; lobby.ready(true); } }
 /** Quitte le salon. Appelé en sortant de l'écran ou du match. */
 export function leaveLobby(): void {
   clearTimeout(timer);
+  again = false;
   const l = lobby; lobby = null; failure = null; unread = '';
   if (l) { l.onChange = l.onMatch = l.onMessage = null; l.leave(); }
 }
@@ -39,7 +48,9 @@ async function open(ctx: Ctx, toast: (from: string, m: QuickMessage) => void, ac
     lobby = l;
     l.onChange = () => {
       if (l.status === 'waiting' || l.status === 'playing') clearTimeout(timer);
-      if (l.status === 'error') failure = l.error ?? '';
+      if (lobby !== l) return;
+      if (l.status === 'error') { failure = l.error ?? ''; ctx.link({ lost: failure }); } else ctx.link(l.status === 'connecting' ? 'retry' : 'ok');
+      if (again && l.status === 'waiting') { again = false; l.ready(true); }
       if (l.status !== 'playing') ctx.refresh();
     };
     l.onMatch = (session) => ctx.play({ kind: 'online', session, ambience: 'dawn' });
@@ -62,6 +73,9 @@ export function onlinePage(ctx: Ctx, toast: (from: string, m: QuickMessage) => v
     return h('div', null, h('h2', null, t('menu.online')), h('p', { attrs: { role: 'status' } }, t('online.connecting')),
       h('div', { class: 'pz-actions' }, button(t('online.cancel'), () => { leaveLobby(); ctx.refresh(); })));
   }
+  if (l && failure === null && l.status === 'playing') {
+    return h('div', null, h('h2', null, t('online.room')), h('p', { attrs: { role: 'status' } }, t('online.reopening')), h('div', { class: 'pz-actions' }, button(t('online.leave'), () => { leaveLobby(); ctx.refresh(); }, { key: 'leave' })));
+  }
   const nick = h('input', { type: 'text', id: 'pz-nick', key: 'nick', value: readName(), attrs: { maxlength: '16', autocomplete: 'off', spellcheck: 'false' } });
   const store = (): string => {
     name = clean(nick.value) || randomName(); nick.value = name;
@@ -78,12 +92,12 @@ export function onlinePage(ctx: Ctx, toast: (from: string, m: QuickMessage) => v
     failure !== null ? h('p', { class: 'pz-error', attrs: { role: 'alert' } }, errorText(failure)) : null,
     h('div', { class: 'pz-field' }, h('label', { class: 'pz-label', attrs: { for: 'pz-nick' } }, t('online.name')),
       h('div', { class: 'pz-row' }, nick, button(t('online.reroll'), () => { nick.value = randomName(); store(); }, { key: 'reroll' }))),
-    h('section', null, h('h3', null, t('online.quick')), h('p', { class: 'pz-hint' }, t('online.quick.note')),
+    h('div', { class: 'pz-two' }, h('section', null, h('div', { class: 'pz-versus', attrs: { 'aria-hidden': 'true' } }, portrait('warrior') as unknown as Node, portrait('champion') as unknown as Node), h('h3', null, t('online.quick')), h('p', { class: 'pz-hint' }, t('online.quick.note')),
       button(t('online.quick.go'), () => { const n = store(); void open(ctx, toast, (x) => x.quick(n)); }, { class: 'pz-btn main', key: 'quick' })),
     h('section', null, h('h3', null, t('online.private')),
       h('div', { class: 'pz-field' }, h('label', { class: 'pz-label', attrs: { for: 'pz-code' } }, t('online.code')), h('div', { class: 'pz-row' }, room, joinBtn)),
       choice(t('quick.mode'), 'mode', (['quick', 'normal', 'duel'] as const).map((v) => ({ value: v, label: t(`mode.${v}`), note: t(`mode.${v}.note`) })), mode, (v) => { mode = v; }),
-      button(t('online.host'), () => { const n = store(); void open(ctx, toast, (x) => x.host(n, mode)); }, { key: 'host' })),
+      button(t('online.host'), () => { const n = store(); void open(ctx, toast, (x) => x.host(n, mode)); }, { key: 'host' }))),
     h('p', { class: 'pz-hint' }, t('online.privacy')),
   );
 }
@@ -91,8 +105,8 @@ export function onlinePage(ctx: Ctx, toast: (from: string, m: QuickMessage) => v
 function waiting(ctx: Ctx, l: Lobby): HTMLElement {
   const me = l.players.find((p) => p.you);
   const team = (n: 0 | 1): HTMLElement => h('div', { class: 'pz-team', attrs: { 'data-team': String(n) } }, h('h3', null, t(n === 0 ? 'online.south' : 'online.north')),
-    h('ul', null, ...l.players.filter((p) => p.team === n).map((p) => h('li', null, p.you ? t('online.you', { name: p.name }) : p.name,
-      h('small', null, p.bot ? t('online.bot') : p.ready ? t('online.ready') : t('online.notReady'))))));
+    h('ul', null, ...l.players.filter((p) => p.team === n).map((p, i) => h('li', { class: p.bot ? 'bot' : '' }, portrait(FACES[n * 2 + i] ?? 'villager') as unknown as Node, h('span', null, p.you ? t('online.you', { name: p.name }) : p.name,
+      h('small', null, p.bot ? t('online.bot') : p.ready ? t('online.ready') : t('online.notReady')))))));
   return h('div', null,
     h('h2', null, t('online.room')),
     l.code ? h('p', { class: 'pz-code' }, h('span', null, t('online.share')), h('output', null, l.code)) : h('p', { attrs: { role: 'status' } }, t('online.searching')),

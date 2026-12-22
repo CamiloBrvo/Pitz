@@ -18,7 +18,7 @@ describe('textes', () => {
     for (const t of [fr, en]) for (const [k, v] of Object.entries(t)) if (k.startsWith('tuto.')) expect(v.match(/[.!?](\s|$)/g)?.length, k).toBe(1);
   });
   it('aucun texte français en dur dans les écrans', () => {
-    for (const f of [...readdirSync(`${UI}ui/screens`).map((x) => `ui/screens/${x}`), 'ui/index.ts', 'ui/hud.ts', 'ui/touch.ts']) {
+    for (const f of [...readdirSync(`${UI}ui/screens`).map((x) => `ui/screens/${x}`), 'ui/index.ts', 'ui/hud.ts']) {
       const code = readFileSync(UI + f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').replace("'Français'", '');
       expect(code.match(/'[^'\n]*[éèêàçùÉ’][^'\n]*'/g), f).toBeNull();
     }
@@ -66,5 +66,12 @@ describe('commandes', () => {
     const o = read(); expect(c.device).toBe('gamepad'); expect(o.moveZ).toBeCloseTo(-1); expect(o.strike).toBe(true); expect(o.sprint).toBe(true);
     buttons[7].value = 0; buttons[9].pressed = true; c.poll(0.016); c.poll(0.016); expect(read().strike).toBe(false); expect(paused).toBe(1);
     pads.length = 0; c.poll(0.016); expect(read().moveZ).toBeCloseTo(0);
+  });
+  it('manette : un bouton tenu à l’activation ne compte qu’après son relâchement', () => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })); pads.push({ connected: true, axes: [0, 0, 0, 0], buttons });
+    c.enabled = false; buttons[7].value = 1; buttons[7].pressed = true; c.poll(0.016); c.enabled = true;
+    c.poll(0.016); expect(read().strike).toBe(false);
+    buttons[7].value = 0; buttons[7].pressed = false; c.poll(0.016); buttons[7].value = 1; c.poll(0.016); expect(read().strike).toBe(true);
+    pads.length = 0; c.poll(0.016);
   });
 });

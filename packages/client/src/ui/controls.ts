@@ -1,8 +1,6 @@
 import type { ActionName, Controls, Settings } from '../app/contracts.ts';
-import { createTouch, type TouchPad } from './touch.ts';
 
 const MOUSE = 0.0022;
-const TOUCH = 0.0062;
 const PAD_TURN = 2.7;
 const EDGE_TURN = 1.9;
 const LIMIT = (100 * Math.PI) / 180;
@@ -30,7 +28,7 @@ class Latch {
   clear(): void { this.sources = 0; this.latched = false; }
 }
 
-const KEYS = 1; const PAD = 2; const FINGER = 4;
+const KEYS = 1; const PAD = 2;
 
 let active: Controls | null = null;
 /** Commandes créées en dernier : l'interface s'y relie seule. */
@@ -39,18 +37,20 @@ export const activeControls = (): Controls | null => active;
 export function createControls(canvas: HTMLElement, settings: Settings): Controls {
   const down = new Set<string>();
   const strike = new Latch(); const dive = new Latch(); const call = new Latch();
-  const coarse = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/.test(navigator.userAgent);
-  let device: Device = coarse ? 'touch' : 'keyboard';
+  let device: Device = 'keyboard';
   let enabled = false;
   let yaw = 0; let base = 0;
   let mouseX = 0.5; let mouseOver = false; let mouseUsed = false;
   let padX = 0; let padY = 0; let padSprint = false; let padSprintHeld = false; let padStart = false; let padPresent = false;
+  /** Boutons déjà tenus quand les commandes s'activent : ignorés jusqu'à leur relâchement. */
+  const muted = new Set<string>();
+  const pressed = (b: GamepadButton | undefined): boolean => !!b && (b.pressed || b.value > 0.3);
   let lastPause = -1e9;
 
   const isDown = (a: ActionName): boolean => settings.keys[a].some((k) => down.has(k));
   const turn = (d: number): void => { yaw = Math.min(base + LIMIT, Math.max(base - LIMIT, yaw + d)); };
   const locked = (): boolean => document.pointerLockElement === canvas;
-  const use = (d: Device): void => { if (device !== d) { device = d; touch.show(enabled && d === 'touch'); } };
+  const use = (d: Device): void => { device = d; };
   const pause = (): void => {
     const now = performance.now();
     if (!enabled || now - lastPause < 300) return;
@@ -61,14 +61,6 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     // Refus fréquent (iframe, délai après Échap) : on garde alors la souris libre et les bords d'écran.
     try { (canvas.requestPointerLock() as Promise<void> | undefined)?.catch?.(() => { /* souris libre */ }); } catch { /* idem */ }
   };
-
-  const touch: TouchPad = createTouch({
-    look: (dx) => { use('touch'); turn(dx * TOUCH * settings.mouseSensitivity); },
-    strike: (on) => { use('touch'); strike.set(FINGER, on); },
-    dive: (on) => { use('touch'); dive.set(FINGER, on); },
-    call: (on) => { use('touch'); call.set(FINGER, on); },
-    pause,
-  });
 
   function code(c: string, on: boolean): boolean {
     const k = settings.keys;
@@ -95,11 +87,10 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('mousemove', (e) => {
     mouseX = e.clientX / Math.max(1, window.innerWidth); mouseOver = true;
-    if (!enabled || device === 'touch') return;
+    if (!enabled) return;
     if (e.movementX) turn(e.movementX * MOUSE * settings.mouseSensitivity);
   });
   document.addEventListener('mouseleave', () => { mouseOver = false; });
-  canvas.addEventListener('pointerdown', (e) => { if (enabled && e.pointerType === 'touch') use('touch'); });
   // Échap libère la souris sans envoyer de touche : c'est notre signal de pause.
   let wasLocked = false; let releasing = false;
   document.addEventListener('pointerlockchange', () => {
@@ -107,7 +98,7 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     if (wasLocked && !locked() && !releasing) pause();
     wasLocked = locked(); releasing = false;
   });
-  const drop = (): void => { down.clear(); strike.clear(); dive.clear(); call.clear(); padX = padY = 0; touch.reset(); };
+  const drop = (): void => { down.clear(); strike.clear(); dive.clear(); call.clear(); padX = padY = 0; };
   window.addEventListener('blur', drop);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
@@ -118,9 +109,11 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
       if (!g || !g.connected) continue;
       padPresent = true;
       const b = g.buttons;
-      const hit = (i: number): boolean => b[i]?.pressed ?? false;
+      if (muted.size) b.forEach((x, i) => { if (!pressed(x)) muted.delete(`${g.index}.${i}`); });
+      const free = (i: number): boolean => !muted.has(`${g.index}.${i}`);
+      const hit = (i: number): boolean => free(i) && (b[i]?.pressed ?? false);
       const lx = shape(g.axes[0] ?? 0); const ly = shape(g.axes[1] ?? 0); const rx = shape(g.axes[2] ?? 0);
-      const fire = (b[7]?.value ?? 0) > 0.3 || hit(5);
+      const fire = (free(7) && (b[7]?.value ?? 0) > 0.3) || hit(5);
       if (lx || ly || rx || fire || hit(0) || hit(2) || hit(9)) use('gamepad');
       if (device === 'gamepad') {
         padX = lx; padY = -ly;
@@ -145,9 +138,11 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     get enabled() { return enabled; },
     set enabled(v: boolean) {
       if (v === enabled) return;
-      drop();
-      enabled = v; touch.show(v && device === 'touch');
-      if (v) { if (mouseUsed || (device === 'keyboard' && !coarse)) lock(); } else if (locked()) { releasing = true; document.exitPointerLock(); }
+      drop(); muted.clear();
+      if (v) for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) g.buttons.forEach((b, i) => { if (pressed(b)) muted.add(`${g.index}.${i}`); });
+      padStart = false; padSprint = padSprintHeld = false;
+      enabled = v;
+      if (v) { if (mouseUsed || device === 'keyboard') lock(); } else if (locked()) { releasing = true; document.exitPointerLock(); }
     },
     onPause: null,
     poll(dt) {
@@ -160,11 +155,11 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     read(out) {
       let r = 0; let f = 0; let sprint = false;
       if (enabled) {
-        r = (isDown('right') ? 1 : 0) - (isDown('left') ? 1 : 0) + padX + touch.x;
-        f = (isDown('up') ? 1 : 0) - (isDown('down') ? 1 : 0) + padY + touch.y;
+        r = (isDown('right') ? 1 : 0) - (isDown('left') ? 1 : 0) + padX;
+        f = (isDown('up') ? 1 : 0) - (isDown('down') ? 1 : 0) + padY;
         const l = Math.hypot(r, f);
         if (l > 1) { r /= l; f /= l; }
-        sprint = isDown('sprint') || padSprint || touch.sprint;
+        sprint = isDown('sprint') || padSprint;
       }
       const s = Math.sin(yaw); const c = Math.cos(yaw);
       out.moveX = f * s + r * c; out.moveZ = -f * c + r * s;
@@ -174,7 +169,6 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     reset(y) { base = y; yaw = y; },
     rumble(strength, ms) {
       const s = Math.min(1, Math.max(0, strength));
-      if (device === 'touch') { try { navigator.vibrate?.(Math.round(ms * s)); } catch { /* absent */ } return; }
       if (device !== 'gamepad' || !padPresent) return;
       for (const g of navigator.getGamepads()) {
         g?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: s, weakMagnitude: s * 0.5 })

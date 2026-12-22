@@ -40,6 +40,7 @@ export function settingsPage(ctx: Ctx): HTMLElement {
       flag('subtitles', true), flag('teamPatterns', true), flag('ballOutline'),
       choice(t('set.landingMarker'), 'marker', (['full', 'discreet', 'off'] as const).map((v) => ({ value: v, label: t(`set.marker.${v}`) })), s.landingMarker, (v) => { s.landingMarker = v; save(); })),
     h('section', null, h('h3', null, t('set.sec.comfort')),
+      choice(t('set.cinematics'), 'cine', (['full', 'short', 'off'] as const).map((v) => ({ value: v, label: t(`set.cinematics.${v}`), note: t(`set.cinematics.${v}.note`) })), s.cinematics, (v) => { s.cinematics = v; save(); }),
       flag('wideCamera', true), range('cameraShake', 0, 1, 0.1), range('gameSpeed', 0.5, 1, 0.05), h('p', { class: 'pz-hint' }, t('set.gameSpeed.note')), range('placementAssist', 0, 1, 0.1)),
     h('section', null, h('h3', null, t('set.sec.sound')), vol('master'), vol('effects'), vol('crowd'), vol('music')),
     h('section', null, h('h3', null, t('set.sec.controls')), range('mouseSensitivity', 0.3, 2.5, 0.1), keys, h('p', { class: 'pz-hint' }, t('set.pad')),

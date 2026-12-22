@@ -5,20 +5,24 @@
  * (`activeTutorial`). `showPause()` s'ajoute au contrat `Ui` ; elle sert de `controls.onPause` si rien d'autre n'est posé.
  */
 import { BOT_LEVELS, type MatchEvent } from '@pitz/game-core';
-import type { AppApi, Controls, GameSession, MatchRequest, Ui } from '../app/contracts.ts';
+import type { AppApi, CineView, Controls, GameSession, MatchRequest, Ui } from '../app/contracts.ts';
 import { Career, type Settlement } from '../solo/career.ts';
 import { activeTutorial, resetTutorial, tutorialProgress } from '../solo/tutorial.ts';
 import { activeAudio } from '../audio/index.ts';
 import { activeControls } from './controls.ts';
-import { button, h, wordmark } from './dom.ts';
+import { installArt, portrait, stroke, title } from './art.ts';
+import { createCine } from './cine.ts';
+import { button, h } from './dom.ts';
 import { createHud } from './hud.ts';
 import { setLang, t } from './i18n/index.ts';
 import { initKeyLabels } from './keys.ts';
 import { QUICK_MESSAGES, type QuickMessage } from './lobby.ts';
+import { createLoading } from './loading.ts';
 import { createNav } from './nav.ts';
+import { paintSheet } from './paper.ts';
 import type { Ctx, Page, Sound } from './screens/context.ts';
 import { creditsPage, historyPage } from './screens/info.ts';
-import { currentLobby, leaveLobby, messages, onlinePage } from './screens/online.ts';
+import { currentLobby, fail, leaveLobby, messages, onlinePage, rematch } from './screens/online.ts';
 import { quickPage, soloPage, suggestLevel } from './screens/play.ts';
 import { settingsPage } from './screens/settings.ts';
 import { Stats, type RecordName } from './stats.ts';
@@ -38,12 +42,18 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
   const hud = createHud(app);
   const nav = h('nav', { class: 'pz-leaf pz-nav' });
   const page = h('main', { class: 'pz-leaf pz-page', attrs: { tabindex: '-1' } });
-  const book = h('div', { class: 'pz-book', hidden: true }, nav, page);
-  const bar = h('i', null); const barLabel = h('span', null);
-  const loading = h('div', { class: 'pz-loading', hidden: true, attrs: { role: 'status' } }, wordmark() as unknown as Node, h('div', { class: 'bar' }, bar), barLabel);
+  const sheet = h('canvas', { class: 'pz-sheet', attrs: { 'aria-hidden': 'true' } });
+  const codex = h('div', { class: 'pz-codex', hidden: true }, sheet, page);
+  const book = h('div', { class: 'pz-book', hidden: true }, h('div', { class: 'pz-shade' }), nav, codex);
+  const loading = createLoading(); const cine = createCine();
   const alert = h('div', { class: 'pz-alert', hidden: true, attrs: { role: 'alert' } });
   root.classList.add('pz');
-  root.append(hud.el, book, loading, alert);
+  installArt(root);
+  root.append(hud.el, book, cine.el, loading.el, alert);
+  new ResizeObserver(([e]) => {
+    const { width, height } = e.contentRect; if (width < 40 || (sheet.dataset.size === `${width | 0}x${height | 0}`)) return;
+    sheet.dataset.size = `${width | 0}x${height | 0}`; paintSheet(sheet, width, height, 3, parseFloat(getComputedStyle(document.documentElement).fontSize) / 16);
+  }).observe(codex);
 
   let mode: Mode = 'main'; let current: Page | null = null;
   let request: MatchRequest | null = null; let session: GameSession | null = null;
@@ -60,6 +70,12 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     refreshAll: () => { applySettings(); render(false); },
     play: (r) => { void play(r); },
     capture: (take) => { capturing = take; },
+    link: (state) => {
+      const live = request?.kind === 'online' && session !== null && mode !== 'end' && endIn <= 0;
+      if (!live) return;
+      if (typeof state === 'string') { hud.link(state === 'retry'); return; }
+      fail(state.lost); app.quit(); if (mode !== 'main') ui.showMenu(); open('online');
+    },
   };
 
   function applySettings(): void {
@@ -69,17 +85,23 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     hud.relabel();
   }
 
-  async function play(r: MatchRequest): Promise<void> {
+  async function play(what: MatchRequest | (() => MatchRequest)): Promise<void> {
+    // Un second appui pendant le chargement ne doit rien lancer ni rien débiter.
     if (starting) return;
     starting = true;
-    try { await app.start(r); } catch (e) {
+    try {
+      const r = typeof what === 'function' ? what() : what;
+      if (r.kind !== 'online') leaveLobby();
+      await app.start(r); } catch (e) {
       career.cancel(); console.error(e); ui.hideLoading(); ui.showMenu(); ui.error(t('err.start'));
     } finally { starting = false; }
   }
 
-  const item = (label: string, act: () => void, key: string, note?: string): HTMLButtonElement => button(label, act, { class: 'pz-item', key, note });
-  const link = (p: Page, label: string): HTMLButtonElement => {
-    const b = item(label, () => open(p), `nav.${p}`);
+  const item = (label: string, act: () => void, key: string, note?: string): HTMLButtonElement => {
+    const b = button(label, act, { class: 'pz-item', key, note }); b.append(stroke()); return b;
+  };
+  const link = (p: Page, label: string, note?: string): HTMLButtonElement => {
+    const b = item(label, () => open(p), `nav.${p}`, note);
     if (current === p) b.setAttribute('aria-current', 'page');
     return b;
   };
@@ -89,12 +111,12 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     nav.replaceChildren();
     if (mode === 'main') {
       const p = tutorialProgress();
-      nav.append(h('header', null, h('h1', null, wordmark() as unknown as Node, h('span', null, t('game.subtitle')))), items);
-      const learn = item(t(p.done ? 'menu.tutorial' : p.step > 0 ? 'menu.tutorial.resume' : 'menu.tutorial.first'), () => { void play({ kind: 'tutorial' }); }, 'tutorial', p.done ? undefined : t('menu.tutorial.note'));
+      nav.append(h('header', null, h('h1', null, title() as unknown as Node, h('span', null, t('game.subtitle')))), items);
+      const learn = item(t(p.done ? 'menu.tutorial' : p.step > 0 ? 'menu.tutorial.resume' : 'menu.tutorial.first'), () => { void play({ kind: 'tutorial' }); }, 'tutorial', t('menu.tutorial.note'));
       if (!p.done) items.append(learn);
-      items.append(link('quick', t('menu.quick')), link('solo', t('menu.solo')), link('online', t('menu.online')));
+      items.append(link('quick', t('menu.quick'), t('menu.quick.note')), link('solo', t('menu.solo'), t('menu.solo.note')), link('online', t('menu.online'), t('menu.online.note')));
       if (p.done) items.append(learn);
-      items.append(link('history', t('menu.history')), link('settings', t('menu.settings')), link('credits', t('menu.credits')));
+      items.append(link('history', t('menu.history'), t('menu.history.note')), link('settings', t('menu.settings'), t('menu.settings.note')), link('credits', t('menu.credits'), t('menu.credits.note')));
     } else if (mode === 'pause') {
       const tuto = request?.kind === 'tutorial' ? activeTutorial() : null;
       nav.append(h('header', null, h('h2', null, t('pause.title')), session?.online ? h('p', null, t('pause.online')) : null), items);
@@ -116,10 +138,14 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
       nav.append(h('header', null, h('h2', null, t(again?.kind === 'tutorial' ? 'end.tutorial' : won ? 'end.won' : 'end.lost')), endScore()), items);
       if (again?.kind === 'tutorial') items.append(item(t('end.toQuick'), () => { suggestLevel('villager'); toMenu('quick'); }, 'quick'), item(t('menu.tutorial'), () => { resetTutorial(); void play({ kind: 'tutorial' }); }, 'again'));
       else if (again?.kind === 'local' && again.rival) items.append(
-        item(t('end.rematch'), () => { void play(career.begin(again.rival!, null, again.names)); }, 'again', t('end.rematch.note')),
+        item(t('end.rematch'), () => { void play(() => career.begin(again.rival!, null, again.names)); }, 'again', t('end.rematch.note')),
         item(t('end.rivals'), () => { toMenu('solo'); }, 'rivals'));
       else if (again?.kind === 'local') items.append(...(next ? [item(t('end.harder'), () => { suggestLevel(next); void play({ ...again, foeLevel: next }); }, 'harder', t(`level.${next}`))] : []), item(t('end.again'), () => { void play(again); }, 'again'), item(t('end.change'), () => { toMenu('quick'); }, 'change'));
-      else items.append(item(t('end.online'), () => { toMenu('online'); }, 'online'));
+      else {
+        // Salon privé : la revanche garde les mêmes places. Le salon public, lui, repart sans prévenir : on le quitte.
+        if (currentLobby()?.code) items.append(item(t('end.rematch'), () => { app.quit(); if (mode !== 'main') ui.showMenu(); rematch(); open('online'); }, 'rematch', t('end.rematch.room')));
+        items.append(item(t('end.online'), () => { toMenu('online'); }, 'online'));
+      }
       items.append(item(t('end.menu'), () => { toMenu(null); }, 'menu'));
       const l = session?.online ? currentLobby() : null;
       if (l) nav.append(messages(l));
@@ -137,7 +163,12 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     const row = (label: string, value: string, name?: RecordName): HTMLElement => h('div', null, h('dt', null, label), h('dd', null, value, name && records.has(name) ? h('small', null, t('stat.record')) : null));
     const q = stats.quality; const n = stats.strikes; const max = Math.max(1, q.perfect, q.good, q.poor, q.dig);
     const team = session ? session.match.state.players[session.localId].team : 0;
-    const box = h('div', null, h('h2', null, t('end.stats')));
+    // Une bande basse en deux volets : les joueurs filmés au dernier plan restent visibles au-dessus.
+    const box = h('div', null); const figures = h('div', null);
+    const asked = session?.online ? (currentLobby()?.players ?? []).filter((p) => p.ready && !p.bot && !p.you).map((p) => p.name) : [];
+    if (asked.length) box.append(h('p', { class: 'pz-asked', attrs: { role: 'status' } }, t('end.asked', { name: asked.join(', ') })));
+    const rival = result && request?.kind === 'local' ? request.rival : undefined;
+    if (rival) box.prepend(h('div', { class: 'pz-seal', attrs: { 'aria-hidden': 'true' } }, portrait(rival) as unknown as Node));
     if (result && request?.kind === 'local' && request.rival) {
       const r = result;
       box.append(h('blockquote', null, h('p', null, t(r.line)), h('footer', null, t(`rival.${request.rival}.name`))),
@@ -150,27 +181,26 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     box.append(h('p', { class: 'pz-advice' }, t(stats.advice(won))));
     if (n === 0) box.append(h('p', null, t('end.noStrikes')));
     else {
-      box.append(h('h3', null, t('stat.strikes')), h('div', { class: 'pz-bars', attrs: { role: 'group', 'aria-label': t('stat.strikes') } }, ...(['perfect', 'good', 'poor', 'dig'] as const).map((k) =>
+      figures.append(h('h3', null, t('stat.strikes')), h('div', { class: 'pz-bars', attrs: { role: 'group', 'aria-label': t('stat.strikes') } }, ...(['perfect', 'good', 'poor', 'dig'] as const).map((k) =>
         h('div', { class: k }, h('span', null, t(`quality.${k}`)), h('i', { attrs: { style: `--w:${(q[k] / max) * 100}%` } }), h('b', null, String(q[k]))))));
     }
-    box.append(h('dl', { class: 'pz-stats' },
+    figures.append(h('dl', { class: 'pz-stats' },
       row(t('stat.misses'), String(stats.misses)), row(t('stat.dives'), String(stats.dives)), row(t('stat.longest'), String(stats.longest), 'longest'),
       row(t('stat.speed'), stats.topSpeed ? t('stat.speed.value', { v: Math.round(stats.topSpeed * 3.6) }) : t('stat.none'), 'topSpeed'),
       row(t('stat.macaws'), String(stats.macaws[team])), row(t('stat.time'), clock(stats.seconds))));
-    return box;
+    return h('div', { class: 'pz-end', attrs: { role: 'group', 'aria-label': t('end.stats') } }, box, figures);
   }
 
   function renderPage(fresh: boolean): void {
-    page.hidden = current === null;
-    book.classList.toggle('open', current !== null);
+    codex.hidden = current === null;
+    book.classList.toggle('open', current !== null); book.classList.toggle('strip', current === 'stats' && request?.kind !== 'tutorial');
     if (!current) { page.replaceChildren(); return; }
     const key = keepFocus(page); const scroll = page.scrollTop;
     const body = current === 'quick' ? quickPage(ctx) : current === 'solo' ? soloPage(ctx) : current === 'online' ? onlinePage(ctx, toast)
-      : current === 'settings' ? settingsPage(ctx) : current === 'history' ? historyPage() : current === 'credits' ? creditsPage() : statsPage();
-    const back = h('button', { type: 'button', class: 'pz-back', key: 'back', on: { click: () => { goBack(); } } }, t('nav.back'));
-    page.replaceChildren(current === 'stats' ? '' : back, body);
+      : current === 'settings' ? settingsPage(ctx) : current === 'history' ? historyPage(ctx, mode === 'main') : current === 'credits' ? creditsPage() : statsPage();
+    page.replaceChildren(body);
     page.scrollTop = fresh ? 0 : scroll;
-    if (fresh) { page.classList.remove('unfold'); void page.offsetWidth; page.classList.add('unfold'); }
+    if (fresh) { codex.classList.remove('unfold'); void codex.offsetWidth; codex.classList.add('unfold'); }
     if (key) focus(page, key);
   }
 
@@ -186,7 +216,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
   }
   function focus(within: HTMLElement, key: string): void { within.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); }
   const focusFirst = (within: HTMLElement): void => {
-    const target = within.querySelector<HTMLElement>('[aria-checked="true"], .pz-item') ?? within.querySelector<HTMLElement>('button:not(.pz-back), input');
+    const target = within.querySelector<HTMLElement>('[aria-checked="true"], .pz-item') ?? within.querySelector<HTMLElement>('button, input');
     // Une page de texte prend elle-même le focus : flèches et manette la font défiler.
     (target ?? (within === page ? within : null))?.focus({ preventScroll: true });
   };
@@ -214,7 +244,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
 
   root.addEventListener('click', (e) => {
     const b = (e.target as Element).closest('button');
-    if (b && !b.classList.contains('pz-back')) sound('click');
+    if (b) sound('click');
   }, true);
   root.addEventListener('pointerover', (e) => {
     if ((e.target as Element).closest('button') && !(e.target as Element).closest('button')!.contains(e.relatedTarget as Node | null)) sound('hover');
@@ -239,7 +269,8 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     endIn = 0; records = request?.kind === 'tutorial' ? new Set() : stats.records();
     hud.stop(); mode = 'end'; current = 'stats'; render(true); focusFirst(nav);
   }
-  const skipEnd = (e: Event): void => { if (endIn > 0 && endIn < END_DELAY - 0.6) { e.preventDefault(); e.stopImmediatePropagation(); showEnd(); } };
+  let staging: CineView | null = null;
+  const skipEnd = (e: Event): void => { if (!staging && endIn > 0 && endIn < END_DELAY - 0.6) { e.preventDefault(); e.stopImmediatePropagation(); showEnd(); } };
   window.addEventListener('keydown', skipEnd, true); window.addEventListener('mousedown', skipEnd, true);
 
   const menuNav = createNav(book, () => mode !== 'hidden' && !capturing, goBack, () => sound('hover'));
@@ -252,23 +283,23 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
       if (!s || !session) return;
       if (s.paused && mode === 'hidden') ui.showPause();
       watchCharge(s.match.state, s.localId); hud.frame(dt, s, hints, device());
-      if (endIn > 0 && (endIn -= dt) <= 0) showEnd();
+      if (!staging && endIn > 0 && (endIn -= dt) <= 0) showEnd();
     },
     events(events: readonly MatchEvent[], s) {
       for (const e of events) stats.add(e, s.localId, s.match.state);
       hud.events(events, s);
+      if (s.online && currentLobby()?.code === null && currentLobby()?.status === 'waiting') leaveLobby();
       // Le dernier point peut arriver après `matchEnded` : les chiffres affichés suivent.
       if (mode === 'end' && current === 'stats') ctx.refresh();
     },
     showLoading(progress, label) {
-      loading.hidden = false; book.hidden = true;
-      bar.style.transform = `scaleX(${Math.min(1, Math.max(0, progress))})`;
-      barLabel.textContent = label ?? t('loading');
+      book.hidden = true; loading.set(progress, label);
     },
-    hideLoading() { loading.hidden = true; book.hidden = mode === 'hidden'; },
+    hideLoading() { loading.el.hidden = true; book.hidden = mode === 'hidden'; },
     showMenu() {
       session = null; request = null; result = null; endIn = 0; hud.stop();
       mode = 'main'; current = null; render(false); focusFirst(nav);
+      book.classList.remove('arrive'); void book.offsetWidth; book.classList.add('arrive');
     },
     matchStarted(r, s) {
       const c = activeControls(); if (c && !c.onPause) c.onPause = () => ui.showPause();
@@ -276,14 +307,21 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
       render(false); hud.start(r, s);
       (document.activeElement as HTMLElement | null)?.blur();
     },
-    matchEnded(r, s) {
+    matchEnded(r, s, staged = false) {
       request = r; session = s;
       const { winner, players } = s.match.state;
       won = winner === players[s.localId].team;
       if (r.kind === 'local' && r.rival) result = career.settle(won);
       // Le dernier point et la joie des joueurs restent visibles un instant ; un appui passe à la suite.
-      if (r.kind === 'tutorial') showEnd(); else endIn = END_DELAY;
-      sound(won || r.kind === 'tutorial' ? 'win' : 'lose');
+      if (r.kind === 'tutorial' || staged) showEnd(); else endIn = END_DELAY;
+      // Le moteur sonore joue lui-même la fin d'un vrai match, avec la foule.
+      if (r.kind === 'tutorial') sound('win');
+    },
+    cine(view) {
+      const was = staging; staging = view; root.dataset.cine = view ? (view.title || view.card || view.subtitle ? 'words' : 'bare') : ''; root.dataset.cineKind = view?.kind ?? '';
+      cine.show(view, device());
+      // La scène de fin remplace l'attente.
+      if (was && !view && endIn > 0) endIn = Math.min(endIn, 0.1);
     },
     showPause() {
       if (mode !== 'hidden' || !session || endIn > 0) return;

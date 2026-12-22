@@ -34,24 +34,6 @@ export function svg(tag: string, attrs: Record<string, string | number>, ...chil
   return el;
 }
 
-/** Titre dessiné sur une grille : lettres latines à degrés, comme les grecques en escalier. Aucun glyphe. */
-const LETTERS = [
-  ['#####.', '######', '##..##', '##..##', '######', '#####.', '##....', '##....'],
-  ['##', '##', '##', '##', '##', '##', '##', '##'],
-  ['######', '######', '..##..', '..##..', '..##..', '..##..', '..##..', '..##..'],
-  ['######', '######', '...###', '..###.', '.###..', '###...', '######', '######'],
-];
-export function wordmark(): SVGElement {
-  let d = ''; let x = 0;
-  for (const rows of LETTERS) {
-    rows.forEach((row, y) => {
-      for (const run of row.matchAll(/#+/g)) d += `M${x + run.index} ${y}h${run[0].length}v1.02h-${run[0].length}z`;
-    });
-    x += rows[0].length + 1.4;
-  }
-  return svg('svg', { class: 'pz-wordmark', viewBox: `0 0 ${x - 1.4} 8`, role: 'img', 'aria-label': 'Pitz' }, svg('path', { d, fill: 'currentColor' }));
-}
-
 /** Marque historique : une forme par niveau, en plus de la couleur. */
 export type Evidence = 'green' | 'yellow' | 'red';
 export function mark(level: Evidence): SVGElement {
@@ -67,6 +49,16 @@ export function button(label: string, click: () => void, opts: { class?: string;
 
 export interface Option<T> { value: T; label: string; note?: string; disabled?: boolean }
 let uid = 0;
+
+/** Choix en images : cartes peintes, une seule choisie. La note de la carte choisie s'affiche dessous. */
+export function pictures<T extends string>(label: string, key: string, options: readonly (Option<T> & { art: SVGElement })[], value: T, change: (v: T) => void, cls = ''): HTMLElement {
+  const id = `pz-l${++uid}`; const note = h('p', { class: 'pz-hint' });
+  const group = h('div', { class: `pz-cards ${cls}`, attrs: { role: 'radiogroup', 'aria-labelledby': id } });
+  const paint = (v: T): void => { options.forEach((o, i) => group.children[i].setAttribute('aria-checked', String(o.value === v))); note.textContent = options.find((o) => o.value === v)?.note ?? ''; note.hidden = !note.textContent; };
+  for (const o of options) group.append(h('button', { type: 'button', class: 'pz-card', key: `${key}.${o.value}`, attrs: { role: 'radio' }, on: { click: () => { paint(o.value); change(o.value); } } }, h('span', { class: 'frame' }, o.art as unknown as Node), h('span', { class: 'cap' }, o.label)));
+  paint(value);
+  return h('div', { class: 'pz-block' }, h('h3', { id }, label), group, note);
+}
 
 export function choice<T extends string | number>(label: string, key: string, options: readonly Option<T>[], value: T, change: (v: T) => void): HTMLElement {
   const id = `pz-l${++uid}`;

@@ -1,9 +1,8 @@
 /** Banc d'essai : vraie partie locale, rendu 2D de contrôle. N'entre pas dans la version construite. */
 import { ALLEY_X, ALLEY_Z, BACK_Z, Bot, DT, END_X, MACAWS, Match, NO_INPUT, SLOPE_X, initPhysics, wrap, yawTo, type PlayerInput } from '@pitz/game-core';
 import { DEFAULT_SETTINGS, type AppApi, type GameSession, type MatchRequest } from '../app/contracts.ts';
-import { analyse } from '../audio/dsp.ts';
-import { createAudio, masterChain } from '../audio/index.ts';
-import { RECIPES, type SoundName } from '../audio/sounds.ts';
+import { mixdown } from '../audio/bench.ts';
+import { createAudio } from '../audio/index.ts';
 import { Tutorial } from '../solo/tutorial.ts';
 import { createControls } from './controls.ts';
 import { createUi } from './index.ts';
@@ -81,10 +80,4 @@ function tick(now: number): void {
 requestAnimationFrame(tick);
 ui.showMenu();
 
-/** Passe les sons par la vraie chaîne maître, hors temps réel, et mesure la sortie. */
-async function measure(mix: readonly (readonly [SoundName, number, number])[], seconds: number): Promise<object> {
-  const oc = new OfflineAudioContext(1, seconds * 48000, 48000); const { input } = masterChain(oc);
-  for (const [name, at, gain] of mix) { const r = RECIPES[name]; const x = r.make(); const b = oc.createBuffer(1, x.length, r.rate); b.copyToChannel(x, 0); const s = oc.createBufferSource(); s.buffer = b; const v = oc.createGain(); v.gain.value = gain; s.connect(v).connect(input); s.start(at); }
-  return analyse((await oc.startRendering()).getChannelData(0), 48000);
-}
-Object.assign(window, { dev: { ui, app, controls, audio, measure, get session() { return session; }, get tutorial() { return tutorial; }, set autoplay(v: boolean) { autoplay = v; } } });
+Object.assign(window, { dev: { ui, app, controls, audio, mixdown, get session() { return session; }, get tutorial() { return tutorial; }, set autoplay(v: boolean) { autoplay = v; } } });

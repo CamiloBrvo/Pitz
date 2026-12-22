@@ -2,7 +2,7 @@
 import { chromium } from '@playwright/test';
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 }, locale: 'fr-FR' }); const errors: string[] = []; p.on('pageerror', (e) => errors.push(e.message));
-await p.goto('http://localhost:5180/?stats=1'); await p.waitForFunction('window.pitz?.stage'); await p.waitForTimeout(2500);
+await p.goto('http://localhost:5180/?stats=1&cine=0'); await p.waitForFunction('window.pitz?.stage'); await p.waitForTimeout(2500);
 type S = { phase: string; tossed: boolean; server: number; p: { x: number; z: number; yaw: number; action: string }; touches: number; yaw: number };
 const state = (): Promise<S> => p.evaluate(`(()=>{const s=pitz.session.match.state,q=s.players[0];return{phase:s.phase,tossed:s.tossed,server:s.server,p:{x:q.x,z:q.z,yaw:q.yaw,action:q.action},touches:s.rallyTouches,yaw:pitz.parts.controls.yaw}})()`);
 await p.evaluate(`pitz.start({kind:'local',mode:'duel',venue:'copan',ambience:'dawn',mateLevel:'villager',foeLevel:'villager',names:['Moi','Lui'],config:{firstServe:0}})`); await p.waitForTimeout(1500);
