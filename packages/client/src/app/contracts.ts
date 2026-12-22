@@ -74,6 +74,7 @@ export interface Ui {
   /** Le match vient de commencer : affiche le score, masque les menus. */
   matchStarted(request: MatchRequest, session: GameSession): void;
   matchEnded(request: MatchRequest, session: GameSession): void;
+  showPause(): void;
   error(message: string): void;
 }
 

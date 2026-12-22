@@ -6,6 +6,7 @@ import { FollowCamera } from '../render/follow-camera.ts';
 import { Scenery } from '../render/scenery.ts';
 import { Stage } from '../render/stage.ts';
 import type { AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest, Settings, Ui } from './contracts.ts';
+import { Tutorial } from '../solo/tutorial.ts';
 import { LocalSession } from './local-session.ts';
 
 export interface Parts { ui: Ui | null; controls: Controls | null; audio: AudioEngine | null }
@@ -20,6 +21,7 @@ export class App implements AppApi {
   bodies: BodyFactory = greyBodies;
   request: MatchRequest | null = null;
   #actors: Actors | null = null;
+  #tuto: Tutorial | null = null;
   readonly #effects = new Effects();
   readonly #ball = new THREE.Vector3(); readonly #prevBall = new THREE.Vector3(); readonly #curBall = new THREE.Vector3();
   readonly #hints: HudHints = { aimedMacaw: -1, offscreenBall: null };
@@ -44,8 +46,7 @@ export class App implements AppApi {
 
   async start(request: MatchRequest): Promise<void> {
     this.#clear(); this.request = request; this.#ended = false;
-    if (request.kind === 'tutorial') throw new Error('Didacticiel non branché');
-    const session = request.kind === 'online' ? request.session : new LocalSession({
+    const session = request.kind === 'online' ? request.session : request.kind === 'tutorial' ? this.#tutorial() : new LocalSession({
       config: { mode: request.mode, assistScale: [this.settings.placementAssist, 1], ...request.config },
       seed: (Date.now() ^ (Math.random() * 1e9)) | 0, names: request.names,
       mateLevel: request.mateLevel, foeLevel: request.foeLevel, foeStyle: request.foeStyle,
@@ -54,11 +55,19 @@ export class App implements AppApi {
     session.timeScale = this.settings.gameSpeed;
     this.session = session;
     this.#actors = new Actors(session.match, this.bodies); this.stage.scene.add(this.#actors.group);
-    if (request.kind === 'local' || request.kind === 'online') this.stage.setAmbience(request.ambience);
+    this.stage.setAmbience(request.kind === 'tutorial' ? 'dawn' : request.ambience);
+    const venue = request.kind === 'local' ? request.venue : 'copan'; this.scenery.showCity(venue === 'copan'); await this.scenery.loadNear(venue);
+    if (this.session !== session) return;
     this.#captureBall(true); this.#yaw = session.match.state.players[session.localId].team === 0 ? 0 : Math.PI;
     this.follow.reset(); this.parts.controls?.reset(this.#yaw); if (this.parts.controls) this.parts.controls.enabled = true;
     this.parts.ui?.matchStarted(request, session);
     this.parts.audio?.setScene('match', request.kind === 'local' ? request.venue : 'copan', this.stage.ambience);
+  }
+
+  #tutorial(): LocalSession {
+    const tuto = new Tutorial(() => this.parts.controls?.device ?? 'keyboard'); this.#tuto = tuto;
+    const s = new LocalSession({ config: Tutorial.config(), seed: 7, names: ['', ''], mateLevel: 'villager', foeLevel: 'villager', foeInput: (m) => tuto.think(m) });
+    s.beforeStep = (m) => tuto.beforeStep(m); tuto.start(s.match); return s;
   }
 
   quit(): void { this.#clear(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); }
@@ -71,6 +80,7 @@ export class App implements AppApi {
 
   #clear(): void {
     if (this.#actors) { this.stage.scene.remove(this.#actors.group); this.#actors = null; }
+    this.#tuto?.dispose(); this.#tuto = null;
     this.session?.dispose(); this.session = null; if (this.parts.controls) this.parts.controls.enabled = false;
   }
 
@@ -101,6 +111,8 @@ export class App implements AppApi {
         case 'over': this.#ended = true; this.parts.ui?.matchEnded(this.request!, s); if (this.parts.controls) this.parts.controls.enabled = false; break;
       }
     }
+    const tuto = this.#tuto;
+    if (tuto) { tuto.afterEvents(ev, m); if (tuto.done && !this.#ended) { this.#ended = true; s.paused = true; if (this.parts.controls) this.parts.controls.enabled = false; this.parts.ui?.matchEnded(this.request!, s); } }
     if (ev.length) { this.parts.ui?.events(ev, s); this.parts.audio?.events(ev, s); }
   }
 
@@ -111,6 +123,7 @@ export class App implements AppApi {
     const t0 = performance.now();
     if (s) {
       c?.poll(dt);
+      if (this.#tuto) s.timeScale = this.#tuto.timeScale * this.settings.gameSpeed;
       let k = 1; if (this.#slowmo > 0) { this.#slowmo -= dt; k = 0.22; }
       s.advance(dt * k, this.#read, this.#onEvents);
       if (this.session !== s) return;
@@ -121,9 +134,11 @@ export class App implements AppApi {
       this.follow.update(dt, this.#time, root, yaw, this.#ball, this.settings.wideCamera, this.settings.cameraShake);
       hints.aimedMacaw = me.action === 'charge' && me.charge > 0.55 ? s.match.macawAimed(me, me.yaw) : -1; hints.offscreenBall = this.follow.offscreen(this.#ball);
       this.#effects.update(s.paused ? 0 : dt * k, s, this.#ball, cam, this.settings, hints.aimedMacaw >= 0 ? MACAWS[hints.aimedMacaw] : null, k);
+      this.#effects.target(this.#tuto?.target ?? null, this.#tuto?.help() ?? false, this.#time);
       const near = Math.max(st.score[0], st.score[1]) >= s.match.pointsToWin - 1 || st.golden;
       const want = Math.min(1, st.rallyTouches * 0.085 + (near ? 0.35 : 0)); this.#tension += (want - this.#tension) * Math.min(1, dt * 1.6);
     } else {
+      this.#effects.target(null, false, 0);
       const a = this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4);
     }
     this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; this.#listener.yaw = c?.yaw ?? 0;

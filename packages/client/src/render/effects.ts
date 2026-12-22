@@ -51,6 +51,7 @@ export class Effects {
   readonly #path = new Path(220); #next = 0;
   readonly #trail: THREE.InstancedMesh; readonly #hist = new Float32Array(14 * 3); #ti = 0; readonly #trailK = uniform(0);
   readonly #m = new THREE.Matrix4(); readonly #spin = new THREE.Quaternion(); readonly #ax = new THREE.Vector3();
+  readonly #goal = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 40), new THREE.MeshBasicNodeMaterial({ color: 0x7fe0c0 }));
   readonly land = { x: 0, z: 0, t: 0, on: false };
 
   constructor(ballModel?: THREE.Object3D) {
@@ -70,7 +71,15 @@ export class Effects {
     this.#macaw = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), am); this.#macaw.renderOrder = 5;
     const tm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); tm.positionNode = positionLocal; tm.colorNode = vec4(0.95, 0.8, 0.58, 1); tm.opacityNode = float(instanceIndex).div(14).mul(this.#trailK);
     this.#trail = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), tm, 14); this.#trail.frustumCulled = false; this.#trail.renderOrder = 2;
-    this.group.add(this.ball, this.#shadow, this.#marker, this.#ring, this.#macaw, this.#trail, this.dust.mesh);
+    this.#goal.visible = false;
+    this.group.add(this.#goal, this.ball, this.#shadow, this.#marker, this.#ring, this.#macaw, this.#trail, this.dust.mesh);
+  }
+
+  /** Repère du didacticiel : à plat au sol, face à l'allée en hauteur. */
+  target(p: Readonly<{ x: number; y: number; z: number }> | null, strong: boolean, time: number): void {
+    this.#goal.visible = p !== null; if (!p) return;
+    const flat = p.y < 0.5; this.#goal.position.set(p.x, Math.max(0.05, p.y), p.z); this.#goal.rotation.set(flat ? Math.PI / 2 : 0, flat ? 0 : Math.PI / 2, 0);
+    this.#goal.scale.setScalar((strong ? 1.25 : 1) + Math.sin(time * 5) * (strong ? 0.14 : 0.06));
   }
 
   update(dt: number, s: GameSessionLike, ball: THREE.Vector3, cam: THREE.Camera, set: Settings, aimed: { x: number; y: number; z: number } | null, scale: number): void {

@@ -1,0 +1,70 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { NO_INPUT, type PlayerInput } from '@pitz/game-core';
+import { DEFAULT_SETTINGS, type Controls } from '../packages/client/src/app/contracts.ts';
+import en from '../packages/client/src/ui/i18n/en.json' with { type: 'json' };
+import fr from '../packages/client/src/ui/i18n/fr.json' with { type: 'json' };
+
+const UI = new URL('../packages/client/src/', import.meta.url).pathname.replaceAll('%20', ' ').replaceAll('%2C', ',');
+
+describe('textes', () => {
+  it('fr et en ont les mêmes clés et les mêmes variables', () => {
+    expect(Object.keys(en).sort()).toEqual(Object.keys(fr).sort());
+    const vars = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
+    for (const k of Object.keys(fr) as (keyof typeof fr)[]) { expect(fr[k], k).not.toBe(''); expect(vars(en[k]), k).toEqual(vars(fr[k])); }
+  });
+  it('aucun nom interdit, une seule phrase par consigne du didacticiel', () => {
+    expect(JSON.stringify([fr, en])).not.toMatch(/pok.?ta.?pok/i);
+    for (const t of [fr, en]) for (const [k, v] of Object.entries(t)) if (k.startsWith('tuto.')) expect(v.match(/[.!?](\s|$)/g)?.length, k).toBe(1);
+  });
+  it('aucun texte français en dur dans les écrans', () => {
+    for (const f of [...readdirSync(`${UI}ui/screens`).map((x) => `ui/screens/${x}`), 'ui/index.ts', 'ui/hud.ts', 'ui/touch.ts']) {
+      const code = readFileSync(UI + f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').replace("'Français'", '');
+      expect(code.match(/'[^'\n]*[éèêàçùÉ’][^'\n]*'/g), f).toBeNull();
+    }
+  });
+});
+
+describe('commandes', () => {
+  let c: Controls; let win: EventTarget; let canvas: EventTarget; const pads: unknown[] = [];
+  const fire = (t: EventTarget, type: string, props: object): void => { t.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), props)); };
+  const read = (): PlayerInput => { const o = { ...NO_INPUT }; c.read(o); return o; };
+  beforeAll(async () => {
+    win = Object.assign(new EventTarget(), { innerWidth: 1000 }); canvas = new EventTarget();
+    const el = () => Object.assign(new EventTarget(), { style: {}, classList: { add() {}, remove() {}, toggle() {} }, append() {}, hidden: false });
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { pointerLockElement: null, createElement: el, body: el(), hidden: false }));
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal('navigator', { userAgent: 'test', getGamepads: () => pads });
+    const { createControls } = await import('../packages/client/src/ui/controls.ts');
+    c = createControls(canvas as HTMLElement, structuredClone(DEFAULT_SETTINGS)); c.enabled = true;
+  });
+  it('un clic plus court qu’un pas donne exactement un pas de frappe', () => {
+    fire(canvas, 'mousedown', { button: 0 }); fire(win, 'mouseup', { button: 0 });
+    expect([read().strike, read().strike]).toEqual([true, false]);
+    fire(canvas, 'mousedown', { button: 0 }); expect([read().strike, read().strike]).toEqual([true, true]);
+    fire(win, 'mouseup', { button: 0 }); expect(read().strike).toBe(false);
+  });
+  it('avancer suit le cap : nord puis est', () => {
+    c.reset(0); fire(win, 'keydown', { code: 'KeyW' });
+    let o = read(); expect(o.moveX).toBeCloseTo(0); expect(o.moveZ).toBeCloseTo(-1);
+    c.reset(Math.PI / 2); o = read(); expect(o.moveX).toBeCloseTo(1); expect(o.moveZ).toBeCloseTo(0);
+    fire(win, 'keyup', { code: 'KeyW' }); fire(win, 'keydown', { code: 'KeyD' });
+    c.reset(0); o = read(); expect(o.moveX).toBeCloseTo(1); expect(o.moveZ).toBeCloseTo(0);
+    fire(win, 'keyup', { code: 'KeyD' });
+  });
+  it('le cap reste à 100° au plus du dernier réglage', () => {
+    c.reset(Math.PI); fire(win, 'mousemove', { clientX: 500, movementX: 99999 }); expect(c.yaw).toBeCloseTo(Math.PI + (100 * Math.PI) / 180);
+    fire(win, 'mousemove', { clientX: 500, movementX: -99999 }); expect(c.yaw).toBeCloseTo(Math.PI - (100 * Math.PI) / 180);
+  });
+  it('manette : mouvement, frappe, bascule du sprint, pause', () => {
+    c.reset(0);
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    pads.push({ connected: true, axes: [0, -1, 0, 0], buttons });
+    let paused = 0; c.onPause = () => { paused++; };
+    buttons[7].value = 1; buttons[10].pressed = true; c.poll(0.016);
+    const o = read(); expect(c.device).toBe('gamepad'); expect(o.moveZ).toBeCloseTo(-1); expect(o.strike).toBe(true); expect(o.sprint).toBe(true);
+    buttons[7].value = 0; buttons[9].pressed = true; c.poll(0.016); c.poll(0.016); expect(read().strike).toBe(false); expect(paused).toBe(1);
+    pads.length = 0; c.poll(0.016); expect(read().moveZ).toBeCloseTo(0);
+  });
+});
