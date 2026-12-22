@@ -48,7 +48,10 @@ En ligne, le serveur juge la frappe au tick déclaré par le client, dans une li
 ## Cinématiques (`packages/client/src/cine/`)
 - `Director` joue une `Scene` : des plans (`Shot`), chacun une fonction qui remplit une `View` (caméra, point visé, focale, mise au point), et des repères datés (`Cue`) pour gestes, sons et textes. Rien n'est alloué par image. Une scène `hold` garde son dernier plan (menu, écran de fin).
 - `Cinema` choisit la scène selon les réglages et rend la main. Il ne modifie jamais la partie : entrée et fin utilisent des **doublures** (`Puppets`), un `Match` jamais simulé que `Actors` affiche à la place du vrai. En local l'entrée retient la partie (`Cinema.holds`) ; en ligne il n'y a pas d'entrée et aucun ralenti.
+- Avant une scène, `App` attend les corps des joueurs et prépare les programmes graphiques sous l'écran de chargement (`stage.warm`) ; l'ouverture attend aussi le lointain et le public (`gather`). En ligne, aucune attente.
+- À chaque coupe franche, `Actors.settle()` rend pagnes et cheveux à leur équilibre. Quand un ara est touché, l'approche de la balle est rejouée depuis 48 positions gardées en mémoire ; effets et sons attendent l'image du choc (`onImpact`).
 - `moves.ts` : `rail`, `around` (cadre un sujet vivant à une place donnée de l'image), `pair`. À l'aube le soleil vient du nord : un visage tourné vers le nord est éclairé.
+- `FollowCamera` suit la course (pas le bassin) par des ressorts à amortissement critique, avec une légère avance ; la souris agit à l'image suivante. `push` donne du poids à une frappe, `shake` est réservé à l'ara.
 - `FollowCamera.blend` et `arrive` raccordent les plans au jeu. Au-delà de 9 m, la coupe est franche.
 - Réglage `cinematics` : `full`, `short`, `off`. Mouvements réduits : plans fixes, entrées brèves.
 - Adresse : `?cine=0` coupe tout, `?cine=full` force tout, `?cine=menu|entrance|short|point|matchpoint|macaw|victory|defeat` montre une scène, avec `&amb=noon`, `&venue=village`, `&mode=duel`, `&rival=`. `?auto` coupe les scènes, sauf avec `cine=full`.

@@ -26,7 +26,7 @@ export function entranceScene(s: Set, brief: boolean, end: (skipped: boolean) =>
   const card = (i: number, role: string, subtitle?: string) => (): void => { s.show({ card: { name: person(s.names[i], i, s.duel, id !== null), role, team: i < (s.duel ? 1 : 2) ? 0 : 1 }, subtitle }); };
   /** Gestes demandés à chacun : `Actors` alterne ses deux versions, et seule la seconde du face-à-face garde la tête haute. */
   const done = [0, 0, 0, 0]; const act: Set['act'] = (i, clip, o) => { done[i]++; s.act(i, clip, o); };
-  const stare = (i: number, z: number): void => { if ((i + done[i]) % 2 === 0) act(i, 'stand-proud'); act(i, 'stare-down', { lookAt: { x: 0, y: 1.36, z } }); };
+  const stare = (i: number, z: number): void => { if ((i + done[i]) % 2 === 0) act(i, 'stand-proud'); act(i, 'stare-down', { lookAt: { x: 0, y: 1.55, z } }); };
   /** À l'aube, qui descend du nord a le soleil dans le dos : on ouvre un peu l'objectif. */
   const lit = s.dawn ? 1.45 : 1; const ourLit = s.dawn ? 1 : 1.5;
   const said = id ? line(id) : ''; const about = id ? t(`rival.${id}.about`) : say('role.foe');
@@ -60,7 +60,7 @@ export function entranceScene(s: Set, brief: boolean, end: (skipped: boolean) =>
       p.look(s.king.x, s.king.y, s.king.z); for (let i = 0; i < h.length; i++) if (!(id === 'returned' && i === foe)) act(i, 'salute-king', { lookAt: { x: s.king.x, y: s.king.y, z: s.king.z } });
     }, move: rail([[-3.35, 0.95, 2.3], [-3.2, 1.05, 1.7]], [[4.6, 2.5, 0.4], [4.8, 2.8, 0.2]], { fov: [46, 43], blur: 0.5, focus: 3.2, exposure: s.dawn ? 1.35 : 1 }) }, () => { s.show({}); s.sound('drum'); s.bow(); });
       // Le roi, de près : c'est à lui qu'ils s'adressent.
-      add({ time: 1.25, move: rail([[6.2, 4.7, 1.0], [6.7, 4.85, 0.65]], s.king, { fov: [27, 22], blur: 0.8, exposure: s.dawn ? 2.3 : 1.25 }) });
+      add({ time: 1.25, move: rail([[5.5, 4.8, 1.0], [6.0, 4.95, 0.65]], s.king, { fov: [27, 22], blur: 0.8, exposure: s.dawn ? 2.3 : 1.25 }) });
     }
   }
   add({

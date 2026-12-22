@@ -19,7 +19,8 @@ export interface Set {
   act(player: number, clip: ClipName, options?: PerformOptions): void;
   free(player?: number): void;
   show(view: Partial<CineView> | null): void;
-  cheer(k: number): void;
+  /** `z` : d'où part la vague (les gradins nord sont vers -20). */
+  cheer(k: number, z?: number): void;
   /** Le public s'incline devant le roi. */
   bow(): void;
   hush(on: boolean): void;

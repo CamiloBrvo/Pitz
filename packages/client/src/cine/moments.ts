@@ -33,7 +33,7 @@ export function macawScene(s: Set, hero: number, index: number, ball: Subject, s
   s.act(hero, 'point-at-macaw', { lookAt: aim });
   return {
     kind: 'macaw', end,
-    cues: [{ at: 0, run: () => { s.show({}); } }, { at: slow ? REPLAY : 0.02, run: () => { s.show({ title: say('macaw'), subtitle: say('macaw.sub') }); s.cheer(1.6); } }, { at: first, run: () => { s.show({}); s.cheer(1.6); } }, { at: first + (slow ? 0.85 : 0.1), run: () => { s.act(hero, 'cheer-jump'); } }],
+    cues: [{ at: 0, run: () => { s.show({}); } }, { at: slow ? REPLAY : 0.02, run: () => { s.show({ title: say('macaw'), subtitle: say('macaw.sub') }); s.cheer(1.6, -20); } }, { at: first, run: () => { s.show({}); } }, { at: first + (slow ? 0.85 : 0.1), run: () => { s.act(hero, 'cheer-jump'); } }],
     shots: [
       // Le regard penche un peu vers la balle qui repart, sans quitter la pierre.
       { time: first, ease: 'out', move: (v, u, t) => { track(v, u, t); const k = 0.1; v.tx += near(ball.x - m.x) * k; v.ty += near(ball.y - m.y) * k; v.tz += near(ball.z - m.z) * k; } },

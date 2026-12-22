@@ -18,8 +18,8 @@ export function endingScene(s: Set, won: boolean, brief: boolean, end: (skipped:
         s.free(); setMarks(p, s.duel ? [[0, 1.5, NORTH], [1.2, 7, SOUTH + 0.4]] : [[0, 1.5, NORTH], [1.5, 3.4, NORTH - 0.2], [-1.9, 7.5, SOUTH], [2.4, 8.5, SOUTH + 0.4]]); p.look(0, 2.2, -9);
         s.act(0, 'cheer-arms', { loop: true }); if (mate > 0) s.act(mate, 'cheer-jump', { loop: true }); if (foe > 0) s.act(foe, 'dejected', { loop: true }); if (ally > 0) s.act(ally, 'hands-on-knees', { loop: true }); s.cheer(1.5);
       }, move: around(h[0], { yaw: NORTH, dist: [2.6, 3.2], az: [26, -8], up: [-0.8, -0.55], aim: [0.02, 0.08], fov: 42, blur: 0.7 }) });
-      if (copan) shots.push({ time: 1.7, start: () => { s.cheer(1.2); s.sound('trumpets'); }, move: rail([[6.2, 4.7, 1.0], [6.8, 4.85, 0.65]], s.king, { fov: [28, 23], blur: 0.7, exposure: s.dawn ? 2.3 : 1.3 }) });
-      if (copan) shots.push({ time: 1.3, start: () => { s.cheer(1.5); }, move: people(s.dawn) });
+      if (copan) shots.push({ time: 1.7, start: () => { s.cheer(1.2); s.sound('trumpets'); }, move: rail([[5.5, 4.8, 1.0], [6.1, 4.95, 0.65]], s.king, { fov: [28, 23], blur: 0.7, exposure: s.dawn ? 2.3 : 1.3 }) });
+      if (copan) shots.push({ time: 1.3, start: () => { s.cheer(1.5, -20); }, move: people(s.dawn) });
       if (mate > 0) shots.push({ time: 2.3, start: () => {
         s.free(); p.place(0, -0.32, 1.5, EAST); p.place(mate, 0.34, 1.5, WEST); s.act(0, 'embrace', { partner: mate }); s.act(mate, 'embrace', { partner: 0 }); s.cheer(1.2);
       }, move: around(h[0], { yaw: NORTH, dist: [2.7, 2.2], az: [-62, -38], up: [-0.3, -0.2], aim: -0.15, shift: 0.08, fov: 38, blur: 0.8 }) });

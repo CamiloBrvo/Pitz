@@ -36,6 +36,8 @@ export interface Host {
 
 /** ?cine=0 coupe tout, ?cine=full force tout ; ?cine=opening, menu, entrance, short, point, matchpoint, macaw, victory ou defeat montre une scène. */
 const QUERY = new URLSearchParams(location.search);
+/** Place du roi au-delà du bord du talus : devant la tenture, pour que sa coiffe ne la traverse pas. */
+export const THRONE = 0.6;
 export const CINE = QUERY.get('cine');
 /** Démonstration et mesures (?auto) : aucune scène, sauf avec ?cine=full. */
 const AUTO = QUERY.has('auto') && CINE !== 'full';
@@ -52,7 +54,7 @@ export class Cinema {
   /** Doublures d'une partie : elles prêtent leurs places aux vrais corps. */
   #stand: Puppets | null = null;
   #actors: Actors | null = null; #session: GameSession | null = null; #request: MatchRequest | null = null;
-  readonly #live: Subject[] = Array.from({ length: 4 }, () => ({ x: 0, y: 1.5, z: 0, yaw: 0 })); readonly #king: Subject = { x: SLOPE_X + 1.35, y: WALL_Y + 1.35, z: 0, yaw: -Math.PI / 2 }; readonly #ball: Subject = { x: 0, y: 0, z: 0, yaw: 0 };
+  readonly #live: Subject[] = Array.from({ length: 4 }, () => ({ x: 0, y: 1.5, z: 0, yaw: 0 })); readonly #king: Subject = { x: SLOPE_X + THRONE, y: WALL_Y + 1.35, z: 0, yaw: -Math.PI / 2 }; readonly #ball: Subject = { x: 0, y: 0, z: 0, yaw: 0 };
   #next: Scene | null = null; #wait = 0; #slow = false; #warned: [boolean, boolean] = [false, false]; #used = new globalThis.Set<number>(); #dirty = false;
   #walkers: Crowd | null = null;
 
@@ -177,13 +179,15 @@ export class Cinema {
   /** Avant la pose des corps : fait marcher les doublures. */
   before(dt: number): { p: Puppets; actors: Actors } | null {
     this.#skip.poll(); this.#clock += dt;
+    // Tissus et cheveux oublient l'élan du plan précédent. Un plan qui déplace les doublures s'en charge dans `#pose`.
+    const cut = this.#session?.paused && !this.#stand ? null : this.director.cut(dt); if (cut && !(cut.start && (this.#stand || this.#cast))) (this.#cast?.actors ?? this.#actors)?.settle();
     if (this.#stand && this.#actors) this.#stand.update(dt, this.#actors); else if (this.#cast) this.#cast.p.update(dt, this.#cast.actors);
     return this.#cast;
   }
 
   /** À la coupe : les doublures vivent `seconds` d'avance, hors image. */
   #pose(seconds: number): void {
-    const p = this.#stand ?? this.#cast?.p; const a = this.#stand ? this.#actors : this.#cast?.actors; if (!p || !a) return;
+    const p = this.#stand ?? this.#cast?.p; const a = this.#stand ? this.#actors : this.#cast?.actors; if (!p || !a) return; a.settle();
     for (let n = Math.max(2, Math.ceil(seconds * 30)); n > 0; n--) { p.update(1 / 30, a); this.#clock += 1 / 30; a.update(p.match, 1, 1 / 30, this.#clock, this.#eyes.set(p.gaze.x, p.gaze.y, p.gaze.z)); }
     a.group.updateMatrixWorld(true); p.after(9, a);
   }
@@ -235,7 +239,7 @@ export class Cinema {
       act: (i: number, clip: ClipName, o?: PerformOptions) => { used.add(i); a.perform?.(i, clip, o); },
       free: (i?: number) => { if (i !== undefined) { a.release?.(i); used.delete(i); return; } for (const n of used) a.release?.(n); used.clear(); },
       show: (v: Partial<CineView> | null) => { const k = scene(); h.parts.ui?.cine?.(v && k ? { kind: k.kind, bars: k.kind === 'point' ? 0.6 : 1, skippable: k.kind !== 'point', ...v } : null); },
-      cheer: (k) => { h.crowd?.ask(k >= 1.15 ? 'awe' : 'joy', { power: k, time: 2.4 + k * 2.4 }); }, bow: () => { h.crowd?.ask('bow', { time: 2.5 }); }, hush: (on) => { h.crowd?.hush(on); }, sound: (n) => { h.parts.audio?.cue?.(n); },
+      cheer: (k, z = 0) => { h.crowd?.ask(k >= 1.15 ? 'awe' : 'joy', { power: k, time: 2.4 + k * 2.4, z }); }, bow: () => { h.crowd?.ask('bow', { time: 2.5 }); }, hush: (on) => { h.crowd?.hush(on); }, sound: (n) => { h.parts.audio?.cue?.(n); },
     };
   }
 }

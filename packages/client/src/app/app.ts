@@ -13,7 +13,7 @@ import type { Ambience, AppApi, AudioEngine, Controls, GameSession, HudHints, Ma
 import { t } from '../ui/i18n/index.ts';
 import { Tutorial } from '../solo/tutorial.ts';
 import { LocalSession } from './local-session.ts';
-import { CINE, Cinema, type Host } from '../cine/cinema.ts';
+import { CINE, Cinema, THRONE, type Host } from '../cine/cinema.ts';
 
 /** ?auto=1 : un bot joue à la place de l'humain. */
 const AUTO = new URLSearchParams(location.search).has('auto');
@@ -57,7 +57,7 @@ export class App implements AppApi, Host {
 
   async init(canvas: HTMLCanvasElement, progress: (p: number) => void): Promise<void> {
     this.stage = await Stage.create(canvas, this.follow.camera, this.settings);
-    this.#king.position.set(SLOPE_X + 1.35, WALL_Y, 0); this.#king.rotation.y = -Math.PI / 2;
+    this.#king.position.set(SLOPE_X + THRONE, WALL_Y, 0); this.#king.rotation.y = -Math.PI / 2;
     this.stage.scene.add(this.#king, this.scenery.group, this.#effects.group);
     progress(0.35);
     await this.scenery.loadNear('copan', this.settings.quality);

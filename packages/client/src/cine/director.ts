@@ -94,6 +94,12 @@ export class Director {
     s.end(true);
   }
 
+  /** Le plan qui s'ouvrira en coupe franche à cette image, ou null. À lire avant `update`. */
+  cut(dt: number): Shot | null {
+    const s = this.scene; if (!s || this.#ended) return null; const next = this.#shot < 0 ? s.shots[0] : this.#t + dt >= s.shots[this.#shot].time ? s.shots[this.#shot + 1] : undefined;
+    return next && !next.enter ? next : null;
+  }
+
   /** Avance et place la caméra. Renvoie faux si aucune scène ne la tient. */
   update(dt: number): boolean {
     let s = this.scene; if (!s) return false;
