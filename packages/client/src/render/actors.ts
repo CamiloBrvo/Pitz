@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { ALLEY_X, ALLEY_Z, DT, PHYSICS, PLAYERS, wrap, type BallState, type Match, type PlayerState, type Quality, type StrikeKind } from '@pitz/game-core';
+import { ALLEY_X, ALLEY_Z, DT, PHYSICS, PLAYERS, Path, wrap, type BallState, type Match, type PlayerState, type Quality, type StrikeKind } from '@pitz/game-core';
 import type { ClipName, PerformOptions } from '../app/contracts.ts';
 import { SERVE_SIDE, animate, legYawFor, restInput } from './animate.ts';
 import { Cloth } from './cloth.ts';
 import { Gait } from './gait.ts';
-import { CLIPS, Face, Reactions, Sampler, overlay, temper, type Clip, type MoveName, type Troupe } from './performance.ts';
+import { CLIPS, carry, Face, Reactions, Sampler, overlay, temper, type Clip, type MoveName, type Troupe } from './performance.ts';
 import { Glide, HOLD, Inertia, Pose, Rig, Spring, mannequin } from './rig.ts';
 
 /** Fournit le corps d'un joueur : modèle 3D si disponible, sinon mannequin. */
@@ -15,7 +15,7 @@ const S = PLAYERS.strike; const R = PHYSICS.ball.radius;
 /** Anticipation du contact, en pas de simulation. */
 const AHEAD = 13;
 /** Le corps glisse au plus de cette distance vers la balle, bien moins que l'allonge de la règle ; le reste revient à la balle. */
-const MAX_SHIFT = 0.5;
+const MAX_SHIFT = 0.8;
 /** Recalage maximal de la balle affichée : au-delà, un saut se verrait plus que l'écart. */
 const MAX_FIX = 0.6;
 /** Durée du recalage de la balle après la frappe, en secondes. */
@@ -24,7 +24,8 @@ const STICK = 0.1;
 /** Frappes et pas récents, lus par les effets. Anneau fixe : aucune allocation en jeu. */
 export interface Hit { n: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; quality: Quality; kind: StrikeKind; speed: number; charge: number }
 export const hits = { count: 0, ring: Array.from({ length: 8 }, (): Hit => ({ n: -1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, quality: 'poor', kind: 'normal', speed: 0, charge: 0 })) };
-export const steps = { count: 0, ring: Array.from({ length: 16 }, () => ({ n: -1, x: 0, z: 0, speed: 0 })) };
+/** Pas posés, dans un tableau circulaire : le pas numéro `n` est à `ring[n % 16]`. `player` : indice du joueur dans `state.players` ; `foot` : 0 gauche, 1 droit ; `speed` en m/s. */
+export const steps = { count: 0, ring: Array.from({ length: 16 }, () => ({ n: -1, player: -1, foot: 0, x: 0, z: 0, speed: 0 })) };
 
 class Actor {
   readonly root = new THREE.Group();
@@ -122,7 +123,7 @@ class Actor {
 
   /** Pose le geste par-dessus la posture de déplacement, puis vise ce qu'il doit montrer. */
   #gestures(a: ReturnType<typeof restInput>, x: number, z: number, yaw: number): number {
-    const c = this.#clip!; const g = this.#gesture; const f = this.#sampler; const run = clamp(Math.hypot(this.#mx, this.#mz) / 1.3, 0, 1); f.pose(g); const m = this.#mate;
+    const c = this.#clip!; const g = this.#gesture; const f = this.#sampler; f.cup = c.ball !== null; const run = clamp(Math.hypot(this.#mx, this.#mz) / 1.3, 0, 1); f.pose(g); const m = this.#mate;
     let upper = 1; if (this.#wait && m && c.pair) upper = clamp(1.6 - Math.hypot(m.root.position.x - x, m.root.position.z - z) * 0.45, 0, 1);
     // Main sur un corps accroupi : on se penche au lieu d'étirer le bras.
     if (m && c.aside) { m.#rig.point('spine_03', 0, 1.35, -0.1, m.root, v); const low = clamp((1.18 - v.y) * 1.1, 0, 1); g.y -= 0.34 * low; g.add(1, 0.3 * low); g.add(2, 0.25 * low); g.z -= 0.08 * low; g.width += 0.04 * low; }
@@ -189,6 +190,9 @@ class Actor {
     a.ballSide = this.#side; a.hitY = this.#hit.y;
     if (this.#near > 0.02 && since < 0.03) { const right = (cx * -fz + cz * fx) * this.#side; const front = cx * fx + cz * fz; a.bearing = Math.atan2(front, Math.max(0.12, right)); }
 
+    // Puissance et temps suspendu : lus sur la frappe elle-même, dès qu'elle est connue.
+    if (p.action === 'charge') a.power = p.charge; else if (after) { const h = hits.ring[this.#hitId % 8]; if (h.n === this.#hitId) { a.power = clamp(h.charge * 0.8 + (h.quality === 'perfect' ? 0.3 : h.quality === 'poor' ? -0.25 : 0.05), 0, 1); a.hold = h.quality === 'perfect' ? 0.05 : h.quality === 'poor' ? 0 : 0.017; } }
+
     // Glissement du corps vers la balle. Les pieds restent plantés : c'est le bassin qui va la chercher.
     const pel = this.#pelvis;
     if (pel && dt > 0) {
@@ -224,8 +228,9 @@ class Actor {
     this.#inertia.step(t, this.#pose, lift, clamp(rate * 1.3, 13, 52), dt, snap); this.#snap = false;
     this.#feet(dt, p, this.#glide.vx, this.#glide.vz, acting && lift > 0.05);
     this.root.updateMatrixWorld(true);
-    this.#reach(); this.#rig.apply(this.#pose, this.#inertia.lift); if (!acting) this.#index = 0; this.#rig.hands(this.#pose.fl, this.#pose.fr, this.#index, time + this.id * 7);
+    this.#reach(); this.#rig.apply(this.#pose, this.#inertia.lift); if (!acting) this.#index = 0; this.#rig.hands(this.#pose.fl, this.#pose.fr, this.#index, time + this.id * 7, this.#pose.gl, this.#pose.gr, this.#gripL, this.#gripR);
     this.#face.update(dt, a.tired); this.#cloth.update(dt, time);
+    if (!carry.on && (acting || a.holding || this.#offK > 0)) this.#carry(ball, s.phase === 'serve' && s.tossed, dt);
     this.#after = after; this.#since = since;
   }
 
@@ -259,7 +264,30 @@ class Actor {
   }
 
   /** Souffle : le ventre puis la poitrine, d'autant plus fort que le joueur est épuisé. S'ajoute à tout. */
-  #breathe(t: Pose, a: ReturnType<typeof restInput>, acting: boolean): void { if (!acting) return; const b = Math.sin(a.time * (1.9 + a.tired * 3.2) + this.id) * (0.014 + a.tired * 0.03); t.add(2, -b * 1.5); t.add(3, -b); t.add(6, 0, 0, b); t.add(10, 0, 0, -b); }
+  #breathe(t: Pose, a: ReturnType<typeof restInput>, acting: boolean): void {
+    if (!acting) return; const w = a.time * (1.9 + a.tired * 3.2) + this.id * 1.7; const b = Math.sin(w) * (0.022 + a.tired * 0.03); t.add(2, -b * 1.5); t.add(3, -b); t.add(6, 0, 0, b * 1.3); t.add(10, 0, 0, -b * 1.3); t.add(5, b * 0.7);
+    // Personne ne se tient immobile : le poids dérive lentement, la tête corrige. Des rythmes sans rapport simple, jamais deux fois pareil.
+    const u = a.time + this.id * 9.3; const d = Math.sin(u * 0.83) * 0.6 + Math.sin(u * 1.37 + 1) * 0.4; const e = Math.sin(u * 0.59 + 2) * 0.6 + Math.sin(u * 1.71) * 0.4; t.x += d * 0.014; t.y -= 0.004 * (1 - d * d); t.z += e * 0.008; t.add(0, 0, e * 0.022, d * 0.016); t.add(3, 0, -e * 0.026, -d * 0.02); t.add(5, e * 0.012, d * 0.035, 0);
+  }
+
+  /** Fermeture de chaque main sur la balle ; instants de la passe en cours. */
+  #gripL = 1; #gripR = 1; readonly #off = new THREE.Vector3(); #offK = 0;
+  /** La balle suit les mains, jamais l'inverse : au creux des deux paumes, sur l'une d'elles, ou en l'air entre les deux. */
+  #carry(ball: THREE.Vector3, tossed: boolean, dt: number): void {
+    const a = this.#a; const c = this.#clip; const path = c?.ball; let l = 0; let r = 0;
+    if (c && path && !this.#wait) {
+      const [h0, h1] = c.hold; let t = this.#time; if (t > h1) t = h0 + ((t - h0) % (h1 - h0)); t -= 0.045;
+      let left = path.left; let k = -1; let top = 0; for (const p of path.passes) { if (t >= p[1]) left = !left; else if (t > p[0]) { k = (t - p[0]) / (p[1] - p[0]); top = p[2]; } }
+      this.#rig.held(left, this.root, v); if (k >= 0) { this.#rig.held(!left, this.root, w); v.lerp(w, k); v.y += 4 * k * (1 - k) * top; } else if (left) l = 1; else r = 1;
+      carry.on = true;
+    } else if (!c && a.holding) { this.#rig.held(true, this.root, v); this.#rig.held(false, this.root, w); v.add(w).multiplyScalar(0.5); l = r = 1; carry.on = true; this.#off.copy(v); this.#offK = 1; }
+    else if (this.#offK > 0) {
+      // Au lancer, l'écart avec la balle simulée s'efface en montant.
+      if (this.#offK === 1) this.#off.sub(ball); this.#offK = tossed ? Math.max(0, this.#offK - dt / 0.2) : 0; const e = ease(this.#offK); v.copy(ball).addScaledVector(this.#off, e); carry.on = this.#offK > 0;
+    }
+    const g = 1 - Math.exp(-28 * dt); this.#gripL += (l - this.#gripL) * g; this.#gripR += (r - this.#gripR) * g;
+    if (carry.on) { carry.x = v.x; carry.y = v.y; carry.z = v.z; ball.copy(v); }
+  }
 
   #feet(dt: number, p: Readonly<PlayerState>, vx: number, vz: number, air: boolean): void {
     const th = this.root.rotation.y; const g = this.#gait;
@@ -271,7 +299,7 @@ class Actor {
     for (let i = 0; i < 2; i++) if ((i ? this.#pose.kr : this.#pose.kl) > 0.6) { const b = this.#rig.bone(i ? 'foot_r' : 'foot_l'); if (b) g.plant(i as 0 | 1, b.matrixWorld.elements[12], b.matrixWorld.elements[14], th); }
     g.wall = Math.abs(p.z) < ALLEY_Z + 0.35 && Math.abs(p.x) < ALLEY_X ? ALLEY_X - 0.1 : Infinity;
     g.update(this.#target, this.#pose, this.root.position.x, this.root.position.z, th, vx, vz, dt);
-    if (g.landed) { const q = steps.ring[steps.count % 16]; const f = g.at((g.landed - 1) as 0 | 1); q.n = steps.count++; q.x = f.x; q.z = f.z; q.speed = this.#a.speed + Math.hypot(this.#a.accF, this.#a.accS) * 0.12; }
+    if (g.landed) { const q = steps.ring[steps.count % 16]; const f = g.at((g.landed - 1) as 0 | 1); q.n = steps.count++; q.player = this.id; q.foot = g.landed - 1; q.x = f.x; q.z = f.z; q.speed = this.#a.speed + Math.hypot(this.#a.accF, this.#a.accS) * 0.12; }
   }
 
   /** Tissus et cheveux au repos, sans élan : à appeler à un changement de plan. */
@@ -288,25 +316,22 @@ class Actor {
       let nx = this.#hit.x - e[12]; let nz = this.#hit.z - e[14]; const l = Math.hypot(nx, nz); if (l > 0.02) { nx /= l; nz /= l; } else { nx = this.#side; nz = 0; }
       const g = this.#rig.hipRadius + R; this.#fix.set(e[12] + nx * g, clamp(this.#hit.y, e[13] - 0.08, e[13] + 0.14), e[14] + nz * g); v.subVectors(this.#fix, this.#hit); const far = v.length(); if (far > MAX_FIX) this.#fix.copy(this.#hit).addScaledVector(v, MAX_FIX / far); if (after) { this.#fixed = true; const h = hits.ring[this.#hitId % 8]; if (h.n === this.#hitId) { h.x = this.#fix.x; h.y = this.#fix.y; h.z = this.#fix.z; } }
     }
-    if (after) { const h = (1 - Math.max(0, since) / STICK) ** 2; ball.lerp(this.#fix, h); }
+    if (after) { const f = this.#a.hold; const h = (1 - Math.max(0, since - f) / (STICK - f)) ** 2; ball.lerp(this.#fix, Math.min(1, h)); }
     else { v.subVectors(this.#fix, this.#hit).multiplyScalar(pre); ball.add(v); }
   }
 }
-const v = new THREE.Vector3(); const NONE: PerformOptions = {};
+const v = new THREE.Vector3(); const w = new THREE.Vector3(); const NONE: PerformOptions = {};
 
-let hx = 0; let hy = 0; let hz = 0;
-/** Pas restants avant le contact probable, ou -1. Même critère que la règle : la balle est à portée et ne s'approche plus. */
+let hx = 0; let hy = 0; let hz = 0; const ahead = new Path(AHEAD + 2);
+/** Pas restants avant le contact probable, ou -1. Même critère que la règle : la balle est à portée et ne s'approche plus. Rebonds sur les pentes compris. */
 function predict(p: Readonly<PlayerState>, b: Readonly<BallState>): number {
-  const dive = p.action === 'dive'; const reach = S.reach + S.assist; let last = 99; let y = b.y; let vy = b.vy;
-  for (let n = 0; n <= AHEAD; n++) {
-    const t = n * DT; const x = b.x + b.vx * t; const z = b.z + b.vz * t; const dx = x - p.x - p.vx * t; const dz = z - p.z - p.vz * t;
-    if (dive) { if (Math.hypot(dx - p.diveX * 0.5, dz - p.diveZ * 0.5) < PLAYERS.dive.reach && y < PLAYERS.dive.maxBallHeight) { hx = x; hy = y; hz = z; return n; } }
-    else {
-      const d = Math.hypot(dx, dz, (y - S.hipHeight) * S.verticalWeight);
-      if (d >= last && last <= reach && hy > S.minBallHeight && hy < S.maxBallHeight) return n - 1;
-      last = d; hx = x; hy = y; hz = z; if (d < 0.2) return n;
-    }
-    vy -= PHYSICS.gravity * DT; y += vy * DT; if (y < R) { y = R; vy = -vy * PHYSICS.ball.restitution; }
+  const dive = p.action === 'dive'; const reach = S.reach + S.assist + 0.2; let last = 99; ahead.run(b);
+  for (let n = 0; n <= AHEAD && n <= ahead.length; n++) {
+    const t = n * DT; const x = n ? ahead.x[n - 1] : b.x; const y = n ? ahead.y[n - 1] : b.y; const z = n ? ahead.z[n - 1] : b.z; const dx = x - p.x - p.vx * t; const dz = z - p.z - p.vz * t;
+    if (dive) { if (Math.hypot(dx - p.diveX * 0.5, dz - p.diveZ * 0.5) < PLAYERS.dive.reach && y < PLAYERS.dive.maxBallHeight) { hx = x; hy = y; hz = z; return n; } continue; }
+    const d = Math.hypot(dx, dz, (y - S.hipHeight) * S.verticalWeight);
+    if (d >= last && last <= reach && hy > S.minBallHeight && hy < S.maxBallHeight) return n - 1;
+    last = d; hx = x; hy = y; hz = z; if (d < 0.2) return n;
   }
   return -1;
 }
@@ -354,7 +379,7 @@ export class Actors implements Troupe {
   }
   /** Déplace aussi `ball`, la balle affichée, pour qu'elle touche la hanche au moment de la frappe. */
   update(m: Match, alpha: number, dt: number, time: number, ball: THREE.Vector3): void {
-    this.#reactions.update(m, dt); for (const p of m.state.players) this.list[p.id].update(p, m, alpha, dt, time, ball);
+    carry.on = false; this.#reactions.update(m, dt); for (const p of m.state.players) this.list[p.id].update(p, m, alpha, dt, time, ball);
     let best: Actor | null = null; for (const a of this.list) if (a.claim > (best?.claim ?? 0)) best = a; best?.stick(ball);
   }
 }

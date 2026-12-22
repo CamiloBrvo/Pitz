@@ -8,7 +8,9 @@ import type { ClipName, PerformOptions } from '../app/contracts.ts';
 import { B, BONES, HOLDS, HOLD, Pose, type BoneName, type Rig } from './rig.ts';
 
 /** Petits gestes entre joueurs, propres à la mise en scène automatique : ils ne font pas partie du contrat. */
-export type MoveName = ClipName | 'pat-back' | 'urge' | 'adjust' | 'wipe';
+export type MoveName = ClipName | 'pat-back' | 'urge' | 'adjust' | 'wipe'
+  /** Gestes des cinématiques, tous en boucle vivante : échauffement, balle d'une main à l'autre, souffle, signe au coéquipier, attente. */
+  | 'warm-up' | 'ball-hands' | 'breathe' | 'mate-look' | 'at-ease';
 
 const NB = BONES.length * 3;
 /** Canaux d'une posture clé, à la suite des angles des os. */
@@ -43,7 +45,12 @@ export interface Clip {
   gap: number; aside: number; bone: BoneName; pair: boolean;
   /** Le geste se joue en marchant jusqu'au but. */
   walk: boolean; /** Pointe le bras vers le point regardé. */ aim: boolean;
+  /** Balle portée : main qui la tient au départ (vrai : gauche), puis passes d'une main à l'autre. */
+  ball: BallPath | null;
 }
+/** Passe : lâcher, réception, hauteur du sommet. La balle change de main à chaque passe. */
+type Pass = readonly [number, number, number];
+export interface BallPath { left: boolean; passes: readonly Pass[] }
 
 const BASE: Key = { t: 0, x: 0, y: -0.015, z: 0, p: [0.02, 0, 0], roll: 0, pitch: 0, s: [0.02, 0, 0], h: [0, 0, 0], sh: [0, 0], al: [0.02, 0.15, 0.3], ar: [0.02, 0.15, 0.3], hl: null, hr: null, wl: [0, 0, 0], wr: [0, 0, 0], w: 0.15, zl: 0.03, zr: -0.03, tl: 0, tr: 0, kl: 0, kr: 0, up: 0, vf: 0, vl: 0, yw: 0, f: [0.35, 0.35], m: [0, 0, 0, 0], look: 0.6 };
 
@@ -70,7 +77,7 @@ function write(k: Required<Key>): Float32Array {
   o[C.up] = k.up; o[C.vf] = k.vf; o[C.vl] = k.vl; o[C.yw] = k.yw; o[C.fl] = k.f[0]; o[C.fr] = k.f[1]; for (let i = 0; i < 4; i++) o[C.smile + i] = k.m[i]; o[C.look] = k.look; return o;
 }
 
-interface Extra { hold?: readonly [number, number]; jumps?: readonly Jump[]; mirror?: boolean; gap?: number; aside?: number; bone?: BoneName; pair?: boolean; walk?: boolean; aim?: boolean }
+interface Extra { hold?: readonly [number, number]; jumps?: readonly Jump[]; mirror?: boolean; gap?: number; aside?: number; bone?: BoneName; pair?: boolean; walk?: boolean; aim?: boolean; ball?: BallPath }
 /** Une clé reprend tout ce que la précédente avait fixé. `n: true` revient au repos avant d'appliquer la suite. */
 function clip(keys: readonly (Key & { n?: boolean })[], x: Extra = {}): Clip {
   let last: Key = BASE; const times: number[] = []; const vals: Float32Array[] = [];
@@ -93,7 +100,7 @@ function clip(keys: readonly (Key & { n?: boolean })[], x: Extra = {}): Clip {
   });
   // Entrée de boucle : même pente que la sortie, sinon le geste marque un arrêt à chaque tour.
   if (hold[1] > hold[0]) { const a = times.indexOf(hold[0]); const b = times.indexOf(hold[1]); if (a < 0 || b < 0) throw new Error('Boucle sans clé'); slopes[a] = slopes[b]; vals[b] = vals[a]; }
-  return { keys: vals, times, slopes, end, hold, jumps: x.jumps ?? [], mirror: x.mirror ?? true, gap: x.gap ?? 0.5, aside: x.aside ?? 0, bone: x.bone ?? 'spine_03', pair: x.pair ?? false, walk: x.walk ?? false, aim: x.aim ?? false };
+  return { keys: vals, times, slopes, end, hold, jumps: x.jumps ?? [], mirror: x.mirror ?? true, gap: x.gap ?? 0.5, aside: x.aside ?? 0, bone: x.bone ?? 'spine_03', pair: x.pair ?? false, walk: x.walk ?? false, aim: x.aim ?? false, ball: x.ball ?? null };
 }
 
 const HIPS: Hold = ['pelvis', 0.265, 0.95, 0.03, 1]; const KNEE: Hold = ['thigh', 0.15, 0.55, 0.1, 0.45];
@@ -155,6 +162,56 @@ export const CLIPS: Record<MoveName, readonly Clip[]> = {
       { t: 2.2, hh: null, a: [0.1, 0.75, 0.6], y: 0 }, { t: 2.34, hh: ['pelvis', 0.27, 0.93, 0.05, 1], y: -0.06 }, { t: 2.56, hh: null, a: [0.1, 0.7, 0.6], y: 0 }, { t: 2.7, hh: ['pelvis', 0.27, 0.93, 0.05, 1], y: -0.07, s: [0.05, 0] },
       { t: 3.15, y: 0, s: [-0.14, 0], h: [-0.12, 0], look: 0.7 }, { t: 3.7, hh: null, a: [0.03, 0.18, 0.35], f: [0.5, 0.5], s: [-0.08, 0] },
     ], { mirror: false }),
+  ],
+  // --- Avant le match -------------------------------------------------------
+  'warm-up': [
+    // Sautille d'un pied sur l'autre, roule les épaules, lance deux fois la hanche dans le vide.
+    clip([
+      { t: 0 }, { t: 0.35, y: -0.07, x: 0.05, a: [-0.25, 0.25, 1.25], f: [0.6, 0.6], s: [0.08, 0], look: 0.5 },
+      { t: 0.6, y: 0.01, x: 0.07, tr: 0.09, p: [0.02, 0, 0.07], al: [-0.5, 0.22, 1.45], ar: [-0.05, 0.25, 1.1] }, { t: 0.84, y: -0.07, x: 0, tr: 0, p: [0.02, 0, 0] }, { t: 1.08, y: 0.01, x: -0.07, tl: 0.09, p: [0.02, 0, -0.07], al: [-0.05, 0.25, 1.1], ar: [-0.5, 0.22, 1.45] }, { t: 1.32, y: -0.07, x: 0, tl: 0, p: [0.02, 0, 0] },
+      { t: 1.56, y: 0.01, x: 0.07, tr: 0.1, p: [0.02, 0, 0.07], al: [-0.5, 0.22, 1.45], ar: [-0.05, 0.25, 1.1] }, { t: 1.82, y: -0.06, x: 0, tr: 0, p: [0.02, 0, 0], a: [-0.05, 0.3, 0.8] },
+      { t: 2.15, y: -0.01, s: [-0.1, 0.1], h: [0.05, 0.25, 0.12], sh: [0.24, 0.1], w: 0.2, m: [0, 0.1, 0, 0] }, { t: 2.45, s: [-0.16, -0.06], h: [-0.05, 0.05, 0], sh: [-0.05, 0.24], a: [0.25, 0.32, 0.6] }, { t: 2.8, s: [-0.04, -0.12], h: [0.05, -0.25, -0.12], sh: [-0.06, -0.06] },
+      { t: 3.15, x: 0.09, y: -0.15, p: [0.1, 0.42, 0.08], s: [0.16, 0.2], h: [0, -0.35], sh: [0, 0], al: [0.25, 0.5, 0.9], ar: [-0.55, 0.4, 1.2], zr: -0.08, zl: 0.08, f: [0.9, 0.9], m: [0, 0, 0.35, 0] },
+      { t: 3.36, x: -0.13, z: 0.07, y: -0.05, p: [-0.08, -0.5, -0.2], s: [0, -0.35, 0.12], h: [0, 0.4], al: [-0.7, 0.55, 0.9], ar: [0.35, 0.8, 0.5], m: [0, 0.2, 0.8, 0] }, { t: 3.62, x: -0.09, y: -0.09, p: [0, -0.32, -0.1], s: [0.08, -0.2], h: [0, 0.2] },
+      { t: 4, x: 0.09, z: 0, y: -0.15, p: [0.1, 0.42, 0.08], s: [0.16, 0.2], h: [0, -0.35], al: [0.25, 0.5, 0.9], ar: [-0.55, 0.4, 1.2], m: [0, 0, 0.35, 0] },
+      { t: 4.21, x: -0.13, z: 0.07, y: -0.05, p: [-0.08, -0.5, -0.2], s: [0, -0.35, 0.12], h: [0, 0.4], al: [-0.7, 0.55, 0.9], ar: [0.35, 0.8, 0.5], m: [0, 0.3, 0.8, 0] }, { t: 4.6, x: -0.04, z: 0, y: -0.06, p: [0.02, -0.1, 0], s: [0.05, 0], h: [0, 0], a: [-0.1, 0.3, 0.8], f: [0.5, 0.5], m: [0.15, 0.2, 0, 0] },
+      { t: 5.1, y: -0.07, x: 0, a: [-0.25, 0.25, 1.25], s: [0.08, 0], zl: 0.03, zr: -0.03, w: 0.15, m: [0, 0, 0, 0] },
+      { t: 5.34, y: 0.01, x: 0.07, tr: 0.09, p: [0.02, 0, 0.07], al: [-0.5, 0.22, 1.45], ar: [-0.05, 0.25, 1.1] },
+    ], { hold: [0.6, 5.34] }),
+  ],
+  'ball-hands': [
+    // La balle est lourde : la main qui reçoit descend avec elle, les genoux aussi. La main libre retombe, puis ne se présente qu'au moment de recevoir.
+    clip([
+      { t: 0, look: 0.1 }, { t: 0.5, y: -0.03, x: 0.03, w: 0.18, s: [0.06, 0.1], h: [0.22, 0.2], hl: ['body', 0.2, 1.0, 0.34, 0.15], ar: [-0.12, 0.2, 0.75], f: [0.12, 0.3] },
+      { t: 0.95, y: -0.065, x: 0.05, hl: ['body', 0.21, 0.93, 0.34, 0.15], ar: [-0.2, 0.2, 0.95] }, { t: 1.15, y: 0, x: 0.02, hl: ['body', 0.17, 1.08, 0.36, 0.2], hr: ['body', 0.2, 1.0, 0.33, 0.15], h: [0.1, 0.05], s: [0.02, 0.04], f: [0.12, 0.12] }, { t: 1.42, y: -0.01, x: -0.03, hl: ['body', 0.2, 1.0, 0.31, 0.15], hr: ['body', 0.19, 1.04, 0.36, 0.2], h: [0.16, -0.15] },
+      { t: 1.62, y: -0.08, x: -0.055, hl: null, al: [-0.18, 0.24, 0.9], hr: ['body', 0.21, 0.92, 0.34, 0.15], s: [0.1, -0.1], h: [0.24, -0.2], f: [0.3, 0.12] }, { t: 2.15, y: -0.03, x: -0.05, al: [0.02, 0.18, 0.42], hr: ['body', 0.2, 1.0, 0.34, 0.15], s: [0.05, -0.08], h: [0.02, 0.15], look: 0.6 }, { t: 2.9, y: -0.035, x: -0.03, al: [-0.02, 0.2, 0.5], hr: ['body', 0.2, 0.99, 0.35, 0.15], h: [-0.02, 0.05] },
+      { t: 3.2, y: -0.065, x: -0.05, al: [-0.2, 0.2, 0.95], hr: ['body', 0.21, 0.93, 0.34, 0.15], h: [0.22, -0.2], look: 0.1 }, { t: 3.4, y: 0, x: -0.02, hl: ['body', 0.2, 1.0, 0.33, 0.15], hr: ['body', 0.17, 1.08, 0.36, 0.2], h: [0.1, -0.05], s: [0.02, -0.04], f: [0.12, 0.12] }, { t: 3.67, y: -0.01, x: 0.03, hr: ['body', 0.2, 1.0, 0.31, 0.15], hl: ['body', 0.19, 1.04, 0.36, 0.2], h: [0.16, 0.15] },
+      { t: 3.87, y: -0.08, x: 0.055, hr: null, ar: [-0.18, 0.24, 0.9], hl: ['body', 0.21, 0.92, 0.34, 0.15], s: [0.1, 0.1], h: [0.24, 0.2], f: [0.12, 0.3] }, { t: 4.5, y: -0.03, x: 0.04, ar: [0.02, 0.18, 0.42], hl: ['body', 0.2, 1.01, 0.33, 0.15], h: [0.06, 0.1], look: 0.5 }, { t: 5.2, y: -0.065, x: 0.05, ar: [-0.2, 0.2, 0.95], hl: ['body', 0.21, 0.93, 0.34, 0.15], h: [0.2, 0.2], look: 0.1 },
+    ], { hold: [0.95, 5.2], mirror: false, ball: { left: true, passes: [[1.17, 1.46, 0.14], [3.42, 3.71, 0.14]] } }),
+  ],
+  breathe: [
+    // Tête basse, le souffle monte des côtes aux épaules, se vide, puis le regard se lève et tient.
+    clip([
+      { t: 0, look: 0 }, { t: 0.7, y: -0.03, s: [0.12, 0], h: [0.36, 0.05], a: [0.03, 0.17, 0.35], f: [0.3, 0.3], w: 0.17, x: 0.02 }, { t: 2, y: 0.004, x: -0.015, s: [-0.13, 0], h: [0.18, 0], sh: [0.13, 0.13], a: [0.06, 0.26, 0.4], f: [0.1, 0.1], m: [0, 0.08, 0, 0] },
+      { t: 2.35, s: [-0.14, 0.01] }, { t: 3.5, y: -0.035, x: 0.02, s: [0.09, 0], h: [0.26, -0.04], sh: [-0.05, -0.05], a: [0.02, 0.15, 0.3], f: [0.35, 0.35], m: [0, 0.3, 0, 0] }, { t: 4.2, h: [0.2, 0], m: [0, 0, 0, 0] },
+      { t: 4.75, y: -0.02, s: [-0.04, 0], h: [-0.08, 0], f: [0.8, 0.8], look: 1, m: [0, 0, 0.25, 0] }, { t: 6.1, x: -0.03, p: [0.02, -0.04, -0.04], s: [-0.09, 0.03, 0.03], h: [-0.06, 0.03] }, { t: 7.6, x: 0.03, p: [0.02, 0.04, 0.04], s: [-0.03, -0.03, -0.03], h: [-0.07, -0.03], f: [0.6, 0.6] }, { t: 9.1, x: -0.02, p: [0.02, -0.04, -0.04], s: [-0.09, 0.03, 0.03], h: [-0.06, 0.03], f: [0.8, 0.8] },
+    ], { hold: [6.1, 9.1] }),
+  ],
+  'mate-look': [
+    // Le regard part le premier, le menton confirme, le poing se ferme ; puis on se retourne vers le jeu.
+    clip([
+      { t: 0, look: 0 }, { t: 0.5, x: -0.02, y: -0.02, w: 0.17, look: 0.15 }, { t: 0.95, look: 1, s: [-0.03, 0.06], x: 0.03 }, { t: 1.55, look: 1, h: [-0.09, 0] }, { t: 1.78, h: [0.2, 0], y: -0.04, s: [0.04, 0.06], m: [0.3, 0, 0, 0] }, { t: 2.05, h: [-0.03, 0], y: -0.02, m: [0.5, 0, 0.1, 0], al: [-0.3, 0.2, 1.3], ar: [0.02, 0.17, 0.35], f: [0.9, 0.5] },
+      { t: 2.3, al: [-0.36, 0.2, 1.42], h: [0.08, 0], f: [1, 0.6] }, { t: 2.8, h: [0, 0], al: [-0.1, 0.18, 0.7], m: [0.35, 0, 0, 0], x: -0.01 }, { t: 3.4, look: 0.1, s: [-0.07, 0], al: [0.02, 0.16, 0.35], f: [0.6, 0.5], m: [0.05, 0, 0.2, 0] },
+      { t: 4.8, x: -0.035, p: [0.02, -0.05, -0.05], s: [-0.1, 0.05, 0.04], h: [-0.03, 0.06] }, { t: 6.4, x: 0.035, p: [0.02, 0.05, 0.05], s: [-0.05, -0.04, -0.04], h: [-0.02, -0.08] }, { t: 8, x: -0.03, p: [0.02, -0.05, -0.05], s: [-0.1, 0.05, 0.04], h: [-0.03, 0.06] },
+    ], { hold: [4.8, 8] }),
+  ],
+  'at-ease': [
+    // Attente : le poids passe d'une jambe à l'autre, une main cherche la ceinture, la tête suit les gradins.
+    clip([
+      { t: 0 }, { t: 0.6, x: 0.05, y: -0.01, p: [0, 0.08, 0.08], s: [-0.03, -0.04, -0.06], w: 0.17, zr: 0.07, look: 0.5 }, { t: 1.8, h: [-0.03, 0.3], s: [-0.06, 0.05, -0.05], hr: ['pelvis', 0.25, 0.98, 0.09, 0.9], ar: [0.05, 0.3, 0.7], f: [0.35, 0.5] }, { t: 3, h: [0.02, 0.12], s: [-0.03, 0, -0.06], p: [0, 0.05, 0.07] },
+      { t: 3.7, x: 0, y: -0.035, p: [0.02, 0, 0], s: [0.04, 0], h: [0.1, 0], hr: null, ar: [0.02, 0.18, 0.35], zr: 0 }, { t: 4.4, x: -0.055, y: -0.01, p: [0, -0.09, -0.08], s: [-0.05, 0.05, 0.06], h: [-0.04, -0.28], zl: 0.09, zr: -0.03, al: [0.06, 0.2, 0.5] }, { t: 5.4, sh: [0.08, 0.08], s: [-0.1, 0.04, 0.05], h: [-0.1, -0.12] }, { t: 6.1, sh: [-0.03, -0.03], s: [0, 0.04, 0.05], h: [0.05, -0.05] },
+      { t: 6.9, x: 0, y: -0.035, p: [0.02, 0, 0], s: [0.03, 0], h: [0.02, 0.05], zl: 0.03, sh: [0, 0], al: [0.02, 0.15, 0.3] }, { t: 7.7, x: 0.05, y: -0.01, p: [0, 0.08, 0.08], s: [-0.03, -0.04, -0.06], h: [0, 0], zr: 0.07 },
+    ], { hold: [0.6, 7.7] }),
   ],
   'stare-down': [
     clip([
@@ -369,6 +426,8 @@ export const CLIPS: Record<MoveName, readonly Clip[]> = {
     ]),
   ],
 };
+/** Balle tenue ou portée, au creux des mains : lue par les effets, et par les scènes qui la filment. `on` retombe à chaque image. */
+export const carry = { on: false, x: 0, y: 0, z: 0 };
 export const CLIP_NAMES = Object.keys(CLIPS) as MoveName[];
 
 /** Posture brute échantillonnée, puis posée sur `Pose`. */
@@ -393,9 +452,11 @@ export class Sampler {
     a[C.up] += up; if (flip) mirror(a, this.v); else this.v.set(a);
   }
 
+  /** Les mains du geste tiennent une balle. */
+  cup = false;
   pose(o: Pose): void {
     const v = this.v; o.clear(); o.ik = 1; for (let i = 0; i < NB; i++) o.r[i] = v[i]; o.x = v[C.x]; o.y = v[C.y]; o.z = v[C.z]; o.pitch = v[C.pitch]; o.roll = v[C.roll]; o.width = v[C.w]; o.zl = v[C.zl]; o.zr = v[C.zr];
-    o.tl = v[C.tl]; o.tr = v[C.tr]; o.kl = v[C.kl]; o.kr = v[C.kr]; o.fl = v[C.fl]; o.fr = v[C.fr]; o.el = v[C.el]; o.er = v[C.er]; for (let i = 0; i < o.hands.length; i++) o.hands[i] = v[C.hands + i];
+    o.tl = v[C.tl]; o.tr = v[C.tr]; o.kl = v[C.kl]; o.kr = v[C.kr]; o.fl = v[C.fl]; o.fr = v[C.fr]; o.el = v[C.el]; o.er = v[C.er]; for (let i = 0; i < o.hands.length; i++) o.hands[i] = v[C.hands + i]; if (this.cup) { o.under = 1; o.gl = o.hands[3]; o.gr = o.hands[7]; }
   }
 }
 
@@ -418,7 +479,7 @@ export function overlay(o: Pose, c: Pose, run: number, upper: number, walk: bool
   for (let i = 0; i < NB; i++) { const b = (i / 3) | 0; const w = b === 0 || b >= B.thigh_l ? low : b <= B.head ? torso : arms; o.r[i] += (c.r[i] - o.r[i]) * w; }
   o.x += (c.x - o.x) * low; o.y += (c.y - o.y) * Math.max(low, upper * Math.max(c.kl, c.kr)); o.z += (c.z - o.z) * low; o.pitch += (c.pitch - o.pitch) * upper; o.roll += (c.roll - o.roll) * upper;
   o.width += (c.width - o.width) * low; o.zl += (c.zl - o.zl) * low; o.zr += (c.zr - o.zr) * low; o.tl += (c.tl - o.tl) * low; o.tr += (c.tr - o.tr) * low;
-  o.kl = c.kl * upper; o.kr = c.kr * upper; o.fl += (c.fl - o.fl) * upper; o.fr += (c.fr - o.fr) * upper; o.el = c.el; o.er = c.er; o.quick = 1;
+  o.gl += (c.gl - o.gl) * upper; o.gr += (c.gr - o.gr) * upper; o.under += (c.under - o.under) * upper; o.kl = c.kl * upper; o.kr = c.kr * upper; o.fl += (c.fl - o.fl) * upper; o.fr += (c.fr - o.fr) * upper; o.el = c.el; o.er = c.er; o.quick = 1;
   for (let i = 0; i < o.hands.length; i += 4) { const w = c.hands[i + 3] * arms; if (w > 0 || o.hands[i + 3] <= 0) for (let k = 0; k < 3; k++) o.hands[i + k] = c.hands[i + k]; o.hands[i + 3] = Math.max(w, o.hands[i + 3] * (1 - upper)); }
 }
 

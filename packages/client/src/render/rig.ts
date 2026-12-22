@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { solveGrip } from './grip.ts';
 
 /** Os canoniques (rig « game engine »). Les personnages exportés utilisent ces noms. */
 export const BONES = [
@@ -29,7 +30,7 @@ export const HOLD = { body: 0, chest: 1, pelvis: 2, head: 3, thigh: 4, mate: 5 }
 const HOLD_BONE = [-1, B.spine_03, B.pelvis, B.head, -2, -1] as const;
 const FINGERS = ['index', 'middle', 'ring', 'pinky', 'thumb'] as const;
 /** Une phalange : os, repos, axe de flexion dans l'os, part de flexion, décalage de rythme. */
-interface Joint { b: THREE.Object3D; rest: THREE.Quaternion; ax: THREE.Vector3; k: number; f: number; left: boolean }
+interface Joint { b: THREE.Object3D; rest: THREE.Quaternion; ax: THREE.Vector3; k: number; f: number; left: boolean; tight?: THREE.Quaternion; loose?: THREE.Quaternion }
 
 /** Posture : angles (x, y, z) par os dans les axes du personnage, qui regarde +Z, sa gauche vers +X. */
 export class Pose {
@@ -47,6 +48,8 @@ export class Pose {
   readonly hands = new Float32Array(HOLDS * 8);
   /** Coude écarté du corps, de 0 à 1. */
   el = 0; er = 0;
+  /** Prise de la balle, par main, de 0 à 1 : le point visé est alors le centre de la balle. `under` : de 0, balle bercée à deux mains, à 1, posée sur la paume. */
+  gl = 0; gr = 0; under = 0;
   /** Doigts, de 0 (main ouverte) à 1 (poing). */
   fl = 0.35; fr = 0.35;
   /** Genou gauche et genou droit posés au sol, de 0 à 1. */
@@ -57,7 +60,7 @@ export class Pose {
   tl = 0; tr = 0;
   clear(): this {
     this.r.fill(0); this.hands.fill(0); this.x = this.y = this.z = this.pitch = this.roll = this.yaw = this.ik = this.zl = this.zr = this.legYaw = this.quick = this.tl = this.tr = this.el = this.er = this.kl = this.kr = 0;
-    this.width = 0.15; this.fl = this.fr = 0.35; return this;
+    this.width = 0.15; this.fl = this.fr = 0.35; this.gl = this.gr = this.under = 0; return this;
   }
   hand(left: boolean, x: number, y: number, z: number, w: number, hold = 0): void { const i = hold * 8 + (left ? 0 : 4); this.hands[i] = x; this.hands[i + 1] = y; this.hands[i + 2] = z; this.hands[i + 3] = w; }
   add(b: number, x: number, y = 0, z = 0): void { const i = b * 3; this.r[i] += x; this.r[i + 1] += y; this.r[i + 2] += z; }
@@ -80,7 +83,7 @@ export class Pose {
  * d'un trait continu, elle est suivie sans retard ; quand elle saute (changement d'action, appui, regard), le saut passe
  * dans l'écart, avec la vitesse en cours, et l'articulation ne casse ni en position ni en vitesse.
  */
-const N0 = BONES.length * 3; const N1 = N0 + 16; const NC = N1 + HOLDS * 8;
+const N0 = BONES.length * 3; const N1 = N0 + 19; const NC = N1 + HOLDS * 8;
 export class Inertia {
   readonly #t = new Float32Array(NC); readonly #o = new Float32Array(NC); readonly #ov = new Float32Array(NC); readonly #out = new Float32Array(NC); readonly #v = new Float32Array(NC);
   readonly #pt = new Float32Array(NC); readonly #pd = new Float32Array(NC); readonly #held = new Uint8Array(NC); #fresh = true;
@@ -130,11 +133,11 @@ export class Spring {
   set(x: number): void { this.x = x; this.v = 0; }
 }
 function gather(p: Pose, a: Float32Array, lift: number): void {
-  a.set(p.r); a.set(p.hands, N1); let i = N0; a[i++] = p.x; a[i++] = p.y; a[i++] = p.z; a[i++] = p.pitch; a[i++] = p.roll; a[i++] = p.yaw; a[i++] = p.ik; a[i++] = p.tl; a[i++] = p.tr; a[i++] = p.kl; a[i++] = p.kr; a[i++] = p.el; a[i++] = p.er; a[i++] = p.fl; a[i++] = p.fr; a[i] = lift;
+  a.set(p.r); a.set(p.hands, N1); let i = N0; a[i++] = p.x; a[i++] = p.y; a[i++] = p.z; a[i++] = p.pitch; a[i++] = p.roll; a[i++] = p.yaw; a[i++] = p.ik; a[i++] = p.tl; a[i++] = p.tr; a[i++] = p.kl; a[i++] = p.kr; a[i++] = p.el; a[i++] = p.er; a[i++] = p.fl; a[i++] = p.fr; a[i++] = lift; a[i++] = p.gl; a[i++] = p.gr; a[i] = p.under;
 }
 function scatter(a: Float32Array, p: Pose): void {
   for (let i = 0; i < N0; i++) p.r[i] = a[i]; for (let i = N1; i < NC; i++) p.hands[i - N1] = (i - N1) % 4 === 3 ? unit(a[i]) : a[i]; let i = N0;
-  p.x = a[i++]; p.y = a[i++]; p.z = a[i++]; p.pitch = a[i++]; p.roll = a[i++]; p.yaw = a[i++]; p.ik = unit(a[i++]); p.tl = Math.max(0, a[i++]); p.tr = Math.max(0, a[i++]); p.kl = unit(a[i++]); p.kr = unit(a[i++]); p.el = a[i++]; p.er = a[i++]; p.fl = a[i++]; p.fr = a[i];
+  p.x = a[i++]; p.y = a[i++]; p.z = a[i++]; p.pitch = a[i++]; p.roll = a[i++]; p.yaw = a[i++]; p.ik = unit(a[i++]); p.tl = Math.max(0, a[i++]); p.tr = Math.max(0, a[i++]); p.kl = unit(a[i++]); p.kr = unit(a[i++]); p.el = a[i++]; p.er = a[i++]; p.fl = a[i++]; p.fr = a[i++]; i++; p.gl = unit(a[i++]); p.gr = unit(a[i++]); p.under = unit(a[i]);
 }
 const unit = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 /** Minimum arrondi sur une largeur k : aucune cassure quand la jambe devient la limite. */
@@ -165,6 +168,8 @@ export class Rig {
   /** Du centre du bassin au bord de la ceinture, sur le côté : c'est là que la balle frappe. */
   readonly hipRadius: number;
   readonly #fingers: readonly Joint[];
+  /** Prise de chaque main : centre de la balle, doigts et paume dans le repère canonique de la main. */
+  readonly #grips: ({ c: THREE.Vector3; at: THREE.Vector3; turn: THREE.Quaternion } | null)[] = [null, null];
   readonly #at = new THREE.Vector3();
   /** Positions au repos, dans le repère du corps. */
   readonly #pos: THREE.Vector3[];
@@ -198,6 +203,14 @@ export class Rig {
     const pel = this.#bones[B.pelvis];
     if (pel) this.#toLocal.copy(pel.parent!.matrixWorld).invert().multiply(model.matrixWorld);
     this.#fingers = fingers(model, inv);
+    const axes = new Map(this.#fingers.map((j) => [j.b, j.ax] as const));
+    (['l', 'r'] as const).forEach((s, n) => {
+      const g = solveGrip(model, s, axes); const h = B[`hand_${s}`]; const cal = this.#cal[h];
+      if (!g) { this.#grips[n] = { c: new THREE.Vector3(n ? 0.12 : -0.12, -0.07, 0), at: new THREE.Vector3(), turn: basis(new THREE.Vector3(0, -1, 0), new THREE.Vector3(n ? 1 : -1, 0, 0)).invert() }; return; }
+      // Le calcul a plié les doigts : on les remet au repos.
+      for (const j of this.#fingers) if (g.tight.has(j.b)) { j.tight = g.tight.get(j.b)!; j.loose = g.loose.get(j.b)!; j.b.quaternion.copy(j.rest); }
+      this.#grips[n] = { c: g.centre.applyQuaternion(cal), at: new THREE.Vector3(), turn: basis(g.along.applyQuaternion(cal), g.normal.applyQuaternion(cal)).invert() };
+    });
     if (at) at.add(model);
   }
 
@@ -279,9 +292,27 @@ export class Rig {
     // Chaîne bassin → épaule.
     this.#joint(B.spine_01, B.pelvis, at, hj); mid.copy(hj);
     for (let i: number = B.spine_01; i !== u;) { const n: number = i < B.spine_03 ? i + 1 : i === B.spine_03 ? u - 1 : u; this.#joint(n, i, mid, hj); mid.copy(hj); i = n; }
-    this.#held(HOLD_BONE[hold] === -2 ? LEGS[s][0] : HOLD_BONE[hold], p.hands[j], p.hands[j + 1], p.hands[j + 2], at, tgt); pole.set((s === 0 ? 1 : -1) * (0.45 + 0.75 * out), -1 + 0.95 * out, -0.45);
+    this.#held(HOLD_BONE[hold] === -2 ? LEGS[s][0] : HOLD_BONE[hold], p.hands[j], p.hands[j + 1], p.hands[j + 2], at, tgt);
+    const g = s ? p.gr : p.gl; if (g > 0.001) this.#cup(s, p.under, g); pole.set((s === 0 ? 1 : -1) * (0.45 + 0.75 * out), -1 + 0.95 * out, -0.45);
     // Le coude plie vers l'arrière : l'axe avant de l'os regarde à l'opposé du coude.
-    this.#two(u, l, hj, pole, w, -1); const i = h * 3; e.set(p.r[i], p.r[i + 1], p.r[i + 2], 'YXZ'); q.setFromEuler(e); this.#cum[h].slerp(qa.copy(this.#cum[l]).multiply(q), w);
+    this.#two(u, l, hj, pole, w, -1, g); const i = h * 3; e.set(p.r[i], p.r[i + 1], p.r[i + 2], 'YXZ'); q.setFromEuler(e); this.#cum[h].slerp(qa.copy(this.#cum[l]).multiply(q), w);
+    if (g > 0.001) {
+      this.#cum[h].slerp(qg, g * w);
+      // L'avant-bras prend la moitié de la rotation du poignet : la peau ne se tord pas en un seul point.
+      q.copy(this.#cum[l]).invert().multiply(this.#cum[h]); const lx = HANG_AXIS[s]; let a = 2 * Math.atan2(q.x * lx.x + q.y * lx.y + q.z * lx.z, q.w); if (a > Math.PI) a -= 2 * Math.PI; else if (a < -Math.PI) a += 2 * Math.PI; this.#cum[l].multiply(q.setFromAxisAngle(lx, a * 0.5));
+    }
+  }
+  /** Main sous la balle : `tgt` passe du centre de la balle au poignet, `qg` reçoit l'orientation de la main. */
+  #cup(s: number, under: number, k: number): void {
+    const g = this.#grips[s]; if (!g) return; const d = s ? -1 : 1;
+    // Paume sur le flanc bas de la balle, doigts vers l'avant et vers l'intérieur.
+    az.set(-d * (0.8 - 0.62 * under), 0.6 + 0.4 * under, 0.12 - 0.12 * under).normalize(); ay.set(-d * (0.3 + 0.12 * under), -0.12 + 0.12 * under, 1).normalize();
+    basisInto(ay, az, qg); qg.multiply(g.turn).premultiply(this.#body); tgt.addScaledVector(g.at.copy(g.c).applyQuaternion(qg), -k);
+  }
+  /** Centre de la balle tenue par cette main, dans le monde. Après `apply`. */
+  held(left: boolean, root: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 {
+    const s = left ? 0 : 1; const h = ARMS[s][2]; const b = this.#bones[h]; const g = this.#grips[s]; if (!b || !g) return out.copy(root.position).setY(1);
+    const w = b.matrixWorld.elements; root.getWorldQuaternion(qa); return out.copy(g.c).applyQuaternion(this.#cum[h]).applyQuaternion(qa).add(mid.set(w[12], w[13], w[14]));
   }
   /** Point de la posture debout, porté par un os. `bone` négatif : repère du corps, sans attache. */
   #held(bone: number, x: number, y: number, z: number, at: THREE.Vector3, out: THREE.Vector3): void {
@@ -293,15 +324,16 @@ export class Rig {
   point(bone: BoneName, x: number, y: number, z: number, root: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 { this.#held(B[bone], x, y, z, this.#at, out); return root.localToWorld(out); }
 
   /** Phalanges : `curl` par main, plus un léger mouvement propre à chaque doigt. `point` tend l'index droit. */
-  hands(l: number, r: number, point: number, time: number): void {
+  hands(l: number, r: number, point: number, time: number, gl = 0, gr = 0, tl = 1, tr = 1): void {
     for (const j of this.#fingers) {
       const c = j.left ? l : j.f === 7 ? r + (-0.3 - r) * point : r; const live = Math.sin(time * (0.7 + j.f * 0.13) + j.f * 2.1) * 0.06 * (1 - c);
       j.b.quaternion.copy(j.rest).multiply(tmp.setFromAxisAngle(j.ax, (c + live) * j.k));
+      const g = j.left ? gl : gr; if (g > 0.001 && j.tight && j.loose) j.b.quaternion.slerp(tmp.slerpQuaternions(j.loose, j.tight, j.left ? tl : tr), g);
     }
   }
 
   /** Chaîne à deux os de `from` vers `tgt`, pliée du côté de `pole`. */
-  #two(a: number, b: number, from: THREE.Vector3, bend: THREE.Vector3, w: number, face = 1): void {
+  #two(a: number, b: number, from: THREE.Vector3, bend: THREE.Vector3, w: number, face = 1, exact = 0): void {
     const end = a === B.thigh_l ? B.foot_l : a === B.thigh_r ? B.foot_r : b + 1; const l1 = this.#len(a, b); const l2 = this.#len(b, end);
     dir.subVectors(tgt, from);
     // Extension amortie : le genou ne claque pas quand la jambe arrive au bout de sa longueur.
@@ -310,6 +342,8 @@ export class Rig {
     const k = (l1 * l1 + d * d - l2 * l2) / (2 * d); const h = Math.sqrt(Math.max(0, l1 * l1 - k * k));
     mid.copy(from).addScaledVector(dir, k).addScaledVector(bend, h);
     this.#aim(qa, from, mid, bend, face); tgt.copy(from).addScaledVector(dir, d); this.#aim(qb, mid, tgt, bend, face);
+    // Au repos, le bras ne pend pas tout à fait droit : sans cette correction, la main arrive à 3 cm de sa cible.
+    if (exact > 0.001) { const n = a === B.upperarm_l ? 0 : 2; qa.multiply(q.identity().slerp(HANG[n], exact)); qb.multiply(q.identity().slerp(HANG[n + 1], exact)); }
     this.#cum[a].slerp(qa, w); this.#cum[b].slerp(qb, w);
   }
   /** Rotation qui couche l'axe -Y du membre sur le segment, son avant vers `front`. */
@@ -322,7 +356,14 @@ export class Rig {
   /** Hauteur du sol sous le personnage, dans le monde. */
   setGround(y: number): void { this.#ground = y; void this.#model; }
 }
-const tmp = new THREE.Quaternion(); const mid2 = new THREE.Vector3();
+/** Redresse chaque segment du bras de sa direction au repos vers -Y ; axe de l'avant-bras, du poignet vers le coude. */
+const HANG = (['upperarm_l', 'lowerarm_l', 'upperarm_r', 'lowerarm_r'] as const).map((n) => new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...CANON[n]!).normalize(), new THREE.Vector3(0, -1, 0)));
+const HANG_AXIS = (['lowerarm_l', 'lowerarm_r'] as const).map((n) => new THREE.Vector3(...CANON[n]!).normalize().negate());
+const qg = new THREE.Quaternion(); const bx = new THREE.Vector3(); const bz = new THREE.Vector3();
+/** Repère d'une main : Y le long des doigts, Z sortant de la paume. */
+function basisInto(along: THREE.Vector3, normal: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion { bz.copy(normal).normalize(); mid3.copy(along).addScaledVector(bz, -along.dot(bz)).normalize(); bx.crossVectors(mid3, bz); return out.setFromRotationMatrix(mt.makeBasis(bx, mid3, bz)); }
+const basis = (along: THREE.Vector3, normal: THREE.Vector3): THREE.Quaternion => basisInto(along, normal, new THREE.Quaternion());
+const mid3 = new THREE.Vector3(); const tmp = new THREE.Quaternion(); const mid2 = new THREE.Vector3();
 /** Hauteur de bassin du corps sur lequel les points d'attache ont été relevés. */
 const REF = 0.865;
 /** Hauteur de l'articulation du genou quand il touche le sol. */

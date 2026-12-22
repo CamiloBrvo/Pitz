@@ -11,6 +11,8 @@ const V = [0, 1, 2.5, 4.6, 6.4]; const CYCLE = [1.0, 0.86, 0.72, 0.6, 0.52]; con
 const table = (t: readonly number[], v: number): number => { let i = 0; while (i < V.length - 2 && v > V[i + 1]) i++; const k = clamp((v - V[i]) / (V[i + 1] - V[i]), 0, 1); return t[i] + (t[i + 1] - t[i]) * k; };
 /** Écart horizontal au-delà duquel un pied planté ne peut plus rester en arrière (m). */
 const REACH = 0.6;
+/** Part de l'envol pendant laquelle le pied avance encore. */
+const PUT = 0.86;
 /** Le même retard, quand l'autre pied porte déjà : le pied arrière quitte le sol plus tôt. */
 const LATE = 0.5;
 /** Anticipation du corps au moment de poser un pied : un appui se place là où l'élan va, pas là où il est (s). */
@@ -90,7 +92,8 @@ export class Gait {
         // Le corps a ralenti entre-temps : tant que le pied est en l'air, il se rapproche, sans grand écart ; près du sol, il ne bouge plus.
         const fx = g.ax - x; const fz = g.az - z; const far = Math.hypot(fx, fz);
         if (far > 0.48) { const q = (1 - (0.48 + 0.1 * (1 - exp((0.48 - far) / 0.1))) / far) * (1 - ease((g.s - 0.55) / 0.3)) * (1 - exp(-26 * dt)); g.ax -= fx * q; g.az -= fz * q; }
-        const tx = clamp(g.ax, -this.wall, this.wall); const tz = g.az; const k = glide(g.s);
+        const tx = clamp(g.ax, -this.wall, this.wall); const tz = g.az; // Le pied est arrivé avant de toucher : il se pose à la verticale, sans racler.
+        const k = glide(g.s / PUT);
         g.x = g.fx + (tx - g.fx) * k; g.z = g.fz + (tz - g.fz) * k; g.yaw = g.fyaw + wrap(la + (i ? -1 : 1) * (0.2 - 0.14 * min(1, run)) - g.fyaw) * k;
         // Départ et pose sans choc : la hauteur et sa vitesse sont nulles aux deux bouts.
         const m = Math.pow(g.s, 0.74); g.up = g.high * sin(PI * m) ** 1.5;

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, positionLocal, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
 import { ALLEY_X, ALLEY_Z, SLOPE_ANGLE, SLOPE_X, slopeHeight } from '@pitz/game-core';
 import { hits, steps } from './actors.ts';
+import { carry } from './performance.ts';
 import { DT, PHYSICS, Path, halfAt, type GameSessionLike } from './session-like.ts';
 import type { Settings } from '../app/contracts.ts';
 
@@ -128,7 +129,8 @@ export class Effects {
 
   update(dt: number, s: GameSessionLike, ball: THREE.Vector3, cam: THREE.Camera, set: Settings, aimed: { x: number; y: number; z: number } | null, scale: number): void {
     const st = s.match.state; const b = st.ball; const me = st.players[s.localId];
-    this.ball.position.copy(ball);
+    // Balle tenue : elle est au creux des mains affichées, pas à la place que lui donne la simulation.
+    if (carry.on) ball.set(carry.x, carry.y, carry.z); this.ball.position.copy(ball);
     const w = this.#ax.set(b.wx, b.wy, b.wz); const wl = w.length();
     if (wl > 0.01 && !s.paused) this.ball.quaternion.premultiply(this.#spin.setFromAxisAngle(w.divideScalar(wl), wl * dt));
     this.#outline.visible = set.ballOutline;

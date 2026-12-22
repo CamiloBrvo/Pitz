@@ -16,6 +16,10 @@ export interface AnimInput {
   fwd: number; strafe: number; speed: number;
   /** Accélération lissée, avant et gauche (m/s²). */
   accF: number; accS: number;
+  /** Puissance du geste, de 0 à 1 : charge de la frappe, renforcée par un contact parfait. */
+  power: number;
+  /** Temps suspendu au contact, en secondes : le corps et la balle se figent avant de se libérer. */
+  hold: number;
   /** Avance du buste sur le bassin quand le joueur tourne (radians). */
   twist: number;
   /** Orientation des jambes par rapport au buste, avance du pied gauche (-1 à 1) et oscillation du bassin. */
@@ -32,7 +36,7 @@ export interface AnimInput {
   calm: number;
 }
 export const restInput = (): AnimInput => ({
-  t: 0, fwd: 0, strafe: 0, speed: 0, accF: 0, accS: 0, twist: 0, legYaw: 0, lead: 0, bob: 0, ballSide: 1, lookYaw: 0, lookPitch: 0, near: 0, hitY: 0.95, bearing: 0.6, hip: 0.93, toss: 0,
+  t: 0, fwd: 0, strafe: 0, speed: 0, accF: 0, accS: 0, power: 0.6, hold: 0, twist: 0, legYaw: 0, lead: 0, bob: 0, ballSide: 1, lookYaw: 0, lookPitch: 0, near: 0, hitY: 0.95, bearing: 0.6, hip: 0.93, toss: 0,
   holding: false, tired: 0, time: 0, calm: 0,
 });
 
@@ -88,17 +92,21 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
   switch (p.action) {
     case 'charge': case 'swing': {
       // Armé : la hanche se dérobe, le poids passe sur la jambe opposée, puis tout part ensemble vers la balle.
-      const k = p.action === 'swing' ? 0.9 : 0.35 + 0.65 * p.charge; const n = ease(a.near); load(o, sd, k * (1 - n)); if (n > 0) contact(o, a, sd, n, a.hitY < 0.55 ? 'low' : a.hitY > 1.45 ? 'jump' : 'normal');
+      const k = p.action === 'swing' ? 1 : 0.5 * snap(a.t / 0.1) + 0.55 * p.charge; const n = ease(a.near); load(o, sd, k * (1 - n)); if (n > 0) contact(o, a, sd, n, a.hitY < 0.55 ? 'low' : a.hitY > 1.45 ? 'jump' : 'normal');
       out.rate = n > 0 ? 34 : 15; break;
     }
     case 'strike': {
-      // t = 0 est l'image de contact, la même pour toutes les frappes ; la hanche traverse la balle, puis le corps se rétablit.
-      const thru = ease(a.t / 0.09); const back = ease((a.t - 0.11) / 0.26); contact(o, a, sd, 1 - back, p.kind);
-      const go = thru * (1 - back); o.z += 0.12 * go; o.x -= sd * 0.05 * go; coil(o, sd, 0.42 * go); o.add(B.spine_02, 0, sd * 0.2 * go); o.add(B.spine_03, 0, sd * 0.22 * go);
-      // La jambe du côté de la balle passe devant et reçoit le poids.
-      if (p.kind === 'normal') { if (sd > 0) o.zr += 0.34 * thru * (1 - 0.7 * back); else o.zl += 0.34 * thru * (1 - 0.7 * back); }
-      if (p.kind === 'jump') { const u = max(0, 1 - (a.t / 0.3) ** 2); out.lift *= u; o.tl *= u; o.tr *= u; } else if (back > 0) o.y -= 0.05 * sin(back * PI);
-      out.rate = a.t < 0.06 ? 27 : 19; break;
+      // t = 0 est l'image de contact, la même pour toutes les frappes. Le corps se fige un instant contre la balle, la hanche la traverse, puis tout le corps suit et se rétablit d'un pas.
+      const t = max(0, a.t - a.hold); const w = 0.55 + 0.75 * a.power; const thru = snap(t / 0.11); const back = ease((t - 0.13) / (0.24 + 0.08 * a.power)); contact(o, a, sd, 1 - back, p.kind);
+      const go = thru * (1 - back) * w; const late = snap((t - 0.03) / 0.13) * (1 - ease((t - 0.18) / 0.26)) * w;
+      o.z += 0.15 * go; o.x -= sd * 0.07 * go; coil(o, sd, 0.8 * go); o.add(B.pelvis, 0, 0, -sd * 0.12 * go);
+      // Le buste passe après la hanche, les bras après le buste : le fouet part du sol.
+      o.add(B.spine_02, 0, sd * 0.2 * late); o.add(B.spine_03, -0.08 * late, sd * 0.34 * late); o.add(B.head, 0, -sd * 0.2 * late);
+      const lead = sd > 0 ? B.upperarm_l : B.upperarm_r; const trail = sd > 0 ? B.upperarm_r : B.upperarm_l; o.add(lead, 0.45 * late, 0, sd * 0.3 * late); o.add(trail, -0.25 * late, 0, sd * 0.55 * late); o.add(trail + 1, 0.3 * late);
+      // La jambe du côté de la balle passe devant et reçoit le poids ; les deux jambes poussent, puis amortissent.
+      if (p.kind === 'normal') { const step = 0.4 * thru * (1 - 0.7 * back) * min(1.15, w); if (sd > 0) o.zr += step; else o.zl += step; o.y += 0.05 * go; }
+      if (p.kind === 'jump') { const u = max(0, 1 - (t / 0.3) ** 2); out.lift *= u; o.tl *= u; o.tr *= u; if (u < 0.05) o.y -= 0.13 * sin(clamp((t - 0.28) / 0.16, 0, 1) * PI); } else if (back > 0) o.y -= (0.05 + 0.05 * a.power) * sin(back * PI);
+      out.rate = a.t < 0.06 ? 27 : 21; break;
     }
     case 'whiff': {
       // Dans le vide : la rotation n'est arrêtée par rien, le corps part en vrille et se rattrape d'un pas.
@@ -109,13 +117,15 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
     case 'body': {
       // Choc au torse : le ventre se creuse autour de la balle, la tête et les bras suivent en retard.
       const k = min(1, a.t / 0.025) * exp(-a.t * 7); const late = sin(clamp(a.t / 0.26, 0, 1) * PI);
-      o.z -= 0.13 * k; o.y -= 0.06 * k; o.add(B.pelvis, 0.2 * k); o.add(B.spine_01, 0.36 * k); o.add(B.spine_02, 0.26 * k); o.add(B.neck_01, 0.22 * late - 0.2 * k); o.add(B.upperarm_l, -0.7 * k, 0, 0.35 * k); o.add(B.upperarm_r, -0.7 * k, 0, -0.35 * k);
-      o.quick = 1; o.zl -= 0.12 * k; o.zr -= 0.2 * k; out.rate = 40; break;
+      o.z -= 0.2 * k; o.y -= 0.07 * k + 0.1 * late * (1 - k); o.add(B.pelvis, 0.26 * k); o.add(B.spine_01, 0.42 * k); o.add(B.spine_02, 0.32 * k); o.add(B.neck_01, 0.22 * late - 0.2 * k); o.add(B.upperarm_l, -0.7 * k, 0, 0.35 * k); o.add(B.upperarm_r, -0.7 * k, 0, -0.35 * k);
+      o.quick = 1; o.zl -= 0.12 * k; o.zr -= 0.26 * k; out.rate = 40; break;
     }
     case 'dive': {
       // Le corps se jette, hanche en avant, puis glisse sur la cuisse : main au sol derrière, l'autre bras ouvre la voie.
-      const k = ease(a.t / 0.13); const down = ease((a.t - 0.05) / 0.19); slide(o, sd, k, down);
-      out.lift = 0.12 * sin(clamp(a.t / 0.2, 0, 1) * PI); out.rate = 28; look(o, a, 0.6); return out;
+      const k = snap(a.t / 0.15); const down = ease((a.t - 0.06) / 0.19); slide(o, sd, k, down); const far = sin(clamp(a.t / 0.3, 0, 1) * PI);
+      // Extension complète pendant le vol : le bras du dessus et la jambe basse s'allongent vers la balle.
+      o.add(B.spine_02, 0, 0, -sd * 0.16 * far); o.add(sd > 0 ? B.upperarm_r : B.upperarm_l, -0.3 * far, 0, -sd * 0.25 * far); o.add(sd > 0 ? B.calf_r : B.calf_l, -0.35 * far * k);
+      out.lift = 0.17 * sin(clamp(a.t / 0.22, 0, 1) * PI); out.rate = 30; look(o, a, 0.6); return out;
     }
     case 'getUp': {
       // Du flanc au genou, puis la jambe libre se jette devant : le relevé finit dans la première foulée.
@@ -127,9 +137,12 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
     }
     default:
       if (a.holding || a.toss > 0) {
-        // Service : la balle est portée à deux mains, puis montée par les jambes et les bras.
-        const u = a.toss; const dip = u > 0 ? sin(u * PI) : 0; const w = a.holding ? 1 : ease(u * 1.6); const y = 1.05 + (a.holding ? 0 : 0.42 * ease((1 - u) * 2.2));
-        o.y += -0.03 + 0.07 * dip; o.add(B.spine_01, -0.1 * dip); o.hand(true, 0.12 - SERVE_SIDE, y, 0.38, w); o.hand(false, -0.12 - SERVE_SIDE, y, 0.38, w); o.add(B.spine_02, 0, -0.18 * w); o.add(B.spine_03, 0, -0.12 * w); out.rate = u > 0 ? 26 : 14;
+        // Service : la balle, lourde, repose dans les deux mains contre la hanche droite ; elle monte par les jambes, puis les paumes s'ouvrent.
+        const u = a.toss; const dip = u > 0 ? sin(u * PI) : 0; const w = a.holding ? 1 : ease(u * 1.6); const up = a.holding ? 0 : 0.3 * ease((1 - u) * 3); const y = 1.04 + up;
+        // Le corps respire sous le poids : la balle monte et descend d'un rien, le bassin répond.
+        const sway = a.holding ? sin(a.time * 1.9) : 0;
+        o.y += -0.045 + 0.09 * dip + 0.006 * sway; o.x += 0.025; o.add(B.pelvis, -0.02, 0, -0.03); o.add(B.spine_01, 0.05 - 0.12 * dip); o.add(B.spine_02, 0.03, -0.15 * w); o.add(B.spine_03, 0.02, -0.12 * w); o.add(B.head, 0, 0.14 * w);
+        const x = -0.13; const z = 0.31 + up * 0.25; o.hand(true, x, y + 0.006 * sway, z, w, 2); o.hand(false, x, y + 0.006 * sway, z, w, 2); o.gl = o.gr = 1; o.under = 0; o.el = o.er = 0.25; out.rate = u > 0 ? 30 : 14;
       }
       if (p.calling > 0) { const w = sin(a.time * 13) * 0.18; const left = p.id % 2 === 0; o.add(left ? B.upperarm_l : B.upperarm_r, -0.4, 0, (left ? 1 : -1) * (2.15 + w)); o.add(left ? B.lowerarm_l : B.lowerarm_r, 0.35); }
   }
@@ -138,6 +151,8 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
 }
 const out = { rate: 14, lift: 0 };
 
+/** Départ vif, arrivée douce : le corps répond dès la première image. */
+const snap = (t: number): number => 1 - (1 - clamp(t, 0, 1)) ** 2.6;
 /** Posture de contact, dosée par k. La hanche sort vers la balle, le buste contrebalance, le bras du même côté dégage la voie. */
 function contact(o: Pose, a: AnimInput, sd: number, k: number, kind: string): void {
   const low = kind === 'low'; const jump = kind === 'jump'; const y = clamp(a.hitY, 0.3, 1.02) - 0.03;
@@ -157,8 +172,10 @@ function contact(o: Pose, a: AnimInput, sd: number, k: number, kind: string): vo
 
 /** Armé : bassin tourné à l'opposé, jambes fléchies, bras écartés. */
 function load(o: Pose, sd: number, k: number): void {
-  coil(o, sd, -0.66 * k); o.add(B.spine_03, 0, -sd * 0.16 * k); o.x += sd * 0.12 * k; o.y -= 0.12 * k; o.z -= 0.03 * k; o.width += 0.07 * k; if (sd > 0) { o.zr -= 0.14 * k; o.zl += 0.08 * k; } else { o.zl -= 0.14 * k; o.zr += 0.08 * k; }
-  o.add(B.pelvis, 0.08 * k, 0, sd * 0.1 * k); o.add(B.spine_01, 0.08 * k, 0, -sd * 0.04 * k); spread(o, 0.5 * k);
+  coil(o, sd, -0.8 * k); o.add(B.spine_03, 0, -sd * 0.22 * k); o.x += sd * 0.14 * k; o.y -= 0.24 * k; o.z -= 0.07 * k; o.width += 0.07 * k; if (sd > 0) { o.zr -= 0.14 * k; o.zl += 0.08 * k; } else { o.zl -= 0.14 * k; o.zr += 0.08 * k; }
+  o.add(B.pelvis, 0.14 * k, 0, sd * 0.12 * k); o.add(B.spine_01, 0.14 * k, 0, -sd * 0.05 * k); o.add(B.neck_01, -0.12 * k); o.add(B.head, -0.1 * k); spread(o, 0.62 * k);
+  // Bras opposé ramené devant, bras du côté de la balle tiré en arrière : le ressort est tendu.
+  o.add(sd > 0 ? B.upperarm_l : B.upperarm_r, -0.45 * k); o.add(sd > 0 ? B.upperarm_r : B.upperarm_l, 0.5 * k);
 }
 
 /** Glissade sur la hanche. k : engagement du corps ; down : contact avec le sol. */
