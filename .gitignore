@@ -10,3 +10,6 @@ playwright-report/
 references/**
 !references/**/
 !references/SOURCES.md
+
+__pycache__/
+*.blend1

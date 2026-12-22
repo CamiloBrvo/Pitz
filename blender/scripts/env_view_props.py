@@ -1,0 +1,12 @@
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from env_lib import *
+reset(); o = load('props'); g = MB(); g.quad((-60, -60, 0), (90, -60, 0), (90, 60, 0), (-60, 60, 0), 'e', 'b8a070'); g.build('sol', {'e': material('E', 'earth_col', 'earth_nrm', None)})
+R = {x.name: x for x in o if not x.parent}; print(sorted(R))
+def pl(n, x, y, l=0): q = R[f'PRP_{n}_LOD{l}']; q.location = (x, y, 0)
+for x in R.values(): x.location = (0, -500, 0)
+for i, n in enumerate(('house_a', 'house_b', 'house_c', 'granary')): pl(n, i * 9 - 14, 0); pl(n, i * 9 - 14, 40, 1)
+for i, n in enumerate(('incense_burner', 'torch', 'mat_bench', 'drum', 'canopy')): pl(n, i * 1.9 - 10, -14 if n != 'canopy' else -13.5)
+for i, n in enumerate(('tree_broadleaf', 'tree_pine', 'tree_palm', 'tree_ceiba', 'bush', 'maize', 'grass')): pl(n, 30 + i * 9 - (i > 3) * i * 4.5, 0); pl(n, 30 + i * 9 - (i > 3) * i * 4.5, 28, 1)
+setup_view(sun=(42, 40))
+shot(TMP + '/v_p1.jpg', (-2, 3, 17), (-2, 1.6, 0), 28); shot(TMP + '/v_p2.jpg', (-6.2, 1.7, 21), (-6.2, 1.1, 14), 30); shot(TMP + '/v_p3.jpg', (46, 6, 34), (46, 9, 0), 24); shot(TMP + '/v_p4.jpg', (52, 1.7, 9), (52, .8, 0), 28)
+shot(TMP + '/v_p5.jpg', (-2, 3, -18), (-2, 1.6, -40), 28); shot(REN + '/props_eye.jpg', (-9, 1.65, 9), (-12, 1.8, 0), 24)
