@@ -3,7 +3,7 @@ import { attribute, float, instanceIndex, max, positionLocal, sin, smoothstep, t
 
 export type Role = 'noble' | 'villager' | 'servant' | 'musician' | 'priest' | 'guard' | 'king';
 export interface Spot { x: number; y: number; z: number; yaw: number; role: Role; seated: boolean }
-export interface CrowdModel { near: THREE.BufferGeometry; far: THREE.BufferGeometry; roles: readonly Role[]; seated: boolean; map?: THREE.Texture | null }
+export interface CrowdModel { near: THREE.BufferGeometry; far: THREE.BufferGeometry; roles: readonly Role[]; seated: boolean; source?: THREE.MeshStandardMaterial }
 
 const NEAR = 26;
 
@@ -38,17 +38,19 @@ export class Crowd {
   }
 
   #material(m: CrowdModel): THREE.Material {
-    const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.88, map: m.map ?? null, vertexColors: !m.map });
+    const src = m.source; const mat = new THREE.MeshStandardNodeMaterial({ roughness: src ? 0.85 : 0.88, map: src?.map ?? null, normalMap: src?.normalMap ?? null, alphaTest: src?.alphaTest ?? 0, side: src?.side ?? THREE.FrontSide, vertexColors: !src });
     const seed = attribute<'float'>('seed', 'float'); const t = time.add(seed.mul(37)); const y = positionLocal.y;
     const w = smoothstep(0.05, 1.5, y); const energy = this.#joy.mul(seed.mul(0.7).add(0.5)).min(1);
     // Balancement lent, inclinaison vers le terrain sous tension, bonds quand on marque.
     const sway = sin(t.mul(seed.mul(0.8).add(0.8))).mul(0.022).add(sin(t.mul(3.1).add(seed.mul(9))).mul(0.028).mul(energy)).mul(w).mul(float(1).sub(this.#hush.mul(0.85)));
     const hop = max(0, sin(t.mul(seed.mul(2).add(8.5)))).mul(0.17).mul(energy).mul(m.seated ? 0.45 : 1);
     const lean = this.#tension.mul(0.09).mul(w).mul(w);
-    // Bras : les sommets écartés du corps se lèvent.
-    const arm = smoothstep(0.17, 0.3, positionLocal.x.abs()).mul(smoothstep(0.55, 0.75, y)).mul(energy);
-    const lift = arm.mul(float(1.42).sub(y)).mul(1.7).add(arm.mul(sin(t.mul(9)).mul(0.05)));
-    mat.positionNode = positionLocal.add(vec3(sway, hop.add(lift), lean.add(sway.mul(0.4)))); void instanceIndex; void vertexColor;
+    // Bras : poids fourni par le modèle (uv1.x), sinon déduit de l'écart au corps. Étoffes et plumes : uv1.y.
+    const real = m.near.hasAttribute('uv1') && m.far.hasAttribute('uv1'); const w1 = attribute<'vec2'>(real ? 'uv1' : 'normal', 'vec2');
+    const arm = (real ? w1.x : smoothstep(0.17, 0.3, positionLocal.x.abs()).mul(smoothstep(0.55, 0.75, y))).mul(energy);
+    const lift = arm.mul(real ? float(0.34).add(sin(t.mul(9)).mul(0.05)) : float(1.42).sub(y).mul(1.7).add(sin(t.mul(9)).mul(0.05)));
+    const loose = real ? w1.y.mul(sin(t.mul(2.3).add(y.mul(5)))).mul(0.018) : float(0);
+    mat.positionNode = positionLocal.add(vec3(sway.add(loose), hop.add(lift), lean.add(sway.mul(0.4)))); void instanceIndex; void vertexColor;
     return mat;
   }
 

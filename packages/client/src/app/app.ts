@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { MACAWS, sideOf, type MatchEvent, type PlayerInput } from '@pitz/game-core';
+import { MACAWS, SLOPE_X, WALL_Y, sideOf, type MatchEvent, type PlayerInput } from '@pitz/game-core';
 import { Actors, greyBodies, type BodyFactory } from '../render/actors.ts';
 import { audience } from '../render/audience.ts';
 import { Crowd, placeholderCrowd, type CrowdModel } from '../render/crowd.ts';
+import { loadBodies, loadCrowd } from '../render/characters.ts';
 import { Effects } from '../render/effects.ts';
 import { FollowCamera } from '../render/follow-camera.ts';
 import { Scenery } from '../render/scenery.ts';
@@ -31,7 +32,7 @@ export class App implements AppApi {
   readonly #hints: HudHints = { aimedMacaw: -1, offscreenBall: null };
   readonly #listener = { x: 0, y: 1.6, z: 12, yaw: 0 };
   readonly #save: () => void;
-  #venue: Venue = 'copan';
+  #venue: Venue = 'copan'; readonly #king = new THREE.Group();
   #time = 0; #slowmo = 0; #last = 0; #tension = 0; #yaw = 0; #steps = 0; #ended = false;
   readonly stats = { frame: 0, sim: 0, draw: 0 };
   readonly #read = (o: PlayerInput): void => { this.parts.controls?.read(o); };
@@ -41,12 +42,16 @@ export class App implements AppApi {
 
   async init(canvas: HTMLCanvasElement, progress: (p: number) => void): Promise<void> {
     this.stage = await Stage.create(canvas, this.follow.camera, this.settings);
-    this.stage.scene.add(this.scenery.group, this.#effects.group);
+    this.#king.position.set(SLOPE_X + 1.35, WALL_Y, 0); this.#king.rotation.y = -Math.PI / 2;
+    this.stage.scene.add(this.#king, this.scenery.group, this.#effects.group);
     progress(0.35);
     await this.scenery.loadNear('copan', this.settings.quality);
-    progress(0.9);
+    progress(0.7);
+    this.bodies = (await loadBodies(this.settings.quality === 'low')) ?? greyBodies;
+    progress(0.95);
     this.#seat('copan');
     void this.scenery.loadFar(this.settings.quality);
+    void loadCrowd().then((c) => { if (!c) return; this.crowdModels = c.models; if (c.king) this.#king.add(c.king); this.reseat(); });
     addEventListener('resize', () => this.stage.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.online && !this.#ended) this.pause(true); });
     this.stage.renderer.setAnimationLoop((t: number) => this.#frame(t));
@@ -77,6 +82,7 @@ export class App implements AppApi {
     const n = { low: 120, medium: 260, high: 420 }[this.settings.quality]; const key = `${venue}${n}`;
     if (key === this.#crowdKey) return; this.#crowdKey = key; this.#crowd?.dispose();
     this.#crowd = new Crowd(this.crowdModels, audience(venue, this.scenery.group, n), { x: 0, z: 0 }); this.stage.scene.add(this.#crowd.group);
+    this.#king.visible = venue === 'copan';
   }
   reseat(): void { this.#crowdKey = ''; this.#seat(this.#venue); }
 
