@@ -101,8 +101,12 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
   document.addEventListener('mouseleave', () => { mouseOver = false; });
   canvas.addEventListener('pointerdown', (e) => { if (enabled && e.pointerType === 'touch') use('touch'); });
   // Échap libère la souris sans envoyer de touche : c'est notre signal de pause.
-  let wasLocked = false;
-  document.addEventListener('pointerlockchange', () => { if (wasLocked && !locked()) pause(); wasLocked = locked(); });
+  let wasLocked = false; let releasing = false;
+  document.addEventListener('pointerlockchange', () => {
+    // Libération demandée par le jeu (fin, relance) : ce n'est pas une pause.
+    if (wasLocked && !locked() && !releasing) pause();
+    wasLocked = locked(); releasing = false;
+  });
   const drop = (): void => { down.clear(); strike.clear(); dive.clear(); call.clear(); padX = padY = 0; touch.reset(); };
   window.addEventListener('blur', drop);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -143,7 +147,7 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
       if (v === enabled) return;
       drop();
       enabled = v; touch.show(v && device === 'touch');
-      if (v) { if (mouseUsed || (device === 'keyboard' && !coarse)) lock(); } else if (locked()) document.exitPointerLock();
+      if (v) { if (mouseUsed || (device === 'keyboard' && !coarse)) lock(); } else if (locked()) { releasing = true; document.exitPointerLock(); }
     },
     onPause: null,
     poll(dt) {

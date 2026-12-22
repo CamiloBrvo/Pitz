@@ -18,17 +18,17 @@ export async function loadCharacterForDev(url: string): Promise<() => THREE.Obje
 const TEAM = [0xa3271c, 0x2b8fa3] as const;
 
 /** Peinture d'équipe. Peau : R rayures (rouge), G points (bleu). Équipement, avec ses propres UV : B textiles teintés. */
-function paint(src: THREE.MeshStandardMaterial, mask: THREE.Texture, team: 0 | 1): THREE.Material {
+function paint(src: THREE.MeshStandardMaterial, mask: THREE.Texture, team: 0 | 1, patterns: boolean): THREE.Material {
   const m = new THREE.MeshStandardNodeMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, src); m.name = src.name; m.metalness = 0;
   if (!src.map) return m;
   const k = texture(mask, uv()); const base = texture(src.map, uv());
   // La peau garde son grain : la peinture multiplie la lumière du support au lieu de la remplacer.
-  const lum = base.rgb.dot(base.rgb).sqrt().mul(0.9).add(0.45); const amount = /gear/i.test(src.name) ? k.b.mul(0.8) : float(team === 0 ? k.r : k.g).mul(0.88);
+  const lum = base.rgb.dot(base.rgb).sqrt().mul(0.9).add(0.45); const amount = /gear/i.test(src.name) ? k.b.mul(0.8) : float(team === 0 || !patterns ? k.r : k.g).mul(0.88);
   m.colorNode = mix(base.rgb, color(TEAM[team]).mul(lum), amount); return m;
 }
 
 /** Corps des joueurs. Les modèles légers servent en qualité basse. */
-export async function loadBodies(light: boolean): Promise<BodyFactory | null> {
+export async function loadBodies(light: boolean, patterns: () => boolean): Promise<BodyFactory | null> {
   const s = light ? '_lod1' : ''; const [a, b, mask] = await Promise.all([load(`player_a${s}.glb`), load(`player_b${s}.glb`), new THREE.TextureLoader().loadAsync(`${DIR}player_paint.webp`).catch(() => null)]);
   const models = [a, b].filter((m) => m !== null); if (!models.length) return null;
   if (mask) { mask.flipY = false; mask.colorSpace = THREE.NoColorSpace; mask.anisotropy = 4; }
@@ -38,7 +38,7 @@ export async function loadBodies(light: boolean): Promise<BodyFactory | null> {
     c.traverse((o) => {
       const m = o as THREE.SkinnedMesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
       const src = m.material as THREE.MeshStandardMaterial; if (!mask || !/skin|gear/i.test(src.name)) return;
-      const key = `${src.uuid}${team}`; let p = made.get(key); if (!p) made.set(key, (p = paint(src, mask, team))); m.material = p;
+      const key = `${src.uuid}${team}${patterns()}`; let p = made.get(key); if (!p) made.set(key, (p = paint(src, mask, team, patterns()))); m.material = p;
     });
     return c;
   };

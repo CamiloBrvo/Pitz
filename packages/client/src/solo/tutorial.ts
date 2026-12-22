@@ -31,7 +31,7 @@ type Stage = 'wait' | 'live' | 'after';
 const KEY = 'pitz.tutorial';
 const R = PHYSICS.ball.radius;
 const G = PHYSICS.gravity;
-const SPOTS: readonly (readonly [number, number])[] = [[2, 7], [-2.2, 4.5], [0.5, 11]];
+const SPOTS: readonly (readonly [number, number])[] = [[2, 7], [-2.2, 4.5], [0.5, 9]];
 const FEED_FROM_Z = -5;
 const MINI_POINTS = 3;
 const secs = (s: number): number => Math.round(s * PHYSICS.tickRate);
@@ -153,7 +153,8 @@ export class Tutorial {
     const me = match.state.players[0]; const master = match.state.players[1];
     const low = this.stepId === 'dive';
     const side = this.#feeds++ % 2 ? -1 : 1;
-    const px = clamp(me.x, -1.9, 1.9); const pz = clamp(me.z, 5.5, 10.5);
+    // Large : « ne bouge pas » doit rester vrai où que le joueur se soit arrêté dans l'allée.
+    const px = clamp(me.x, -2.8, 2.8); const pz = clamp(me.z, 4, 13.5);
     let tx = px + 0.38 * side;
     if (low) { const s = px > 0.3 ? -1 : px < -0.3 ? 1 : side; tx = clamp(px + s * (this.help() ? 2 : 2.6), -3, 3); }
     const x0 = master.x; const z0 = master.z + 0.45; const y0 = 1.1;

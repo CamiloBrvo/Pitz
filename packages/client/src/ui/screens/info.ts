@@ -28,7 +28,7 @@ export function creditsPage(): HTMLElement {
     h('h2', null, t('menu.credits')),
     h('p', null, t('cred.lead')),
     h('section', null, h('h3', null, t('cred.tools')), list(credits.libraries)),
-    h('section', null, h('h3', null, t('cred.assets')), credits.assets.length ? list(credits.assets) : h('p', null, t('cred.noAssets'))),
+    h('section', null, h('h3', null, t('cred.assets')), h('p', null, t('cred.noAssets')), list(credits.assets)),
     h('section', null, h('h3', null, t('cred.sound')), h('p', null, t('cred.sound.text'))),
     h('section', null, h('h3', null, t('cred.sources')), h('p', null, t('cred.sources.text'))),
   );

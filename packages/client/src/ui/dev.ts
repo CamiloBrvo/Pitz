@@ -75,7 +75,7 @@ function tick(now: number): void {
     if (!ended && (tutorial?.done || (s.match.state.phase === 'over' && s.match.state.tick - s.match.state.phaseTick > 60))) { ended = true; controls.enabled = false; ui.matchEnded(request!, s); }
     audio.frame(dt, s, Math.min(1, s.match.state.rallyTouches / 10), { x: p.x, y: 1.8, z: p.z + 3, yaw: controls.yaw });
   } else audio.frame(dt, null, 0, { x: 0, y: 3, z: 22, yaw: 0 });
-  draw(); ui.frame(dt, session, { aimedMacaw: aimed, offscreenBall: off });
+  draw(); ui.frame(dt, session, { aimedMacaw: aimed, offscreenBall: off, playerX: 0.5, playerY: 0.71 });
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);

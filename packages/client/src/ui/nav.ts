@@ -13,7 +13,7 @@ export function createNav(root: HTMLElement, active: () => boolean, back: () => 
 
   function go(dir: Dir): void {
     const cur = document.activeElement as HTMLElement | null;
-    const all = items();
+    const all = items(); root.classList.add('keys');
     if (!cur || !root.contains(cur)) { all[0]?.focus(); return; }
     if (cur instanceof HTMLInputElement && cur.type === 'range' && (dir === 'left' || dir === 'right')) {
       if (dir === 'left') cur.stepDown(); else cur.stepUp();
@@ -33,10 +33,14 @@ export function createNav(root: HTMLElement, active: () => boolean, back: () => 
       const cost = main + (over > 0 ? 0 : Math.abs(horizontal ? dy : dx) * 2 + 40);
       if (cost < bestCost) { bestCost = cost; best = e; }
     }
+    if (cur.matches('.pz-page') && !horizontal) best = null;
+    if (!best && !horizontal) { cur.closest('.pz-leaf')?.scrollBy({ top: sign * 110 }); return; }
     if (best) { best.focus(); best.scrollIntoView({ block: 'nearest' }); moved(); }
   }
 
+  root.addEventListener('pointerdown', () => { root.classList.remove('keys'); }, true);
   root.addEventListener('keydown', (e) => {
+    root.classList.add('keys');
     if (!active() || e.defaultPrevented) return;
     const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range';
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); back(); return; }
@@ -49,7 +53,7 @@ export function createNav(root: HTMLElement, active: () => boolean, back: () => 
   return {
     frame(dt) {
       if (!active()) { aHeld = bHeld = true; held = null; return; }
-      let dir: Dir | null = null; let a = false; let b = false;
+      let dir: Dir | null = null; let a = false; let b = false; let scroll = 0;
       for (const g of navigator.getGamepads?.() ?? []) {
         if (!g?.connected) continue;
         const p = (i: number): boolean => g.buttons[i]?.pressed ?? false;
@@ -57,9 +61,11 @@ export function createNav(root: HTMLElement, active: () => boolean, back: () => 
         if (p(12) || y < -0.6) dir = 'up'; else if (p(13) || y > 0.6) dir = 'down';
         else if (p(14) || x < -0.6) dir = 'left'; else if (p(15) || x > 0.6) dir = 'right';
         a ||= p(0); b ||= p(1);
+        if (Math.abs(g.axes[3] ?? 0) > 0.25) scroll = g.axes[3];
       }
+      if (scroll) (root.querySelector('.pz-page:not([hidden])') ?? root.querySelector('.pz-leaf'))?.scrollBy({ top: scroll * 900 * dt });
       if (dir !== held) { held = dir; wait = FIRST_REPEAT; if (dir) go(dir); } else if (dir && (wait -= dt) <= 0) { wait = REPEAT; go(dir); }
-      if (a && !aHeld) { const el = document.activeElement; if (el instanceof HTMLElement && root.contains(el)) el.click(); else items()[0]?.focus(); }
+      if (a && !aHeld) { const el = document.activeElement; if (el instanceof HTMLElement && root.contains(el)) el.click(); else { root.classList.add('keys'); items()[0]?.focus(); } }
       if (b && !bHeld) back();
       aHeld = a; bHeld = b;
     },

@@ -1,6 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Match, NO_INPUT, PLAYERS, initPhysics, type PlayerInput } from '@pitz/game-core';
 import { Career, RIVALS, type Store } from '../packages/client/src/solo/career.ts';
+import { Stats } from '../packages/client/src/ui/stats.ts';
+import { timing, watchCharge } from '../packages/client/src/ui/timing.ts';
 import { Tutorial, activeTutorial, tutorialProgress } from '../packages/client/src/solo/tutorial.ts';
 
 function memory(): Store & { map: Map<string, string> } {
@@ -72,6 +74,35 @@ describe('didacticiel', () => {
       if (m.state.bounces === 1) close = Math.min(close, Math.hypot(b.x - p.x, b.z - p.z, (b.y - PLAYERS.strike.hipHeight) * 0.6));
     });
     expect(slow).toBe(0.6); expect(close).toBeLessThan(0.6); m.dispose();
+  });
+  it.each([[0.5, 11.8], [-2.9, 5], [2.9, 13], [0, 4.2]])('la balle vient au joueur immobile, même en (%f, %f)', (x, z) => {
+    const m = new Match(Tutorial.config(), 2); const tuto = new Tutorial(() => 'keyboard', 1); tuto.start(m);
+    m.state.players[0].x = x; m.state.players[0].z = z; let close = 9;
+    run(tuto, m, () => ({ ...NO_INPUT }), 4, () => { const b = m.state.ball; const p = m.state.players[0]; if (m.state.bounces === 1) close = Math.min(close, Math.hypot(b.x - p.x, b.z - p.z, (b.y - PLAYERS.strike.hipHeight) * 0.6)); });
+    expect(close).toBeLessThan(0.65); m.dispose();
+  });
+});
+
+describe('retour sur la frappe', () => {
+  /** Balle envoyée vers la hanche ; le joueur relâche `early` pas avant le passage. */
+  const shot = (release: number): string | null => {
+    const m = new Match({ mode: 'duel', firstServe: 0 }, 4); const p = m.state.players[0]; let out: string | null = null;
+    m.setRally({ x: p.x + 0.3, y: 1.1, z: -5, vy: 4.1, vz: (p.z + 5) / 1.44 }, 1);
+    for (let i = 0; i < 160 && !out; i++) {
+      watchCharge(m.state, 0); m.step([{ ...NO_INPUT, strike: i > 30 && i < release }, { ...NO_INPUT }]);
+      for (const e of m.events) out ??= timing(e, m.state, 0);
+    }
+    m.dispose(); return out;
+  };
+  it('distingue trop tôt, parfait et trop tard', () => {
+    const all = Array.from({ length: 60 }, (_, i) => shot(50 + i)); const at = all.indexOf('perfect');
+    expect(at).toBeGreaterThan(0); expect(new Set(all.slice(0, at))).toEqual(new Set(['early', 'good']));
+    const after = all.slice(all.lastIndexOf('perfect') + 1); expect(after).toContain('late'); expect(after).not.toContain('early');
+  });
+  it('donne un seul conseil et retient les records', () => {
+    const s = new Stats(); expect(s.advice(true)).toBe('advice.few');
+    s.misses = 4; s.early = 3; expect(s.advice(false)).toBe('advice.early');
+    s.longest = 5; expect(s.records().size).toBe(0); s.longest = 7; expect([...s.records()]).toEqual(['longest']); expect(s.records().size).toBe(0);
   });
 });
 

@@ -29,7 +29,8 @@ export class App implements AppApi {
   crowdModels: CrowdModel[] = placeholderCrowd();
   readonly #effects = new Effects();
   readonly #ball = new THREE.Vector3(); readonly #prevBall = new THREE.Vector3(); readonly #curBall = new THREE.Vector3();
-  readonly #hints: HudHints = { aimedMacaw: -1, offscreenBall: null };
+  readonly #hints: HudHints = { aimedMacaw: -1, offscreenBall: null, playerX: 0.5, playerY: 0.71 };
+  readonly #hip = new THREE.Vector3(); readonly #calm = matchMedia('(prefers-reduced-motion: reduce)');
   readonly #listener = { x: 0, y: 1.6, z: 12, yaw: 0 };
   readonly #save: () => void;
   #venue: Venue = 'copan'; readonly #king = new THREE.Group();
@@ -47,7 +48,7 @@ export class App implements AppApi {
     progress(0.35);
     await this.scenery.loadNear('copan', this.settings.quality);
     progress(0.7);
-    this.bodies = (await loadBodies(this.settings.quality === 'low')) ?? greyBodies;
+    this.bodies = (await loadBodies(this.settings.quality === 'low', () => this.settings.teamPatterns)) ?? greyBodies;
     progress(0.95);
     this.#seat('copan');
     void this.scenery.loadFar(this.settings.quality);
@@ -60,7 +61,7 @@ export class App implements AppApi {
   async start(request: MatchRequest): Promise<void> {
     this.#clear(); this.request = request; this.#ended = false;
     const session = request.kind === 'online' ? request.session : request.kind === 'tutorial' ? this.#tutorial() : new LocalSession({
-      config: { mode: request.mode, assistScale: [this.settings.placementAssist, 1], ...request.config },
+      config: { mode: request.mode, ...request.config, assistScale: [this.settings.placementAssist, 1] },
       seed: (Date.now() ^ (Math.random() * 1e9)) | 0, names: request.names,
       mateLevel: request.mateLevel, foeLevel: request.foeLevel, foeStyle: request.foeStyle,
       autoplay: new URLSearchParams(location.search).has('auto'),
@@ -98,7 +99,7 @@ export class App implements AppApi {
     if (!this.session.online) this.session.paused = paused;
     if (this.parts.controls) this.parts.controls.enabled = !paused;
   }
-  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); void this.scenery.loadNear(this.#venue, this.settings.quality).then(() => this.#seat(this.#venue)); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) this.session.timeScale = this.settings.gameSpeed; }
+  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); void this.scenery.loadNear(this.#venue, this.settings.quality).then(() => this.#seat(this.#venue)); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) { this.session.timeScale = this.settings.gameSpeed; const k = this.session.match.config.assistScale; if (k && !this.#tuto) k[0] = this.settings.placementAssist; } }
 
   #clear(): void {
     if (this.#actors) { this.stage.scene.remove(this.#actors.group); this.#actors = null; }
@@ -123,7 +124,7 @@ export class App implements AppApi {
           const k = e.quality === 'perfect' ? 1 : e.quality === 'good' ? 0.6 : 0.35;
           this.#crowd?.hush(e.atMacaw);
           fx.burst(b.x, b.y, b.z, Math.round(6 + 14 * k), 1.1 + 1.6 * k, 0.16); fx.burst(m.state.players[e.player].x, 0.05, m.state.players[e.player].z, 6, 1.2, 0.3);
-          if (mine) { this.follow.shake(0.35 + 0.5 * k); this.parts.controls?.rumble(0.3 + 0.7 * k, 60 + 90 * k); if (e.quality === 'perfect' && !s.online) this.#slowmo = 0.06; }
+          if (mine) { this.follow.shake(0.35 + 0.5 * k); this.parts.controls?.rumble(0.3 + 0.7 * k, 60 + 90 * k); if (e.quality === 'perfect' && !s.online && !this.#calm.matches) this.#slowmo = 0.06; }
           break;
         }
         case 'bounce': fx.burst(e.x, 0.06, e.z, Math.min(22, 5 + e.speed * 1.4), 0.7 + e.speed * 0.13, 0.26); break;
@@ -156,13 +157,14 @@ export class App implements AppApi {
       const yaw = c && !new URLSearchParams(location.search).has('auto') ? c.yaw : this.#yaw;
       this.follow.update(dt, this.#time, root, yaw, this.#ball, this.settings.wideCamera, this.settings.cameraShake);
       hints.aimedMacaw = me.action === 'charge' && me.charge > 0.55 ? s.match.macawAimed(me, me.yaw) : -1; hints.offscreenBall = this.follow.offscreen(this.#ball);
+      this.#hip.copy(root).setY(root.y + 0.9).project(cam); hints.playerX = (this.#hip.x + 1) / 2; hints.playerY = (1 - this.#hip.y) / 2;
       this.#effects.update(s.paused ? 0 : dt * k, s, this.#ball, cam, this.settings, hints.aimedMacaw >= 0 ? MACAWS[hints.aimedMacaw] : null, k);
       this.#effects.target(this.#tuto?.target ?? null, this.#tuto?.help() ?? false, this.#time);
       const near = Math.max(st.score[0], st.score[1]) >= s.match.pointsToWin - 1 || st.golden;
       const want = Math.min(1, st.rallyTouches * 0.085 + (near ? 0.35 : 0)); this.#tension += (want - this.#tension) * Math.min(1, dt * 1.6);
     } else {
       this.#effects.target(null, false, 0);
-      const a = this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4);
+      const a = this.#calm.matches ? 0 : this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4);
     }
     this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; this.#listener.yaw = c?.yaw ?? 0;
     this.#crowd?.update(dt, this.#tension);

@@ -5,10 +5,13 @@ import { activeTutorial } from '../solo/tutorial.ts';
 import { h, svg } from './dom.ts';
 import { t, type Key } from './i18n/index.ts';
 import { actionLabel, moveLabel } from './keys.ts';
+import { timing } from './timing.ts';
 import { MATCH_TICKS_PER_SECOND, clock } from './time.ts';
 
-const ARC = 62;
-const ARC_LEN = Math.PI * ARC;
+/** Deux crochets autour du joueur : ils se lisent du coin de l'œil sans le couvrir, ni lui ni l'allée. */
+const BRACKETS = ['M-74 52A90.4 90.4 0 0 1-74-52', 'M74 52A90.4 90.4 0 0 0 74-52'] as const;
+const GEMS = ['M-62-76-54-66-62-56-70-66Z', 'M62-76 70-66 62-56 54-66Z'] as const;
+const TURN_SECONDS = 7;
 
 export interface Hud {
   readonly el: HTMLElement;
@@ -17,6 +20,8 @@ export interface Hud {
   frame(dt: number, session: GameSession, hints: HudHints, device: 'keyboard' | 'gamepad' | 'touch'): void;
   events(events: readonly MatchEvent[], session: GameSession): void;
   say(text: string, seconds?: number): void;
+  /** Réécrit les libellés fixes après un changement de langue. */
+  relabel(): void;
 }
 
 /** N'écrit dans le DOM que si la valeur a changé. */
@@ -46,18 +51,21 @@ export function createHud(app: AppApi): Hud {
     stamina, h('i', { attrs: { style: `left:${(PLAYERS.stamina.tiredBelow / PLAYERS.stamina.max) * 100}%` } }));
   const arrow = h('div', { class: 'pz-arrow', hidden: true });
   arrow.append(svg('svg', { viewBox: '0 0 40 40', 'aria-hidden': 'true' }, svg('path', { d: 'M20 3 34 30H26V37H14V30H6Z' })));
-  const arcFill = svg('path', { class: 'fill', d: `M${70 - ARC} 76a${ARC} ${ARC} 0 0 1 ${ARC * 2} 0`, 'stroke-dasharray': `${ARC_LEN} ${ARC_LEN}` });
+  const fills = BRACKETS.map((d) => svg('path', { class: 'fill', d, pathLength: 1, 'stroke-dasharray': '1 1' }));
   const arc = h('div', { class: 'pz-arc', hidden: true });
-  arc.append(svg('svg', { viewBox: '0 0 140 84', 'aria-hidden': 'true' },
-    svg('path', { class: 'rail', d: `M${70 - ARC} 76a${ARC} ${ARC} 0 0 1 ${ARC * 2} 0` }), arcFill,
-    svg('path', { class: 'gem', d: 'M70 22 80 32 70 42 60 32Z' })));
-  const el = h('div', { class: 'pz-hud', hidden: true }, board, banner, prompt, lesson, subtitle, arrow, arc, staminaBar);
+  arc.append(svg('svg', { viewBox: '-100 -80 200 160', 'aria-hidden': 'true' },
+    ...BRACKETS.map((d) => svg('path', { class: 'rail', d })), ...fills, ...GEMS.map((d) => svg('path', { class: 'gem', d }))));
+  const feel = h('div', { class: 'pz-feel', attrs: { role: 'status' } });
+  const turn = h('div', { class: 'pz-turn', attrs: { role: 'status' }, hidden: true });
+  const el = h('div', { class: 'pz-hud', hidden: true }, board, lesson, staminaBar, turn, banner, prompt, subtitle, arrow, arc, feel);
 
+  let feelLeft = 0; let lastReason = '';
   let bannerLeft = 0; let subLeft = 0; let dotState = -1; let golden = false; let lastStamina = -1; let lastArc = -1; let lessonState = -1;
-  let pointsToWin = 0;
+  let pointsToWin = 0; let shownDevice = ''; let turnLeft = TURN_SECONDS; let matchPoint = false;
+  let current: { request: MatchRequest; session: GameSession } | null = null;
 
   function show(a: string, b = '', seconds = 2.2, tone = ''): void {
-    big.textContent = a; small.textContent = b; banner.className = `pz-banner on ${tone}`; bannerLeft = seconds;
+    big.textContent = a; small.textContent = b; banner.className = `pz-banner on ${tone}`; bannerLeft = seconds; matchPoint = false;
   }
   function sub(key: Key, vars?: Record<string, string>): void {
     if (!app.settings.subtitles) return;
@@ -69,34 +77,51 @@ export function createHud(app: AppApi): Hud {
     for (let i = 0; i < max; i++) into.children[i].classList.toggle('on', i < n);
   }
 
+  function relabel(): void {
+    if (!current) return;
+    subtitle.classList.remove('on');
+    const { request, session } = current; const me = session.match.state.players[session.localId]; const n = session.match.playersPerTeam;
+    mine.name.textContent = t('hud.us');
+    const foe = session.names[(me.team === 0 ? 1 : 0) * n] ?? '';
+    theirs.name.textContent = request.kind === 'tutorial' ? t('level.villager') : request.kind === 'local' && request.rival ? t(`rival.${request.rival}.short`)
+      : n === 1 && foe && session.online ? foe : t(n === 1 ? 'name.foe' : 'hud.them');
+    staminaBar.setAttribute('aria-label', t('hud.stamina')); turn.textContent = t('hud.turn');
+  }
+
   return {
-    el,
+    el, relabel,
     say: (s, seconds = 2.4) => show(s, '', seconds),
     start(request, session) {
-      const s = session.match.state; const me = s.players[session.localId]; const n = session.match.playersPerTeam;
-      el.hidden = false; golden = s.golden; bannerLeft = subLeft = 0.01; dotState = lastStamina = lastArc = lessonState = -1;
+      const s = session.match.state; const me = s.players[session.localId]; current = { request, session };
+      el.hidden = false; golden = s.golden; bannerLeft = subLeft = feelLeft = 0.01; lastReason = ''; dotState = lastStamina = lastArc = lessonState = -1;
       pointsToWin = session.match.pointsToWin;
       const tutorial = request.kind === 'tutorial';
-      mine.name.textContent = t('hud.us');
-      const foe = session.names[(me.team === 0 ? 1 : 0) * n] ?? '';
-      theirs.name.textContent = tutorial ? t('level.villager') : request.kind === 'local' && request.rival ? t(`rival.${request.rival}.short`) : n === 1 && foe ? foe : t('hud.them');
+      relabel();
       mine.el.dataset.team = String(me.team); theirs.el.dataset.team = String(me.team === 0 ? 1 : 0);
       el.classList.toggle('patterns', app.settings.teamPatterns);
-      staminaBar.setAttribute('aria-label', t('hud.stamina'));
       board.hidden = tutorial; lesson.hidden = !tutorial;
       if (!tutorial) sub('sub.trumpets');
     },
-    stop() { el.hidden = true; },
+    stop() { el.hidden = true; current = null; },
     frame(dt, session, hints, device) {
       const m = session.match; const s = m.state; const me = s.players[session.localId]; const foe = me.team === 0 ? 1 : 0;
       el.classList.toggle('patterns', app.settings.teamPatterns);
       if (bannerLeft > 0 && (bannerLeft -= dt) <= 0) banner.classList.remove('on');
+      // « Balle de match » s'efface dès que la balle est en l'air.
+      if (matchPoint && bannerLeft > 0 && (s.tossed || s.phase === 'rally')) bannerLeft = 0.001;
       if (subLeft > 0 && (subLeft -= dt) <= 0) subtitle.classList.remove('on');
+
+      if (feelLeft > 0 && (feelLeft -= dt) <= 0) feel.className = 'pz-feel';
+
+      if (device !== shownDevice) { shownDevice = device; el.dataset.device = device; }
+      // Conseil unique ; la feuille de style ne le montre qu'en portrait.
+      if (turnLeft > 0 && device === 'touch' && el.clientHeight > el.clientWidth) turnLeft -= dt;
+      turn.hidden = turnLeft <= 0 || device !== 'touch';
 
       const tuto = activeTutorial();
       if (tuto) {
         const state = tuto.step * 1000 + tuto.count * 10 + tuto.goal;
-        if (state !== lessonState) { lessonState = state; dots(lessonDots, tuto.count, tuto.goal); lesson.dataset.step = `${tuto.step}/6`; }
+        if (state !== lessonState) { lessonState = state; dots(lessonDots, tuto.count, tuto.stepId === 'match' ? 0 : tuto.goal); lesson.dataset.step = `${tuto.step}/6`; }
         setLesson(tuto.praised && tuto.count === 0 ? t('tuto.res.good') : tuto.text().replace('{move}', moveLabel(app.settings))
           .replace('{strike}', actionLabel(app.settings, 'strike')).replace('{dive}', actionLabel(app.settings, 'dive')));
         board.hidden = tuto.stepId !== 'match';
@@ -112,8 +137,8 @@ export function createHud(app: AppApi): Hud {
       if (s.golden && !golden) { golden = true; show(t('hud.golden'), t('hud.golden.why'), 3); }
 
       let p = '';
-      if (s.phase === 'serve' && s.server === session.localId) {
-        const key = device === 'touch' ? t('touch.strike') : device === 'gamepad' ? t('pad.strike') : actionLabel(app.settings, 'strike');
+      if (s.phase === 'serve' && s.server === session.localId && (!tuto || tuto.stepId === 'match')) {
+        const key = device === 'touch' ? t('touch.press') : device === 'gamepad' ? t('pad.strike') : actionLabel(app.settings, 'strike');
         p = s.tossed ? t('hud.hit') : t('hud.toss', { key });
       }
       setPrompt(p); prompt.classList.toggle('on', p !== '');
@@ -124,8 +149,9 @@ export function createHud(app: AppApi): Hud {
         staminaBar.setAttribute('aria-valuenow', String(st)); staminaBar.classList.toggle('tired', me.stamina < PLAYERS.stamina.tiredBelow);
       }
       const c = me.action === 'charge' ? Math.max(0.01, Math.round(me.charge * 100) / 100) : 0;
-      if (c !== lastArc) { lastArc = c; arc.hidden = c === 0; arcFill.setAttribute('stroke-dashoffset', String(ARC_LEN * (1 - c))); arc.classList.toggle('full', c >= 1); }
+      if (c !== lastArc) { lastArc = c; arc.hidden = c === 0; for (const f of fills) f.setAttribute('stroke-dashoffset', String(1 - c)); arc.classList.toggle('full', c >= 1); }
       arc.classList.toggle('aimed', hints.aimedMacaw >= 0);
+      if (c > 0) { arc.style.left = `${(Math.min(0.82, Math.max(0.18, hints.playerX)) * 100).toFixed(1)}%`; arc.style.top = `${(Math.min(0.8, Math.max(0.35, hints.playerY)) * 100).toFixed(1)}%`; }
 
       const a = hints.offscreenBall;
       const showArrow = a !== null && (s.phase === 'rally' || s.tossed) && Math.abs(s.ball.z) < BACK_Z;
@@ -133,22 +159,25 @@ export function createHud(app: AppApi): Hud {
       if (showArrow) {
         const w = el.clientWidth; const hh = el.clientHeight;
         // Au tactile, la flèche reste au-dessus des pouces.
-        const y = Math.min(hh / 2 - Math.cos(a) * (hh * 0.5 - 84), device === 'touch' ? hh * 0.56 : hh);
+        const y = Math.min(Math.max(hh > w ? hh * 0.3 : Math.min(150, hh * 0.36), hh / 2 - Math.cos(a) * (hh * 0.5 - 84)), device === 'touch' ? hh * 0.56 : hh);
         arrow.style.transform = `translate(${w / 2 + Math.sin(a) * (w * 0.5 - 56)}px, ${y}px) rotate(${a}rad)`;
       }
     },
     events(events, session) {
       const m = session.match; const me = m.state.players[session.localId]; const tuto = activeTutorial();
       for (const e of events) {
+        const f = timing(e, m.state, me.id);
+        if (f) { feel.textContent = t(`feel.${f}`); feel.className = `pz-feel on ${f}`; feelLeft = 1.1; }
         if (e.type === 'point' && (!tuto || tuto.stepId === 'match')) {
-          const won = e.team === me.team;
+          const won = e.team === me.team; lastReason = t(`reason.${e.reason}`);
           show(t(won ? 'hud.point.us' : 'hud.point.them', { n: e.points }), t(`reason.${e.reason}`), 2.4, won ? 'good' : 'bad');
           sub(e.reason === 'macaw' ? 'sub.explode' : won ? 'sub.cheer' : 'sub.groan');
         } else if (e.type === 'replay' && !tuto) show(t('hud.replay'));
+        else if (e.type === 'over') show(t(e.winner === me.team ? 'end.won' : 'end.lost'), lastReason, 9, e.winner === me.team ? 'good' : 'bad');
         else if (e.type === 'call' && e.player !== me.id && m.state.players[e.player].team === me.team) sub('sub.call', { name: session.names[e.player] ?? '' });
         else if (e.type === 'serve' && !tuto) {
           const s = m.state.score; const us = s[me.team] === pointsToWin - 1; const them = s[me.team === 0 ? 1 : 0] === pointsToWin - 1;
-          if (us || them) { show(t('hud.matchPoint'), t(us && them ? 'hud.matchPoint.both' : us ? 'hud.matchPoint.us' : 'hud.matchPoint.them'), 2.6); sub('sub.hush'); }
+          if (us || them) { show(t('hud.matchPoint'), t(us && them ? 'hud.matchPoint.both' : us ? 'hud.matchPoint.us' : 'hud.matchPoint.them'), 2.6); matchPoint = true; sub('sub.hush'); }
         }
       }
     },

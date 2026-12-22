@@ -61,6 +61,9 @@ export interface HudHints {
   aimedMacaw: number;
   /** Écart angulaire balle/caméra pour la flèche hors champ, ou null si visible. Radians, 0 = devant. */
   offscreenBall: number | null;
+  /** Hanches du joueur local à l'écran, de 0 à 1 depuis le coin haut gauche. */
+  playerX: number;
+  playerY: number;
 }
 
 /** Réalisé par packages/client/src/ui/index.ts : `export function createUi(root: HTMLElement, app: AppApi): Ui` */

@@ -7,8 +7,10 @@ import type { Ctx } from './context.ts';
 
 /** Choix gardés d'une ouverture à l'autre. */
 const setup: { mode: ModeName; venue: Venue; ambience: Ambience; foe: BotLevel; mate: BotLevel } = {
-  mode: 'quick', venue: 'copan', ambience: 'dawn', foe: 'warrior', mate: 'warrior',
+  mode: 'quick', venue: 'copan', ambience: 'dawn', foe: 'villager', mate: 'warrior',
 };
+/** Prochain adversaire conseillé, après le didacticiel ou une victoire. */
+export function suggestLevel(foe: BotLevel): void { setup.foe = foe; }
 const levels = () => BOT_LEVELS.map((v) => ({ value: v, label: t(`level.${v}`), note: t(`level.${v}.note`) }));
 
 export function quickPage(ctx: Ctx): HTMLElement {
