@@ -36,7 +36,7 @@ export class Merger {
       const s = list[i]; let t = map[s];
       if (t < 0) {
         map[s] = t = this.#pos.length / 3; V.fromBufferAttribute(a.position, s).applyMatrix4(m); this.#pos.push(V.x, V.y, V.z); V.fromBufferAttribute(a.normal, s).applyMatrix3(N).normalize(); this.#nor.push(V.x * 32767, V.y * 32767, V.z * 32767, 0);
-        this.#uv.push(a.uv ? a.uv.getX(s) : 0, a.uv ? a.uv.getY(s) : 0); this.#col.push(byte((c ? c.getX(s) : 1) * r), byte((c ? c.getY(s) : 1) * gr), byte((c ? c.getZ(s) : 1) * b), 255);
+        this.#uv.push(a.uv ? a.uv.getX(s) : 0, a.uv ? a.uv.getY(s) : 0); this.#col.push(byte((c ? c.getX(s) : 1) * r), byte((c ? c.getY(s) : 1) * gr), byte((c ? c.getZ(s) : 1) * b), c && c.itemSize === 4 ? byte(c.getW(s)) : 255);
       }
       this.#idx.push(t);
     }

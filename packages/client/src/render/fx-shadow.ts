@@ -1,0 +1,58 @@
+// Ombres du soleil en trois cartes de taille fixe : près de la caméra (chaque image), terrain (une image sur deux), vallée (au changement).
+import * as THREE from 'three/webgpu';
+import { Fn, If, float, mix, shadowPositionWorld, smoothstep, texture, uniform, vec2 } from 'three/tsl';
+
+type F = THREE.Node<'float'>; type V3 = THREE.Node<'vec3'>;
+const SIZE = 2048; const BACK = 90;
+/** Calques de projection : ce qui bouge ou borde le terrain, puis la vallée. */
+export const LOCAL = 3; export const REMOTE = 4;
+
+/** Neuf lectures filtrées, sans tirage aléatoire : bord doux et régulier, aucun grain. */
+const soft = Fn(({ depthTexture, shadowCoord }: { depthTexture: THREE.DepthTexture; shadowCoord: V3 }) => {
+  const p = shadowCoord.xy.mul(SIZE).add(0.5); const base = p.floor(); const s = p.sub(base); const b = base.sub(0.5);
+  const ux = [float(4).sub(s.x.mul(3)), float(7), s.x.mul(3).add(1)]; const x = [float(3).sub(s.x.mul(2)).div(ux[0]).sub(2), s.x.add(3).div(7), s.x.div(ux[2]).add(2)];
+  const uy = [float(4).sub(s.y.mul(3)), float(7), s.y.mul(3).add(1)]; const y = [float(3).sub(s.y.mul(2)).div(uy[0]).sub(2), s.y.add(3).div(7), s.y.div(uy[2]).add(2)];
+  let sum: F = float(0) as unknown as F; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) sum = sum.add((texture(depthTexture, b.add(vec2(x[i], y[j])).div(SIZE)).compare(shadowCoord.z) as unknown as F).mul(ux[i].mul(uy[j]))) as unknown as F;
+  return sum.div(144);
+});
+
+/** Carte d'ombre dont la cible existe dès le départ et n'est jamais détruite : ni changement de qualité, ni rayons ne la perdent. */
+class Held extends THREE.ShadowNode {
+  readonly sunlight: THREE.DirectionalLight; readonly tex = new THREE.DepthTexture(SIZE, SIZE); readonly face: THREE.RenderTarget; readonly radius: number; readonly centre = new THREE.Vector3();
+  constructor(radius: number, layer: number, bias: number, normalBias: number) {
+    const l = new THREE.DirectionalLight(); l.castShadow = true; super(l, l.shadow); this.sunlight = l; this.radius = radius; const s = l.shadow; const c = s.camera;
+    c.left = c.bottom = -radius; c.right = c.top = radius; c.near = 1; c.far = BACK + Math.max(60, radius * 1.6); c.layers.set(layer); c.updateProjectionMatrix();
+    s.mapSize.set(SIZE, SIZE); s.bias = -bias / (c.far - c.near); s.normalBias = normalBias; s.autoUpdate = false; s.needsUpdate = true; (s as unknown as { filterNode: unknown }).filterNode = soft;
+    this.tex.name = `Ombre ${radius} m`; this.tex.compareFunction = THREE.LessEqualCompare; this.face = new THREE.RenderTarget(SIZE, SIZE, { count: 0 }); this.face.depthTexture = this.tex;
+  }
+  setupRenderTarget(): { shadowMap: THREE.RenderTarget; depthTexture: THREE.DepthTexture } { return { shadowMap: this.face, depthTexture: this.tex }; }
+  /** Centre la carte sur un point, calé sur ses pixels pour que les bords ne tremblent pas. */
+  aim(x: number, y: number, z: number, right: THREE.Vector3, up: THREE.Vector3, dir: THREE.Vector3): void {
+    const t = (this.radius * 2) / SIZE; const c = this.centre.set(x, y, z); const a = Math.round(c.dot(right) / t) * t; const b = Math.round(c.dot(up) / t) * t; const d = c.dot(dir);
+    c.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(dir, d); const l = this.sunlight; l.target.position.copy(c); l.position.copy(c).addScaledVector(dir, BACK); l.updateMatrixWorld(); l.target.updateMatrixWorld(); l.shadow.needsUpdate = true;
+  }
+}
+
+export class SunShadow extends THREE.ShadowBaseNode {
+  readonly near = new Held(8.5, LOCAL, 0.02, 0.014); readonly court = new Held(38, LOCAL, 0.05, 0.05); readonly valley = new Held(230, REMOTE, 0.6, 0.35);
+  readonly #at = uniform(new THREE.Vector3()); readonly #dir = uniform(new THREE.Vector3(0, 1, 0)); readonly #right = new THREE.Vector3(); readonly #up = new THREE.Vector3(); readonly #look = new THREE.Vector3(); #tick = 0; #stale = 2;
+
+  setup(builder: THREE.NodeBuilder): THREE.Node {
+    return Fn(() => {
+      this.setupShadowPosition(builder); const p = shadowPositionWorld as unknown as V3; const lit = float(1).toVar(); const d = p.sub(this.#at) as unknown as V3; const r = d.sub(this.#dir.mul(d.dot(this.#dir))).length(); const a = smoothstep(8.4, 7, r).toVar();
+      const inCourt = smoothstep(37, 32, p.sub(vec3c(0, 0, 2)).length()).toVar();
+      If(a.lessThan(1).and(inCourt.greaterThan(0)), () => { lit.assign(mix(float(1), this.court as unknown as F, inCourt)); });
+      If(a.greaterThan(0), () => { lit.assign(mix(lit, this.near as unknown as F, a)); });
+      return lit.mul(this.valley as unknown as F);
+    })() as unknown as THREE.Node;
+  }
+  /** Changement d'heure ou de décor : la vallée sera redessinée. */
+  refresh(): void { this.#stale = 2; }
+  /** `reach` : distance du sujet devant la caméra. */
+  follow(cam: THREE.Camera, dir: THREE.Vector3, reach: number): void {
+    const r = this.#right.set(0, 1, 0).cross(dir).normalize(); const u = this.#up.crossVectors(dir, r); this.#dir.value.copy(dir); const f = cam.getWorldDirection(this.#look); const h = Math.hypot(f.x, f.z) || 1; const k = Math.min(6.2, reach) / h;
+    this.near.aim(cam.position.x + f.x * k, 1, cam.position.z + f.z * k, r, u, dir); this.#at.value.copy(this.near.centre);
+    if (this.#tick++ % 2 === 0) this.court.aim(0, 0, 2, r, u, dir); if (this.#stale > 0) { this.#stale--; this.valley.aim(0, 0, 20, r, u, dir); }
+  }
+}
+const vec3c = (x: number, y: number, z: number): THREE.UniformNode<'vec3', THREE.Vector3> => uniform(new THREE.Vector3(x, y, z));
