@@ -18,6 +18,11 @@
   - matchs entiers : court, complet, duel, village, trois rivaux, didacticiel
   - 60 images/s mesurées en 1080p et en 3024x1964, sans gel au premier match
   - relecture indépendante, corrections, README et captures à jour, puis envoi sur GitHub
+- [ ] **11. Vidéo de démonstration de 30 s**, seulement quand l'étape 10 est finie, sur le modèle de `../Sylvaile/tools/trailer*.mjs` :
+  - images tirées du vrai jeu, avec sa musique : accueil, entrée, frappes, ara touché, point, célébration, titre
+  - version haute qualité 1080p à 60 images/s dans `videos/` (hors dépôt), version légère `docs/trailer.mp4` et aperçu `docs/trailer.gif`
+  - affichée en haut du README, comme pour Sylvaile
+- [ ] **12. Adresse locale pour l'iPhone**, donnée à Camilo une fois tout terminé
 
 ## Ne peut pas être vérifié sans toi
 - [x] Premiers sons écoutés par Camilo : bons, à enrichir (tambours, tension, point marqué)
