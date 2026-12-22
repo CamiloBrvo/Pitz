@@ -24,7 +24,7 @@ export class Stage {
   readonly renderer: THREE.WebGPURenderer;
   readonly camera: THREE.PerspectiveCamera;
   #preset: QualityPreset = 'high'; #settings: Settings; #env: THREE.RenderTarget | null = null;
-  ambience: Ambience = 'dawn';
+  ambience: Ambience = 'dawn'; #built = '';
 
   private constructor(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera, settings: Settings) {
     this.renderer = renderer; this.camera = camera; this.#settings = settings;
@@ -46,7 +46,7 @@ export class Stage {
   get backend(): string { return (this.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL 2'; }
 
   apply(s: Settings): void {
-    this.#settings = s; this.#preset = s.quality; const p = PRESET[s.quality];
+    this.#settings = s; if (this.#built === s.quality) return; this.#built = s.quality; this.#preset = s.quality; const p = PRESET[s.quality];
     this.sun.shadow.mapSize.set(p.shadow, p.shadow); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
     this.#pipe?.dispose(); this.#pipe = null;
     if (p.post) {

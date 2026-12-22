@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu';
 import { MACAWS, sideOf, type MatchEvent, type PlayerInput } from '@pitz/game-core';
 import { Actors, greyBodies, type BodyFactory } from '../render/actors.ts';
+import { audience } from '../render/audience.ts';
+import { Crowd, placeholderCrowd, type CrowdModel } from '../render/crowd.ts';
 import { Effects } from '../render/effects.ts';
 import { FollowCamera } from '../render/follow-camera.ts';
 import { Scenery } from '../render/scenery.ts';
 import { Stage } from '../render/stage.ts';
-import type { AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest, Settings, Ui } from './contracts.ts';
+import type { AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest, Settings, Ui, Venue } from './contracts.ts';
 import { Tutorial } from '../solo/tutorial.ts';
 import { LocalSession } from './local-session.ts';
 
@@ -22,11 +24,14 @@ export class App implements AppApi {
   request: MatchRequest | null = null;
   #actors: Actors | null = null;
   #tuto: Tutorial | null = null;
+  #crowd: Crowd | null = null; #crowdKey = '';
+  crowdModels: CrowdModel[] = placeholderCrowd();
   readonly #effects = new Effects();
   readonly #ball = new THREE.Vector3(); readonly #prevBall = new THREE.Vector3(); readonly #curBall = new THREE.Vector3();
   readonly #hints: HudHints = { aimedMacaw: -1, offscreenBall: null };
   readonly #listener = { x: 0, y: 1.6, z: 12, yaw: 0 };
   readonly #save: () => void;
+  #venue: Venue = 'copan';
   #time = 0; #slowmo = 0; #last = 0; #tension = 0; #yaw = 0; #steps = 0; #ended = false;
   readonly stats = { frame: 0, sim: 0, draw: 0 };
   readonly #read = (o: PlayerInput): void => { this.parts.controls?.read(o); };
@@ -38,6 +43,7 @@ export class App implements AppApi {
     this.stage = await Stage.create(canvas, this.follow.camera, this.settings);
     this.stage.scene.add(this.scenery.group, this.#effects.group);
     await this.scenery.loadNear('copan');
+    this.#seat('copan');
     void this.scenery.loadFar();
     addEventListener('resize', () => this.stage.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.online && !this.#ended) this.pause(true); });
@@ -56,13 +62,21 @@ export class App implements AppApi {
     this.session = session;
     this.#actors = new Actors(session.match, this.bodies); this.stage.scene.add(this.#actors.group);
     this.stage.setAmbience(request.kind === 'tutorial' ? 'dawn' : request.ambience);
-    const venue = request.kind === 'local' ? request.venue : 'copan'; this.scenery.showCity(venue === 'copan'); await this.scenery.loadNear(venue);
+    const venue = request.kind === 'local' ? request.venue : 'copan'; this.scenery.showCity(venue === 'copan'); await this.scenery.loadNear(venue); this.#venue = venue; this.#seat(venue);
     if (this.session !== session) return;
     this.#captureBall(true); this.#yaw = session.match.state.players[session.localId].team === 0 ? 0 : Math.PI;
     this.follow.reset(); this.parts.controls?.reset(this.#yaw); if (this.parts.controls) this.parts.controls.enabled = true;
     this.parts.ui?.matchStarted(request, session);
     this.parts.audio?.setScene('match', request.kind === 'local' ? request.venue : 'copan', this.stage.ambience);
   }
+
+  /** Le public dépend du lieu et de la qualité ; il n'est reconstruit que si l'un des deux change. */
+  #seat(venue: Venue): void {
+    const n = { low: 120, medium: 260, high: 420 }[this.settings.quality]; const key = `${venue}${n}`;
+    if (key === this.#crowdKey) return; this.#crowdKey = key; this.#crowd?.dispose();
+    this.#crowd = new Crowd(this.crowdModels, audience(venue, this.scenery.group, n), { x: 0, z: 0 }); this.stage.scene.add(this.#crowd.group);
+  }
+  reseat(): void { this.#crowdKey = ''; this.#seat(this.#venue); }
 
   #tutorial(): LocalSession {
     const tuto = new Tutorial(() => this.parts.controls?.device ?? 'keyboard'); this.#tuto = tuto;
@@ -76,7 +90,7 @@ export class App implements AppApi {
     if (!this.session.online) this.session.paused = paused;
     if (this.parts.controls) this.parts.controls.enabled = !paused;
   }
-  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) this.session.timeScale = this.settings.gameSpeed; }
+  settingsChanged(): void { this.#save(); this.stage.apply(this.settings); this.#seat(this.#venue); this.parts.audio?.settingsChanged(); if (this.session && !this.session.online) this.session.timeScale = this.settings.gameSpeed; }
 
   #clear(): void {
     if (this.#actors) { this.stage.scene.remove(this.#actors.group); this.#actors = null; }
@@ -99,15 +113,16 @@ export class App implements AppApi {
       switch (e.type) {
         case 'strike': {
           const k = e.quality === 'perfect' ? 1 : e.quality === 'good' ? 0.6 : 0.35;
+          this.#crowd?.hush(e.atMacaw);
           fx.burst(b.x, b.y, b.z, Math.round(6 + 14 * k), 1.1 + 1.6 * k, 0.16); fx.burst(m.state.players[e.player].x, 0.05, m.state.players[e.player].z, 6, 1.2, 0.3);
           if (mine) { this.follow.shake(0.35 + 0.5 * k); this.parts.controls?.rumble(0.3 + 0.7 * k, 60 + 90 * k); if (e.quality === 'perfect' && !s.online) this.#slowmo = 0.06; }
           break;
         }
         case 'bounce': fx.burst(e.x, 0.06, e.z, Math.min(22, 5 + e.speed * 1.4), 0.7 + e.speed * 0.13, 0.26); break;
-        case 'surface': if (e.speed > 2) fx.burst(b.x, b.y - 0.05, b.z, e.what === 'macaw' ? 30 : Math.min(12, e.speed), e.what === 'macaw' ? 3 : 1, 0.22); if (e.what === 'macaw') this.follow.shake(0.7); break;
+        case 'surface': this.#crowd?.hush(false); if (e.speed > 2) fx.burst(b.x, b.y - 0.05, b.z, e.what === 'macaw' ? 30 : Math.min(12, e.speed), e.what === 'macaw' ? 3 : 1, 0.22); if (e.what === 'macaw') this.follow.shake(0.7); break;
         case 'dive': { const p = m.state.players[e.player]; fx.burst(p.x, 0.08, p.z, 10, 1.6, 0.4); break; }
-        case 'point': this.#actors!.pointScored(e.team, m, this.#time); break;
-        case 'serve': this.#captureBall(true); if (!s.online || true) this.parts.controls?.reset(this.#yaw); break;
+        case 'point': this.#crowd?.cheer(e.macaw >= 0 ? 1.3 : 0.6 + Math.min(0.5, this.#tension * 0.6)); this.#crowd?.hush(false); this.#actors!.pointScored(e.team, m, this.#time); break;
+        case 'serve': this.#crowd?.hush(false); this.#captureBall(true); if (!s.online || true) this.parts.controls?.reset(this.#yaw); break;
         case 'over': this.#ended = true; this.parts.ui?.matchEnded(this.request!, s); if (this.parts.controls) this.parts.controls.enabled = false; break;
       }
     }
@@ -142,6 +157,7 @@ export class App implements AppApi {
       const a = this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4);
     }
     this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; this.#listener.yaw = c?.yaw ?? 0;
+    this.#crowd?.update(dt, this.#tension);
     this.parts.audio?.frame(dt, s, this.#tension, this.#listener);
     this.parts.ui?.frame(dt, s, hints);
     const t1 = performance.now(); this.stats.sim += (t1 - t0 - this.stats.sim) * 0.05;

@@ -3,22 +3,52 @@ import { ALLEY_Z, BACK_Z, SLOPE_X } from '@pitz/game-core';
 import type { Venue } from '../app/contracts.ts';
 import type { Role, Spot } from './crowd.ts';
 
+const G = 1; const X0 = -24; const Z0 = -40; const NX = 48; const NZ = 80;
+/** Surfaces horizontales du décor, rangées par case de 1 m : trouver un appui coûte quelques triangles. */
+class Floor {
+  readonly #cells: number[][] = Array.from({ length: NX * NZ }, () => []);
+  readonly #t: number[] = [];
+  constructor(root: THREE.Object3D) {
+    const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3(); const n = new THREE.Vector3(); const e = new THREE.Vector3();
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh) return; const pos = m.geometry.attributes.position; const ix = m.geometry.index; const count = ix ? ix.count : pos.count;
+      for (let i = 0; i < count; i += 3) {
+        a.fromBufferAttribute(pos, ix ? ix.getX(i) : i).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(pos, ix ? ix.getX(i + 1) : i + 1).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(pos, ix ? ix.getX(i + 2) : i + 2).applyMatrix4(m.matrixWorld);
+        n.subVectors(b, a).cross(e.subVectors(c, a)); const l = n.length(); if (l < 1e-7 || n.y / l < 0.9) continue;
+        const x0 = Math.max(0, Math.floor((Math.min(a.x, b.x, c.x) - X0) / G)); const x1 = Math.min(NX - 1, Math.floor((Math.max(a.x, b.x, c.x) - X0) / G));
+        const z0 = Math.max(0, Math.floor((Math.min(a.z, b.z, c.z) - Z0) / G)); const z1 = Math.min(NZ - 1, Math.floor((Math.max(a.z, b.z, c.z) - Z0) / G));
+        if (x0 > x1 || z0 > z1) continue; const k = this.#t.length; this.#t.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+        for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.#cells[z * NX + x].push(k);
+      }
+    });
+  }
+  /** Appui le plus haut sous `top`, ou null. */
+  at(x: number, z: number, top: number): number | null {
+    const cx = Math.floor((x - X0) / G); const cz = Math.floor((z - Z0) / G); if (cx < 0 || cz < 0 || cx >= NX || cz >= NZ) return null;
+    const t = this.#t; let best: number | null = null;
+    for (const k of this.#cells[cz * NX + cx]) {
+      const d = (t[k + 5] - t[k + 8]) * (t[k] - t[k + 6]) + (t[k + 6] - t[k + 3]) * (t[k + 2] - t[k + 8]); if (Math.abs(d) < 1e-9) continue;
+      const u = ((t[k + 5] - t[k + 8]) * (x - t[k + 6]) + (t[k + 6] - t[k + 3]) * (z - t[k + 8])) / d; const v = ((t[k + 8] - t[k + 2]) * (x - t[k + 6]) + (t[k] - t[k + 6]) * (z - t[k + 8])) / d;
+      if (u < 0 || v < 0 || u + v > 1) continue; const y = u * t[k + 1] + v * t[k + 4] + (1 - u - v) * t[k + 7]; if (y < top && (best === null || y > best)) best = y;
+    }
+    return best;
+  }
+}
+
 /**
  * Place le public sur les surfaces réelles du décor (placement ROUGE, PROMPT section 8) :
  * nobles à l'est et à l'ouest, roi au centre est, peuple au nord, prêtres, gardes et musiciens au sud.
  */
 export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, seed = 11): Spot[] {
   let s = seed; const rnd = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const ray = new THREE.Raycaster(); const from = new THREE.Vector3(); const down = new THREE.Vector3(0, -1, 0); const n = new THREE.Vector3();
-  ground.updateMatrixWorld(true);
+  const floor = new Floor(ground);
   const out: Spot[] = [];
   const put = (x: number, z: number, role: Role, seated: boolean, top: number, min = -0.5): boolean => {
-    from.set(x, top, z); ray.set(from, down); const h = ray.intersectObject(ground, true)[0];
-    if (!h || h.point.y < min) return false;
-    if (h.face && n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y < 0.85) return false;
-    for (const o of out) if (Math.abs(o.y - h.point.y) < 0.6 && (o.x - x) ** 2 + (o.z - z) ** 2 < 0.24) return false;
+    const y = floor.at(x, z, top); if (y === null || y < min) return false;
+    for (const o of out) if (Math.abs(o.y - y) < 0.6 && (o.x - x) ** 2 + (o.z - z) ** 2 < 0.24) return false;
     const tz = Math.max(-ALLEY_Z, Math.min(ALLEY_Z, z * 0.7)); const tx = Math.abs(z) > BACK_Z ? x * 0.3 : 0;
-    out.push({ x, y: h.point.y, z, yaw: Math.atan2(tx - x, -(tz - z)), role, seated }); return true;
+    out.push({ x, y, z, yaw: Math.atan2(tx - x, -(tz - z)), role, seated }); return true;
   };
   const fill = (count: number, make: () => [number, number, Role, boolean, number, number?]): void => { const goal = out.length + count; for (let t = 0; t < count * 14 && out.length < goal; t++) put(...make()); };
 
