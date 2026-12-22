@@ -12,6 +12,9 @@ import type { AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest
 import { Tutorial } from '../solo/tutorial.ts';
 import { LocalSession } from './local-session.ts';
 
+/** ?auto=1 : un bot joue à la place de l'humain. */
+const AUTO = new URLSearchParams(location.search).has('auto');
+
 export interface Parts { ui: Ui | null; controls: Controls | null; audio: AudioEngine | null }
 
 export class App implements AppApi {
@@ -64,7 +67,7 @@ export class App implements AppApi {
       config: { mode: request.mode, ...request.config, assistScale: [this.settings.placementAssist, 1] },
       seed: (Date.now() ^ (Math.random() * 1e9)) | 0, names: request.names,
       mateLevel: request.mateLevel, foeLevel: request.foeLevel, foeStyle: request.foeStyle,
-      autoplay: new URLSearchParams(location.search).has('auto'),
+      autoplay: AUTO,
     });
     session.timeScale = this.settings.gameSpeed;
     this.session = session;
@@ -123,7 +126,6 @@ export class App implements AppApi {
         case 'strike': {
           const k = e.quality === 'perfect' ? 1 : e.quality === 'good' ? 0.6 : 0.35;
           this.#crowd?.hush(e.atMacaw);
-          fx.burst(b.x, b.y, b.z, Math.round(6 + 14 * k), 1.1 + 1.6 * k, 0.16); fx.burst(m.state.players[e.player].x, 0.05, m.state.players[e.player].z, 6, 1.2, 0.3);
           if (mine) { this.follow.shake(0.35 + 0.5 * k); this.parts.controls?.rumble(0.3 + 0.7 * k, 60 + 90 * k); if (e.quality === 'perfect' && !s.online && !this.#calm.matches) this.#slowmo = 0.06; }
           break;
         }
@@ -154,7 +156,7 @@ export class App implements AppApi {
       const st = s.match.state; this.#ball.lerpVectors(this.#prevBall, this.#curBall, s.alpha).add(s.ballOffset as THREE.Vector3);
       this.#actors!.update(s.match, s.alpha, s.paused ? 0 : dt * k, this.#time, this.#ball);
       const me = st.players[s.localId]; const root = this.#actors!.list[s.localId].root.position;
-      const yaw = c && !new URLSearchParams(location.search).has('auto') ? c.yaw : this.#yaw;
+      const yaw = c && !AUTO ? c.yaw : this.#yaw;
       this.follow.update(dt, this.#time, root, yaw, this.#ball, this.settings.wideCamera, this.settings.cameraShake);
       hints.aimedMacaw = me.action === 'charge' && me.charge > 0.55 ? s.match.macawAimed(me, me.yaw) : -1; hints.offscreenBall = this.follow.offscreen(this.#ball);
       this.#hip.copy(root).setY(root.y + 0.9).project(cam); hints.playerX = (this.#hip.x + 1) / 2; hints.playerY = (1 - this.#hip.y) / 2;

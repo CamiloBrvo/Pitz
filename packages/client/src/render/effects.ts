@@ -1,32 +1,39 @@
 import * as THREE from 'three/webgpu';
-import { attribute, color, float, instanceIndex, length, mix, positionLocal, smoothstep, uniform, uv, vec3, vec4 } from 'three/tsl';
+import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, positionLocal, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
+import { ALLEY_X, ALLEY_Z, SLOPE_ANGLE, SLOPE_X, slopeHeight } from '@pitz/game-core';
+import { hits, steps } from './actors.ts';
 import { DT, PHYSICS, Path, halfAt, type GameSessionLike } from './session-like.ts';
 import type { Settings } from '../app/contracts.ts';
 
-const N = 260;
+const N = 260; const UP = new THREE.Vector3(0, 1, 0);
+/** Prochain point de chute prévu, lu par la caméra. Une seule partie à la fois. */
+export const landing = { x: 0, z: 0, t: 0, known: false };
 
 /** Poussière : un seul maillage instancié, tableau circulaire. */
 class Dust {
   readonly mesh: THREE.InstancedMesh;
   readonly #vel = new Float32Array(N * 3); readonly #pos = new Float32Array(N * 3); readonly #age = new Float32Array(N).fill(9); readonly #life = new Float32Array(N).fill(1); readonly #size = new Float32Array(N);
-  readonly #fade: THREE.InstancedBufferAttribute;
+  readonly #fade: THREE.InstancedBufferAttribute; readonly #tint: THREE.InstancedBufferAttribute;
   #n = 0; readonly #m = new THREE.Matrix4(); readonly #s = new THREE.Vector3(); readonly #p = new THREE.Vector3();
   constructor() {
     const g = new THREE.PlaneGeometry(1, 1);
     this.#fade = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); this.#fade.setUsage(THREE.DynamicDrawUsage); g.setAttribute('fade', this.#fade);
+    this.#tint = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); this.#tint.setUsage(THREE.DynamicDrawUsage); g.setAttribute('tint', this.#tint);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     const d = length(uv().sub(0.5)).mul(2);
-    m.colorNode = color(0xd9bd94); m.opacityNode = smoothstep(1, 0.1, d).mul(attribute<'float'>('fade', 'float')).mul(0.42);
+    const gold = attribute<'float'>('tint', 'float');
+    // Poussière mate et floue, ou éclat doré plus net pour une frappe parfaite.
+    m.colorNode = mix(color(0xd9bd94), color(0xff9a1f).mul(1.5), gold); m.opacityNode = smoothstep(1, mix(float(0.1), float(0.65), gold), d).mul(attribute<'float'>('fade', 'float')).mul(mix(float(0.42), float(0.95), gold));
     this.mesh = new THREE.InstancedMesh(g, m, N); this.mesh.frustumCulled = false; this.mesh.renderOrder = 3;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.#s.setScalar(0); for (let i = 0; i < N; i++) this.mesh.setMatrixAt(i, this.#m.makeScale(0, 0, 0));
   }
-  burst(x: number, y: number, z: number, n: number, speed: number, size: number): void {
+  burst(x: number, y: number, z: number, n: number, speed: number, size: number, gold = 0): void {
     for (let i = 0; i < n; i++) {
       const k = this.#n; this.#n = (k + 1) % N; const a = Math.random() * 6.283; const r = speed * (0.3 + Math.random() * 0.7); const j = k * 3;
       this.#pos[j] = x; this.#pos[j + 1] = y; this.#pos[j + 2] = z;
       this.#vel[j] = Math.cos(a) * r; this.#vel[j + 1] = Math.random() * speed * 0.55; this.#vel[j + 2] = Math.sin(a) * r;
-      this.#age[k] = 0; this.#life[k] = 0.45 + Math.random() * 0.75; this.#size[k] = size * (0.6 + Math.random() * 0.8);
+      this.#age[k] = 0; this.#life[k] = 0.45 + Math.random() * 0.75; this.#size[k] = size * (0.6 + Math.random() * 0.8); this.#tint.array[k] = gold; if (gold > 0) { this.#life[k] *= 0.6; this.#vel[j + 1] = (Math.random() - 0.3) * speed; }
     }
   }
   update(dt: number, cam: THREE.Camera): void {
@@ -35,10 +42,39 @@ class Dust {
       const u = (this.#age[i] += dt) / this.#life[i]; const j = i * 3;
       if (u >= 1) { if (this.#fade.array[i] !== 0) { this.#fade.array[i] = 0; this.mesh.setMatrixAt(i, this.#m.makeScale(0, 0, 0)); } continue; }
       for (let c = 0; c < 3; c++) { this.#vel[j + c] *= drag; this.#pos[j + c] += this.#vel[j + c] * dt; }
-      this.#fade.array[i] = (1 - u) * (1 - u); this.#s.setScalar(this.#size[i] * (0.5 + u * 1.7));
+      this.#fade.array[i] = (1 - u) * (1 - u); this.#s.setScalar(this.#size[i] * (this.#tint.array[i] > 0 ? 1.1 - u * 0.7 : 0.5 + u * 1.7));
       this.mesh.setMatrixAt(i, this.#m.compose(this.#p.fromArray(this.#pos, j), cam.quaternion, this.#s));
     }
-    this.mesh.instanceMatrix.needsUpdate = true; this.#fade.needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = true; this.#fade.needsUpdate = true; this.#tint.needsUpdate = true;
+  }
+}
+
+/** Éclat de frappe. La forme change avec la qualité, pas seulement la couleur : rayons et anneau plein, anneau brisé, ou simple bouffée. */
+class Flash {
+  readonly mesh: THREE.Mesh; readonly #age = uniform(9); readonly #perfect = uniform(0); readonly #good = uniform(0); readonly #poor = uniform(0); readonly #turn = uniform(0); #x = 0; #y = 0; #z = 0;
+  constructor() {
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false }); const p = uv().sub(0.5).mul(2); const r = length(p); const a = atan(p.y, p.x).add(this.#turn);
+    const u = this.#age; const out = float(1).sub(float(1).sub(u).pow(3)); const fade = float(1).sub(u).pow(1.4);
+    const edge = r.sub(out.mul(0.5).add(0.06)).abs(); const thin = float(0.05).sub(u.mul(0.036));
+    const ring = smoothstep(thin, thin.mul(0.35), edge);
+    // Gerbe : traits inégaux, tous hors de l'anneau, qui s'effilent en s'éloignant.
+    const uneven = sin(a.mul(3).add(0.8)).mul(0.14).add(sin(a.mul(5)).mul(0.1)).add(0.84); const tip = out.mul(uneven); const root = out.mul(0.56).add(0.08); const along = r.sub(root).div(tip.sub(root).max(0.02));
+    const rays = smoothstep(along.mul(0.09).add(0.86), 0.985, cos(a.mul(6)).abs()).mul(smoothstep(0, 0.08, along)).mul(smoothstep(1, 0.75, along));
+    const core = smoothstep(0.2, 0.04, r).mul(smoothstep(0.22, 0, u)).mul(0.8);
+    const broken = ring.mul(smoothstep(-0.1, 0.25, cos(a.mul(3))));
+    const lobes = sin(a.mul(5)).mul(0.08).add(sin(a.mul(3).add(1.7)).mul(0.1)); const puff = smoothstep(out.mul(0.75).add(lobes).add(0.12), out.mul(0.2), r).mul(0.6);
+    m.colorNode = mix(mix(color(0xff9a1f).mul(1.5), color(0xfff4dc), this.#good), color(0x8d7355), this.#poor);
+    m.opacityNode = max(ring.add(rays).add(core).min(1).mul(this.#perfect), max(broken.mul(0.9).add(core.mul(0.35)).mul(this.#good), puff.mul(this.#poor))).mul(fade);
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); this.mesh.visible = false; this.mesh.renderOrder = 4; this.mesh.frustumCulled = false;
+  }
+  fire(x: number, y: number, z: number, q: string): void {
+    this.#x = x; this.#y = y; this.#z = z; this.#age.value = 0; this.#turn.value = Math.random() * 6; this.#perfect.value = q === 'perfect' ? 1 : 0; this.#good.value = q === 'good' || q === 'dig' ? 1 : 0; this.#poor.value = q === 'poor' ? 1 : 0;
+    this.mesh.scale.setScalar(q === 'perfect' ? 2.3 : q === 'good' ? 1.9 : q === 'dig' ? 1.5 : 1.1); this.mesh.visible = true;
+  }
+  update(dt: number, cam: THREE.Camera): void {
+    if (!this.mesh.visible) return; this.#age.value += dt / (this.#perfect.value > 0 ? 0.36 : 0.28); if (this.#age.value >= 1) { this.mesh.visible = false; return; }
+    // Devant le corps, tourné vers la caméra.
+    const p = this.mesh.position.set(this.#x, this.#y, this.#z); const c = cam.position; const d = Math.max(0.5, p.distanceTo(c)); p.lerp(c, Math.min(0.4, 0.4 / d)); this.mesh.quaternion.copy(cam.quaternion);
   }
 }
 
@@ -48,9 +84,11 @@ export class Effects {
   readonly dust = new Dust();
   readonly #shadow: THREE.Mesh; readonly #marker: THREE.Mesh; readonly #ring: THREE.Mesh; readonly #outline: THREE.Mesh; readonly #macaw: THREE.Mesh;
   readonly #mk = uniform(0); readonly #timing = uniform(0); readonly #shadowK = uniform(1); readonly #macawK = uniform(0);
+  readonly #slope: THREE.Mesh; readonly #slopeK = uniform(0); #slopeOn = false; readonly #flash = [new Flash(), new Flash(), new Flash()]; #hits = hits.count; #steps = steps.count; #heat = 0; readonly #heatU = uniform(0); #slide = 0;
   readonly #path = new Path(220); #next = 0;
   readonly #trail: THREE.InstancedMesh; readonly #hist = new Float32Array(14 * 3); #ti = 0; readonly #trailK = uniform(0);
   readonly #m = new THREE.Matrix4(); readonly #spin = new THREE.Quaternion(); readonly #ax = new THREE.Vector3();
+  readonly #lay = new THREE.Quaternion(); readonly #at = new THREE.Vector3(); readonly #sc = new THREE.Vector3();
   readonly #goal = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 40), new THREE.MeshBasicNodeMaterial({ color: 0x7fe0c0 }));
   readonly land = { x: 0, z: 0, t: 0, on: false };
 
@@ -64,15 +102,21 @@ export class Effects {
     };
     const r = length(uv().sub(0.5)).mul(2);
     const [sh, sm] = flat(1, 1); sm.colorNode = vec3(0.05, 0.025, 0.015); sm.opacityNode = smoothstep(1, 0.15, r).mul(this.#shadowK); this.#shadow = sh;
-    const [mk, mm] = flat(1.1, 2); mm.colorNode = color(0xfff0cf); mm.opacityNode = smoothstep(0.08, 0.03, r.sub(0.86).abs()).add(smoothstep(0.13, 0.08, r)).mul(this.#mk); this.#marker = mk;
-    const [rg, rm] = flat(3.4, 2); const rad = mix(float(0.32), float(0.96), this.#timing); rm.colorNode = color(0xffc56b); rm.opacityNode = smoothstep(0.022, 0.006, r.sub(rad).abs()).mul(this.#mk).mul(0.9); this.#ring = rg;
+    // Trait clair cerné de sombre : lisible sur stuc clair, sur pente rouge et sur terre.
+    const mark = (m: THREE.MeshBasicNodeMaterial, line: ReturnType<typeof float>, halo: ReturnType<typeof float>, tone: number, k: ReturnType<typeof uniform<'float', number>>): void => { m.colorNode = mix(color(0x2a120a), color(tone), line); m.opacityNode = max(line, halo.mul(0.82)).mul(k); };
+    const band = (d: ReturnType<typeof float>, w: number, soft: number): ReturnType<typeof float> => smoothstep(w + soft, w, d.abs()) as unknown as ReturnType<typeof float>; const rr = r as unknown as ReturnType<typeof float>; const f = (n: unknown): ReturnType<typeof float> => n as ReturnType<typeof float>;
+    const [mk, mm] = flat(1.2, 2); mark(mm, f(band(f(rr.sub(0.8)), 0.045, 0.03).add(smoothstep(0.13, 0.09, rr))), f(band(f(rr.sub(0.8)), 0.1, 0.07).add(smoothstep(0.24, 0.12, rr))), 0xfff6df, this.#mk); this.#marker = mk;
+    // L'anneau de moment se referme sur le cercle et s'épaissit à l'approche du rebond.
+    const [rg, rm] = flat(3.6, 2); const rad = mix(float(0.267), float(0.95), this.#timing); const w = mix(float(0.022), float(0.009), this.#timing); const dist = rr.sub(rad).abs(); mark(rm, f(smoothstep(w.add(0.01), w, dist)), f(smoothstep(w.mul(2).add(0.022), w, dist)), 0xffb63d, this.#mk); this.#ring = rg;
+    // Premier choc sur une pente : losange, pour ne pas le confondre avec le point de chute.
+    const [sl, slm] = flat(0.95, 2); const q = uv().sub(0.5).abs(); const dm = f(q.x.add(q.y).mul(2)); mark(slm, f(band(f(dm.sub(0.78)), 0.05, 0.03).add(smoothstep(0.16, 0.1, dm))), f(band(f(dm.sub(0.78)), 0.11, 0.07).add(smoothstep(0.28, 0.14, dm))), 0xfff6df, this.#slopeK); this.#slope = sl;
     const om = new THREE.MeshBasicNodeMaterial({ color: 0xfff3d8, side: THREE.BackSide }); this.#outline = new THREE.Mesh(new THREE.SphereGeometry(PHYSICS.ball.radius * 1.22, 20, 14), om); this.ball.add(this.#outline);
     const am = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false }); am.colorNode = color(0xffd98a); am.opacityNode = smoothstep(0.1, 0.02, r.sub(0.8).abs()).mul(this.#macawK);
     this.#macaw = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), am); this.#macaw.renderOrder = 5;
-    const tm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); tm.positionNode = positionLocal; tm.colorNode = vec4(0.95, 0.8, 0.58, 1); tm.opacityNode = float(instanceIndex).div(14).mul(this.#trailK);
-    this.#trail = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), tm, 14); this.#trail.frustumCulled = false; this.#trail.renderOrder = 2;
+    const tm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); tm.positionNode = positionLocal; tm.colorNode = mix(vec3(0.95, 0.82, 0.62), vec3(1.7, 1.05, 0.32), this.#heatU); tm.opacityNode = float(instanceIndex).add(1).div(14).pow(1.5).mul(smoothstep(13.5, 10.5, float(instanceIndex))).mul(this.#trailK);
+    this.#trail = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 10, 8), tm, 14); this.#trail.frustumCulled = false; this.#trail.renderOrder = 2;
     this.#goal.visible = false;
-    this.group.add(this.#goal, this.ball, this.#shadow, this.#marker, this.#ring, this.#macaw, this.#trail, this.dust.mesh);
+    this.group.add(this.#goal, this.ball, this.#shadow, this.#marker, this.#ring, this.#slope, this.#macaw, this.#trail, this.dust.mesh); for (const f of this.#flash) this.group.add(f.mesh);
   }
 
   /** Repère du didacticiel : à plat au sol, face à l'allée en hauteur. */
@@ -88,25 +132,61 @@ export class Effects {
     const w = this.#ax.set(b.wx, b.wy, b.wz); const wl = w.length();
     if (wl > 0.01 && !s.paused) this.ball.quaternion.premultiply(this.#spin.setFromAxisAngle(w.divideScalar(wl), wl * dt));
     this.#outline.visible = set.ballOutline;
-    const g = 0; this.#shadow.position.set(ball.x, 0.012 + g, ball.z); const h = Math.max(0, ball.y - 0.1);
+    const ax = Math.abs(ball.x); const onSlope = ax > ALLEY_X && Math.abs(ball.z) < ALLEY_Z; const g = onSlope ? slopeHeight(Math.min(ax, SLOPE_X)) : 0;
+    this.#shadow.position.set(ball.x, g + (onSlope ? 0.06 : 0.012), ball.z); this.#shadow.rotation.z = onSlope ? Math.sign(ball.x) * SLOPE_ANGLE : 0; const h = Math.max(0, ball.y - g - 0.1);
     this.#shadow.scale.setScalar(0.34 + h * 0.13); this.#shadowK.value = Math.max(0.16, 0.72 - h * 0.12);
-    this.#shadow.visible = Math.abs(ball.x) < 3.5 || Math.abs(ball.z) > 14;
+    this.#shadow.visible = ax < SLOPE_X;
     // Point de chute : seulement quand la balle vient dans notre camp ou y retombe.
     this.#next -= dt;
     const live = st.phase === 'rally' || (st.phase === 'serve' && st.tossed);
     if (this.#next <= 0) {
       this.#next = 0.05; this.#path.run(b, 1); const i = this.#path.firstBounce; this.land.on = live && i > 0 && set.landingMarker !== 'off';
-      if (i > 0) { this.land.x = this.#path.x[i]; this.land.z = this.#path.z[i]; this.land.t = i * DT; }
-    } else this.land.t -= dt * scale;
+      this.#slopeAt(live && set.landingMarker !== 'off', i); landing.known = live && i > 0; if (i > 0) { landing.x = this.#path.x[i]; landing.z = this.#path.z[i]; landing.t = i * DT; this.land.x = this.#path.x[i]; this.land.z = this.#path.z[i]; this.land.t = i * DT; }
+    } else { this.land.t -= dt * scale; landing.t -= dt * scale; }
     const ours = halfAt(this.land.z) === me.team; const full = set.landingMarker === 'full';
     this.#mk.value += ((this.land.on ? (full ? (ours ? 0.95 : 0.4) : 0.32) : 0) - this.#mk.value) * Math.min(1, dt * 14);
     this.#marker.position.set(this.land.x, 0.014, this.land.z); this.#ring.position.set(this.land.x, 0.016, this.land.z);
     this.#ring.visible = full && ours; this.#timing.value = Math.min(1, Math.max(0, this.land.t / 1.3));
+    this.#slopeK.value += ((this.#slopeOn ? (full ? 0.85 : 0.35) : 0) - this.#slopeK.value) * Math.min(1, dt * 14); this.#slope.visible = this.#slopeK.value > 0.01;
+    this.#marker.visible = this.#mk.value > 0.01; this.#impacts(dt, s, cam);
     this.#macawK.value += ((aimed ? 0.75 : 0) - this.#macawK.value) * Math.min(1, dt * 12);
     if (aimed) { this.#macaw.position.set(aimed.x, aimed.y, aimed.z); this.#macaw.quaternion.copy(cam.quaternion); }
-    const v = Math.hypot(b.vx, b.vy, b.vz); this.#trailK.value += (Math.min(0.34, Math.max(0, (v - 9) * 0.055)) - this.#trailK.value) * Math.min(1, dt * 8);
-    this.#ti += dt; if (this.#ti > 1 / 90) { this.#ti = 0; this.#hist.copyWithin(0, 3); this.#hist[39] = ball.x; this.#hist[40] = ball.y; this.#hist[41] = ball.z;
-      for (let i = 0; i < 14; i++) { const k = 0.25 + i * 0.05; this.#trail.setMatrixAt(i, this.#m.makeScale(k, k, k).setPosition(this.#hist[i * 3], this.#hist[i * 3 + 1], this.#hist[i * 3 + 2])); } this.#trail.instanceMatrix.needsUpdate = true; }
+    const v = Math.hypot(b.vx, b.vy, b.vz); this.#trailK.value += (Math.min(0.34, Math.max(0, (v - 8) * 0.05)) + this.#heat * 0.4 - this.#trailK.value) * Math.min(1, dt * 8);
+    this.#ti += dt; if (this.#ti > 1 / 90) { this.#ti = 0; if ((ball.x - this.#hist[39]) ** 2 + (ball.z - this.#hist[41]) ** 2 > 4) for (let i = 0; i < 14; i++) { this.#hist[i * 3] = ball.x; this.#hist[i * 3 + 1] = ball.y; this.#hist[i * 3 + 2] = ball.z; }
+      this.#hist.copyWithin(0, 3); this.#hist[39] = ball.x; this.#hist[40] = ball.y; this.#hist[41] = ball.z;
+      for (let i = 0; i < 14; i++) { const k = 0.2 + i * 0.055; this.#bead(i, k); } this.#trail.instanceMatrix.needsUpdate = true; }
     this.dust.update(dt, cam);
+  }
+
+  /** Grain de traînée étiré jusqu'au suivant : un trait continu, pas un chapelet. */
+  #bead(i: number, k: number): void {
+    const h = this.#hist; const j = i * 3; const n = Math.min(13, i + 1) * 3; const d = this.#ax.set(h[n] - h[j], h[n + 1] - h[j + 1], h[n + 2] - h[j + 2]); const l = d.length();
+    const long = Math.max(k, l * 7.5); if (l > 1e-4) this.#lay.setFromUnitVectors(UP, d.divideScalar(l)); else this.#lay.identity();
+    this.#trail.setMatrixAt(i, this.#m.compose(this.#at.set(h[j], h[j + 1], h[j + 2]), this.#lay, this.#sc.set(k, long, k)));
+  }
+
+  /** Premier choc sur une pente avant le sol, d'après la trajectoire déjà calculée. */
+  #slopeAt(on: boolean, floor: number): void {
+    this.#slopeOn = false; if (!on) return; const p = this.#path; const end = floor > 0 ? floor : p.length;
+    for (let i = 2; i < end; i++) {
+      const ax = Math.abs(p.x[i]); if (ax < ALLEY_X || ax > SLOPE_X || Math.abs(p.z[i]) > ALLEY_Z) continue; const y = slopeHeight(ax);
+      if ((p.y[i] - y) * Math.cos(SLOPE_ANGLE) > PHYSICS.ball.radius + 0.03) continue;
+      this.#slope.position.set(p.x[i], y + 0.075, p.z[i]); this.#slope.rotation.z = Math.sign(p.x[i]) * SLOPE_ANGLE; this.#slopeOn = true; return;
+    }
+  }
+
+  /** Frappes, foulées et glissades arrivées depuis l'image précédente. */
+  #impacts(dt: number, s: GameSessionLike, cam: THREE.Camera): void {
+    const d = this.dust; this.#hits = Math.max(this.#hits, hits.count - 3); this.#steps = Math.max(this.#steps, steps.count - 8);
+    for (; this.#hits < hits.count; this.#hits++) {
+      const h = hits.ring[this.#hits % hits.ring.length]; this.#flash[this.#hits % 3].fire(h.x, h.y, h.z, h.quality); this.#heat = h.quality === 'perfect' ? 1 : 0;
+      if (h.quality === 'perfect') { d.burst(h.x, h.y, h.z, 22, 5.2, 0.075, 1); d.burst(h.x, 0.05, h.z, 12, 2.6, 0.32); }
+      else if (h.quality === 'good') d.burst(h.x, h.y, h.z, 6, 2.6, 0.1);
+      else if (h.quality === 'poor') d.burst(h.x, h.y - 0.05, h.z, 9, 0.8, 0.3);
+    }
+    this.#heat = Math.max(0, this.#heat - dt / 0.7); this.#heatU.value = this.#heat;
+    for (; this.#steps < steps.count; this.#steps++) { const q = steps.ring[this.#steps % steps.ring.length]; if (q.speed > 3) d.burst(q.x, 0.03, q.z, q.speed > 5.5 ? 3 : 2, 0.45, 0.17); }
+    if ((this.#slide -= dt) <= 0) { this.#slide = 0.035; const m = s.match.state; for (const p of m.players) if (p.action === 'dive' && m.tick - p.actionTick > 8) d.burst(p.x, 0.05, p.z, 2, 0.9, 0.34); }
+    for (const f of this.#flash) f.update(dt, cam);
   }
 }

@@ -28,15 +28,41 @@ export class Pose {
   readonly r = new Float32Array(BONES.length * 3);
   /** Déplacement du bassin et bascule du corps entier. */
   x = 0; y = 0; z = 0; pitch = 0; roll = 0; yaw = 0;
-  clear(): this { this.r.fill(0); this.x = this.y = this.z = this.pitch = this.roll = this.yaw = 0; return this; }
+  /** 1 : les jambes visent `feet` (appuis plantés) et `y` abaisse le bassin. 0 : jambes en angles, corps posé au sol. */
+  ik = 0;
+  /** Par pied, gauche puis droit, dans le repère du corps : x, garde au sol, z, orientation, talon levé (+) ou pointe levée (-). */
+  readonly feet = new Float32Array(10);
+  /** Par main, gauche puis droite : x, y, z du poignet dans le repère du corps, puis poids. */
+  readonly hands = new Float32Array(8);
+  /** Appuis voulus : demi-écart, avance de chaque pied, orientation des jambes, vivacité du replacement. */
+  width = 0.15; zl = 0; zr = 0; legYaw = 0; quick = 0;
+  /** Pied gauche et pied droit repliés sous le corps, en mètres (sauts). */
+  tl = 0; tr = 0;
+  clear(): this {
+    this.r.fill(0); this.hands.fill(0); this.x = this.y = this.z = this.pitch = this.roll = this.yaw = this.ik = this.zl = this.zr = this.legYaw = this.quick = this.tl = this.tr = 0;
+    this.width = 0.15; return this;
+  }
+  hand(left: boolean, x: number, y: number, z: number, w: number): void { const i = left ? 0 : 4; this.hands[i] = x; this.hands[i + 1] = y; this.hands[i + 2] = z; this.hands[i + 3] = w; }
   add(b: number, x: number, y = 0, z = 0): void { const i = b * 3; this.r[i] += x; this.r[i + 1] += y; this.r[i + 2] += z; }
   damp(t: Pose, k: number): void {
     for (let i = 0; i < this.r.length; i++) this.r[i] += (t.r[i] - this.r[i]) * k;
     this.x += (t.x - this.x) * k; this.y += (t.y - this.y) * k; this.z += (t.z - this.z) * k;
+    this.ik += (t.ik - this.ik) * k; this.tl += (t.tl - this.tl) * k; this.tr += (t.tr - this.tr) * k;
+    for (let i = 0; i < 8; i += 4) {
+      const fresh = this.hands[i + 3] < 0.02;
+      if (t.hands[i + 3] > 0) for (let j = 0; j < 3; j++) this.hands[i + j] += (t.hands[i + j] - this.hands[i + j]) * (fresh ? 1 : k);
+      this.hands[i + 3] += (t.hands[i + 3] - this.hands[i + 3]) * k;
+    }
     this.pitch += (t.pitch - this.pitch) * k; this.roll += (t.roll - this.roll) * k; this.yaw += (t.yaw - this.yaw) * k;
   }
 }
 
+const LEGS = [[B.thigh_l, B.calf_l, B.foot_l, B.ball_l], [B.thigh_r, B.calf_r, B.foot_r, B.ball_r]] as const;
+const ARMS = [[B.upperarm_l, B.lowerarm_l, B.hand_l], [B.upperarm_r, B.lowerarm_r, B.hand_r]] as const;
+const hj = new THREE.Vector3(); const tgt = new THREE.Vector3(); const pole = new THREE.Vector3(); const dir = new THREE.Vector3(); const mid = new THREE.Vector3();
+const ax = new THREE.Vector3(); const ay = new THREE.Vector3(); const az = new THREE.Vector3(); const mt = new THREE.Matrix4(); const qa = new THREE.Quaternion(); const qb = new THREE.Quaternion(); const qf = new THREE.Quaternion(); const pp = new THREE.Vector3();
+/** Demi-largeur de la ceinture par maillage : mesurée une seule fois. */
+const widths = new WeakMap<THREE.BufferGeometry, number>();
 const e = new THREE.Euler(); const q = new THREE.Quaternion(); const v = new THREE.Vector3();
 
 /** Applique une posture à un squelette quelconque portant les noms canoniques. */
@@ -53,6 +79,11 @@ export class Rig {
   readonly #toLocal = new THREE.Matrix4();
   readonly #model: THREE.Object3D;
   readonly pelvisHeight: number;
+  /** Du centre du bassin au bord de la ceinture, sur le côté : c'est là que la balle frappe. */
+  readonly hipRadius: number;
+  /** Positions au repos, dans le repère du corps. */
+  readonly #pos: THREE.Vector3[];
+  readonly #heel: number;
 
   constructor(model: THREE.Object3D) {
     this.#model = model;
@@ -76,6 +107,8 @@ export class Rig {
       } else if (n.startsWith('hand')) c.copy(this.#cal[i - 1]);
       this.#cal.push(c);
     });
+    this.#pos = pos; this.#heel = Math.max(0.03, pos[B.foot_l].y - pos[B.ball_l].y);
+    this.hipRadius = beltWidth(model, pos[B.pelvis].y);
     this.#base.copy(pos[B.pelvis]); this.pelvisHeight = this.#base.y;
     const pel = this.#bones[B.pelvis];
     if (pel) this.#toLocal.copy(pel.parent!.matrixWorld).invert().multiply(model.matrixWorld);
@@ -87,28 +120,92 @@ export class Rig {
   apply(p: Pose, lift: number): void {
     e.set(p.pitch, p.yaw, p.roll, 'YXZ'); this.#body.setFromEuler(e);
     for (let i = 0; i < BONES.length; i++) {
-      const b = this.#bones[i]; if (!b) continue;
-      const par = this.#parent[i]; const k = i * 3;
+      if (!this.#bones[i]) continue; const par = this.#parent[i]; const k = i * 3;
       e.set(p.r[k], p.r[k + 1], p.r[k + 2], 'YXZ'); q.setFromEuler(e);
       this.#cum[i].copy(par < 0 ? this.#body : this.#cum[par]).multiply(q);
+    }
+    const pel = this.#bones[B.pelvis]; if (!pel) return;
+    pp.set(this.#base.x + p.x, this.#base.y + p.y + lift, this.#base.z + p.z);
+    if (p.ik > 0.001) { pp.y = this.#standing(p, pp, lift); for (let s = 0; s < 2; s++) this.#leg(s, p, pp, lift); }
+    for (let s = 0; s < 2; s++) if (p.hands[s * 4 + 3] > 0.01) this.#arm(s, p, pp);
+    for (let i = 0; i < BONES.length; i++) {
+      const b = this.#bones[i]; if (!b) continue; const par = this.#parent[i];
       this.#world[i].copy(this.#cum[i]).multiply(this.#cal[i]).multiply(this.#rest[i]);
       // Parent réel de l'os : os canonique, ou nœud intermédiaire resté au repos relatif.
       q.copy(par < 0 ? this.#restParent[i] : this.#world[par]);
       if (par >= 0) q.multiply(tmp.copy(this.#rest[par]).invert().multiply(this.#restParent[i]));
       b.quaternion.copy(q.invert().multiply(this.#world[i]));
     }
-    const pel = this.#bones[B.pelvis]; if (!pel) return;
-    v.set(this.#base.x + p.x, this.#base.y + p.y, this.#base.z + p.z).applyMatrix4(this.#toLocal);
-    pel.position.copy(v);
-    // Pose les appuis exactement au sol.
+    pel.position.copy(v.copy(pp).applyMatrix4(this.#toLocal));
     pel.updateMatrixWorld(true);
     let low = 9;
     for (const [n, r] of GROUND) {
       const b = this.#bones[B[n]]; if (!b) continue;
       const y = b.matrixWorld.elements[13] - this.#ground - r; if (y < low) low = y;
     }
-    v.set(this.#base.x + p.x, this.#base.y + p.y - low + lift, this.#base.z + p.z).applyMatrix4(this.#toLocal);
-    pel.position.copy(v);
+    // Sans appuis visés, le point le plus bas touche le sol ; avec, on interdit seulement de le traverser.
+    const free = -low + lift; const held = Math.max(0, -low - 0.012);
+    const dy = free + (held - free) * Math.min(1, p.ik); pp.y += dy; pel.matrixWorld.elements[13] += dy;
+    pel.position.copy(v.copy(pp).applyMatrix4(this.#toLocal));
+  }
+
+  /** Hauteur du bassin que les deux jambes peuvent atteindre sans s'étirer. */
+  #standing(p: Pose, at: THREE.Vector3, lift: number): number {
+    let y = at.y;
+    for (let s = 0; s < 2; s++) {
+      const [t, c, f] = LEGS[s]; const j = s * 5; this.#joint(t, B.pelvis, at, hj); this.#ankle(p, s, lift);
+      const len = (this.#len(t, c) + this.#len(c, f)) * 0.985; const h2 = (hj.x - tgt.x) ** 2 + (hj.z - tgt.z) ** 2;
+      const top = tgt.y + Math.sqrt(Math.max(0.09, len * len - h2)) - (hj.y - at.y);
+      // Le pied en l'air ne tire pas le bassin vers le bas.
+      if (top < y) y += (top - y) * Math.max(0, 1 - Math.max(0, p.feet[j + 1]) * 14);
+    }
+    return y;
+  }
+  #len(a: number, b: number): number { return this.#pos[a].distanceTo(this.#pos[b]); }
+  /** Position d'une articulation attachée à `from`, dont la position est `at`. */
+  #joint(i: number, from: number, at: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 { return out.subVectors(this.#pos[i], this.#pos[from]).applyQuaternion(this.#cum[from]).add(at); }
+
+  /** Cheville visée : le pied pivote sur la pointe ou sur le talon, jamais dans le vide. Remplit `tgt` et `qf`. */
+  #ankle(p: Pose, s: number, lift: number): void {
+    const f = LEGS[s][2]; const j = s * 5; const yaw = p.feet[j + 3]; const tuck = s ? p.tr : p.tl; const a = p.feet[j + 4] + tuck * 2.2;
+    const toe = this.#pos[LEGS[s][3]].z - this.#pos[f].z; const r = a > 0 ? toe : -0.05; const h = this.#heel;
+    // Pivot au sol, puis cheville tournée autour de lui.
+    const back = -r * Math.cos(a) + h * Math.sin(a); const up = r * Math.sin(a) + h * Math.cos(a);
+    const z = r + back; tgt.set(p.feet[j] + Math.sin(yaw) * z, this.#pos[f].y - h + up + p.feet[j + 1] + lift + tuck, p.feet[j + 2] + Math.cos(yaw) * z);
+    e.set(a, yaw, 0, 'YXZ'); qf.setFromEuler(e);
+  }
+
+  #leg(s: number, p: Pose, at: THREE.Vector3, lift: number): void {
+    const [t, c, f, b] = LEGS[s]; this.#joint(t, B.pelvis, at, hj); this.#ankle(p, s, lift);
+    const yaw = p.feet[s * 5 + 3]; pole.set(Math.sin(yaw), 0.12, Math.cos(yaw));
+    this.#two(t, c, hj, pole, p.ik);
+    this.#cum[f].slerp(qf, p.ik); this.#cum[b].copy(this.#cum[f]);
+  }
+
+  #arm(s: number, p: Pose, at: THREE.Vector3): void {
+    const [u, l, h] = ARMS[s]; const j = s * 4; const w = p.hands[j + 3];
+    // Chaîne bassin → épaule.
+    this.#joint(B.spine_01, B.pelvis, at, hj); mid.copy(hj);
+    for (let i: number = B.spine_01; i !== u;) { const n: number = i < B.spine_03 ? i + 1 : i === B.spine_03 ? u - 1 : u; this.#joint(n, i, mid, hj); mid.copy(hj); i = n; }
+    tgt.set(p.hands[j], p.hands[j + 1], p.hands[j + 2]); pole.set(s === 0 ? 0.45 : -0.45, -1, -0.45);
+    // Le coude plie vers l'arrière : l'axe avant de l'os regarde à l'opposé du coude.
+    this.#two(u, l, hj, pole, w, -1); this.#cum[h].slerp(this.#cum[l], w);
+  }
+
+  /** Chaîne à deux os de `from` vers `tgt`, pliée du côté de `pole`. */
+  #two(a: number, b: number, from: THREE.Vector3, bend: THREE.Vector3, w: number, face = 1): void {
+    const end = a === B.thigh_l ? B.foot_l : a === B.thigh_r ? B.foot_r : b + 1; const l1 = this.#len(a, b); const l2 = this.#len(b, end);
+    dir.subVectors(tgt, from); const d = Math.min((l1 + l2) * 0.998, Math.max(Math.abs(l1 - l2) + 0.03, dir.length())); dir.normalize();
+    bend.addScaledVector(dir, -bend.dot(dir)); if (bend.lengthSq() < 1e-5) bend.set(0, 0, 1); bend.normalize();
+    const k = (l1 * l1 + d * d - l2 * l2) / (2 * d); const h = Math.sqrt(Math.max(0, l1 * l1 - k * k));
+    mid.copy(from).addScaledVector(dir, k).addScaledVector(bend, h);
+    this.#aim(qa, from, mid, bend, face); tgt.copy(from).addScaledVector(dir, d); this.#aim(qb, mid, tgt, bend, face);
+    this.#cum[a].slerp(qa, w); this.#cum[b].slerp(qb, w);
+  }
+  /** Rotation qui couche l'axe -Y du membre sur le segment, son avant vers `front`. */
+  #aim(out: THREE.Quaternion, a: THREE.Vector3, b: THREE.Vector3, front: THREE.Vector3, face: number): void {
+    ay.subVectors(a, b).normalize(); az.copy(front).multiplyScalar(face); az.addScaledVector(ay, -az.dot(ay)).normalize(); ax.crossVectors(ay, az);
+    out.setFromRotationMatrix(mt.makeBasis(ax, ay, az));
   }
 
   #ground = 0;
@@ -116,6 +213,26 @@ export class Rig {
   setGround(y: number): void { this.#ground = y; void this.#model; }
 }
 const tmp = new THREE.Quaternion();
+
+/** Bord latéral de la ceinture au repos, bras exclus. */
+function beltWidth(model: THREE.Object3D, y0: number): number {
+  let best = 0; const p = new THREE.Vector3();
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh; if (!m.isSkinnedMesh) return; let w = widths.get(m.geometry);
+    if (w === undefined) {
+      w = 0; const g = m.geometry; const si = g.attributes.skinIndex; const sw = g.attributes.skinWeight; m.skeleton.update();
+      for (let i = 0; i < g.attributes.position.count; i++) {
+        let top = 0; for (let k = 1; k < 4; k++) if (sw.getComponent(i, k) > sw.getComponent(i, top)) top = k;
+        if (/arm|hand|clavicle|finger|thumb/.test(m.skeleton.bones[si.getComponent(i, top)]?.name ?? '')) continue;
+        model.worldToLocal(m.getVertexPosition(i, p).applyMatrix4(m.matrixWorld));
+        if (Math.abs(p.y - y0 - 0.04) < 0.08 && Math.abs(p.z) < 0.07) w = Math.max(w, Math.abs(p.x));
+      }
+      widths.set(g, w);
+    }
+    best = Math.max(best, w);
+  });
+  return best > 0.1 && best < 0.4 ? best : 0.17;
+}
 
 /** Mannequin gris : prototype et secours si un modèle manque. */
 export function mannequin(color: number): THREE.Group {
