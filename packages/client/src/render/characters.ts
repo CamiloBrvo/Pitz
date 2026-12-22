@@ -17,13 +17,13 @@ export async function loadCharacterForDev(url: string): Promise<() => THREE.Obje
 
 const TEAM = [0xa3271c, 0x2b8fa3] as const;
 
-/** Peinture d'équipe : R rayures (rouge), G points (bleu), B textiles teintés. */
+/** Peinture d'équipe. Peau : R rayures (rouge), G points (bleu). Équipement, avec ses propres UV : B textiles teintés. */
 function paint(src: THREE.MeshStandardMaterial, mask: THREE.Texture, team: 0 | 1): THREE.Material {
   const m = new THREE.MeshStandardNodeMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, src); m.name = src.name; m.metalness = 0;
   if (!src.map) return m;
   const k = texture(mask, uv()); const base = texture(src.map, uv());
   // La peau garde son grain : la peinture multiplie la lumière du support au lieu de la remplacer.
-  const lum = base.rgb.dot(base.rgb).sqrt().mul(0.9).add(0.45); const amount = float(team === 0 ? k.r : k.g).mul(0.82).max(k.b.mul(0.75));
+  const lum = base.rgb.dot(base.rgb).sqrt().mul(0.9).add(0.45); const amount = /gear/i.test(src.name) ? k.b.mul(0.8) : float(team === 0 ? k.r : k.g).mul(0.88);
   m.colorNode = mix(base.rgb, color(TEAM[team]).mul(lum), amount); return m;
 }
 
@@ -37,7 +37,7 @@ export async function loadBodies(light: boolean): Promise<BodyFactory | null> {
     const c = clone(models[(index + team) % models.length]);
     c.traverse((o) => {
       const m = o as THREE.SkinnedMesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
-      const src = m.material as THREE.MeshStandardMaterial; if (!mask || !/skin|body|cloth/i.test(src.name)) return;
+      const src = m.material as THREE.MeshStandardMaterial; if (!mask || !/skin|gear/i.test(src.name)) return;
       const key = `${src.uuid}${team}`; let p = made.get(key); if (!p) made.set(key, (p = paint(src, mask, team))); m.material = p;
     });
     return c;

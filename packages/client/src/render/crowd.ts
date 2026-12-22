@@ -5,7 +5,8 @@ export type Role = 'noble' | 'villager' | 'servant' | 'musician' | 'priest' | 'g
 export interface Spot { x: number; y: number; z: number; yaw: number; role: Role; seated: boolean }
 export interface CrowdModel { near: THREE.BufferGeometry; far: THREE.BufferGeometry; roles: readonly Role[]; seated: boolean; source?: THREE.MeshStandardMaterial }
 
-const NEAR = 26;
+/** Nombre de spectateurs en modèle détaillé, choisis au plus près de l'allée. */
+const NEAR = 70;
 
 /** Foule en instances. Tout le mouvement est calculé par la carte graphique, piloté par trois valeurs. */
 export class Crowd {
@@ -17,11 +18,12 @@ export class Crowd {
 
   constructor(models: readonly CrowdModel[], spots: readonly Spot[], focus: { x: number; z: number }, seed = 7) {
     let s = seed; const rnd = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const dist = (p: Spot): number => Math.hypot(p.x - focus.x, (p.z - focus.z) * 0.8); const limit = spots.map(dist).sort((a, b) => a - b)[NEAR] ?? Infinity;
     const byModel = new Map<string, { m: CrowdModel; near: boolean; list: Spot[] }>();
     for (const sp of spots) {
       const fit = models.filter((m) => m.roles.includes(sp.role) && m.seated === sp.seated); const pool = fit.length ? fit : models.filter((m) => m.roles.includes(sp.role));
       if (!pool.length) continue;
-      const m = pool[Math.floor(rnd() * pool.length)]; const near = Math.hypot(sp.x - focus.x, sp.z - focus.z) < NEAR;
+      const m = pool[Math.floor(rnd() * pool.length)]; const near = dist(sp) < limit;
       const k = `${models.indexOf(m)}${near}`; let e = byModel.get(k); if (!e) byModel.set(k, (e = { m, near, list: [] })); e.list.push(sp);
     }
     const mat4 = new THREE.Matrix4(); const p = new THREE.Vector3(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3(); const up = new THREE.Vector3(0, 1, 0); const tint = new THREE.Color();
