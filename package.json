@@ -1,0 +1,36 @@
+{
+  "name": "pitz",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "vite packages/client",
+    "server": "node packages/server/src/main.ts",
+    "build": "tsc --noEmit && vite build packages/client && node tools/check-budgets.ts",
+    "preview": "vite preview packages/client",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "sim": "node tests/sim/levels.ts"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "three": "0.188.0",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "4.5.1",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/three": "0.188.0",
+    "@types/ws": "8.18.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

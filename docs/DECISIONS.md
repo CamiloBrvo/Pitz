@@ -8,7 +8,7 @@ Une décision = un choix, une raison, et quand le revoir.
 |---|---|---|---|
 | D-01 | Node 24 LTS (`.nvmrc`) | La machine a Node 25.2.1 et 20.11.1. Vitest 5.1.2 accepte 22, 24 et 26+, pas 25. Vite 8 refuse 20.11 | |
 | D-02 | Images et PDF de `references/` hors de Git, seul `SOURCES.md` est suivi | Droits de tiers : ne pas les redistribuer si le dépôt est publié | |
-| D-03 | Commits au nom de CamiloBrvo, sans mention de Claude, format `type(portée): sujet` | Règle déjà donnée pour Sylvaile, étendue ici | Si tu préfères autrement |
+| D-03 | Commits au nom de CamiloBrvo uniquement, poussés au fil du travail, format `type(portée): sujet` | Règle déjà donnée pour Sylvaile, étendue ici | Si tu préfères autrement |
 | D-04 | Scripts Python Blender sans interface, sans connecteur pour l'instant | Testé et fonctionnel. Aucun modèle avant l'étape 4 | Avant l'étape 4 |
 | D-05 | `rapier3d-compat`, variante déterministe en réserve | Même version, changement possible en une ligne | Étape 2 |
 | D-06 | Colyseus ou WebSocket : comparaison à l'étape 7. WebSocket simple pour les deux onglets de l'étape 2 | Un salon n'est pas nécessaire en local | Étape 7 |
@@ -19,6 +19,8 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-12 | Mode Traditionnel décrit dans `rules.json` mais désactivé | Le prompt veut toutes les valeurs dans ce fichier et le mode après la version 1 | Après la version 1 |
 | D-11 | Précisions de règles dans `REGLES.md` | Cas non traités par le prompt | Étapes 1 et 2 |
 | D-13 | Jeu personnel, jamais vendu (réponse de Camilo, 22/12/2026) | Les ressources non commerciales deviennent utilisables, avec crédit | Si le jeu est partagé ou vendu |
+| D-14 | Étapes 1 à 8 enchaînées sans validation intermédiaire | Demande de Camilo, 22/12/2026. Remplace l'arrêt après chaque étape. Toujours pas de déploiement ni de service payant | |
+| D-15 | Dépôt public github.com/CamiloBrvo/Pitz | Demande de Camilo. `references/` reste hors du dépôt | |
 
 ## Contradictions et risques du prompt
 

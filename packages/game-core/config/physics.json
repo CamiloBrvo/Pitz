@@ -1,0 +1,10 @@
+{
+  "tickRate": 60,
+  "gravity": 9.81,
+  "ball": {
+    "radius": 0.1, "mass": 3.5, "restitution": 0.72, "friction": 0.55,
+    "linearDamping": 0.05, "angularDamping": 0.4
+  },
+  "bodyRestitution": 0.25,
+  "macawRestitution": 0.55
+}

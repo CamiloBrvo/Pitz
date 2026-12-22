@@ -1,0 +1,9 @@
+{
+  "alley": { "halfWidth": 3.5, "halfLength": 14 },
+  "endZone": { "halfWidth": 7, "depth": 6 },
+  "bench": { "lipHeight": 0.5, "slopeDepth": 5.5, "topHeight": 3.5 },
+  "upperWall": { "height": 0.9 },
+  "macaw": { "height": 0.8, "width": 0.7, "depth": 0.6, "x": 8.55, "z": [-13.2, 0, 13.2] },
+  "building": { "length": 26, "width": 7, "height": 6 },
+  "serveZ": 10
+}

@@ -1,0 +1,6 @@
+{
+  "villager": { "reactionMs": 500, "aimErrorDeg": 12, "timingSigmaMs": 95, "positionError": 0.42, "slopeUse": 0, "seekSpace": 0, "macawChance": 0.02, "feint": 0, "sprint": 0.35 },
+  "warrior": { "reactionMs": 350, "aimErrorDeg": 7, "timingSigmaMs": 68, "positionError": 0.27, "slopeUse": 0.35, "seekSpace": 0.35, "macawChance": 0.06, "feint": 0, "sprint": 0.6 },
+  "noble": { "reactionMs": 250, "aimErrorDeg": 4, "timingSigmaMs": 48, "positionError": 0.16, "slopeUse": 0.3, "seekSpace": 0.8, "macawChance": 0.1, "feint": 0.05, "sprint": 0.85 },
+  "champion": { "reactionMs": 200, "aimErrorDeg": 2, "timingSigmaMs": 34, "positionError": 0.09, "slopeUse": 0.3, "seekSpace": 1, "macawChance": 0.16, "feint": 0.2, "sprint": 1 }
+}

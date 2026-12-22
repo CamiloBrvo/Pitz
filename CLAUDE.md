@@ -3,10 +3,10 @@
 Jeu de balle maya (Three.js + Rapier + Blender). `docs/PROMPT.md` fait autorité ; `docs/DECISIONS.md` le précise. Réponds en français.
 
 ## Règles de travail
-- Une étape à la fois (`docs/TACHES.md`). Fin d'étape : lancer, tester, captures, puis s'arrêter et attendre la validation.
+- Étapes dans l’ordre (`docs/TACHES.md`). Fin d’étape : lancer, tester, regarder des captures.
 - Ne jamais dire qu'une chose marche sans l'avoir exécutée.
 - La sensation de frappe passe avant le décor.
-- Rien n'est poussé, déployé ou payé sans accord.
+- Étapes enchaînées sans validation (D-14). Pousser sur `origin` au fil du travail. Rien n’est déployé ou payé sans accord.
 
 ## Code
 - `packages/game-core` ne dépend ni de Three.js ni du DOM. Il tourne dans le navigateur, sur le serveur et dans les tests.
