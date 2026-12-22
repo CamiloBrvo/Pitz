@@ -1,6 +1,46 @@
 {
-  "villager": { "reactionMs": 500, "aimErrorDeg": 12, "timingSigmaMs": 95, "positionError": 0.42, "slopeUse": 0, "seekSpace": 0, "macawChance": 0.02, "feint": 0, "sprint": 0.35 },
-  "warrior": { "reactionMs": 350, "aimErrorDeg": 7, "timingSigmaMs": 68, "positionError": 0.27, "slopeUse": 0.35, "seekSpace": 0.35, "macawChance": 0.06, "feint": 0, "sprint": 0.6 },
-  "noble": { "reactionMs": 250, "aimErrorDeg": 4, "timingSigmaMs": 48, "positionError": 0.16, "slopeUse": 0.3, "seekSpace": 0.8, "macawChance": 0.1, "feint": 0.05, "sprint": 0.85 },
-  "champion": { "reactionMs": 200, "aimErrorDeg": 2, "timingSigmaMs": 34, "positionError": 0.09, "slopeUse": 0.3, "seekSpace": 1, "macawChance": 0.16, "feint": 0.2, "sprint": 1 }
+  "villager": {
+    "reactionMs": 500,
+    "aimErrorDeg": 12,
+    "timingSigmaMs": 72,
+    "positionError": 0.25,
+    "slopeUse": 0.1,
+    "seekSpace": 0.15,
+    "macawChance": 0.02,
+    "feint": 0,
+    "sprint": 0.55
+  },
+  "warrior": {
+    "reactionMs": 350,
+    "aimErrorDeg": 7,
+    "timingSigmaMs": 74,
+    "positionError": 0.28,
+    "slopeUse": 0.35,
+    "seekSpace": 0.35,
+    "macawChance": 0.05,
+    "feint": 0,
+    "sprint": 0.55
+  },
+  "noble": {
+    "reactionMs": 250,
+    "aimErrorDeg": 4,
+    "timingSigmaMs": 57,
+    "positionError": 0.22,
+    "slopeUse": 0.3,
+    "seekSpace": 0.8,
+    "macawChance": 0.035,
+    "feint": 0.05,
+    "sprint": 0.7
+  },
+  "champion": {
+    "reactionMs": 200,
+    "aimErrorDeg": 2,
+    "timingSigmaMs": 43,
+    "positionError": 0.14,
+    "slopeUse": 0.3,
+    "seekSpace": 1,
+    "macawChance": 0.035,
+    "feint": 0.08,
+    "sprint": 1
+  }
 }

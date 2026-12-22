@@ -17,9 +17,11 @@ const COS = Math.cos(SLOPE_ANGLE);
 export class Path {
   readonly x: Float32Array; readonly y: Float32Array; readonly z: Float32Array;
   readonly bounces: Uint8Array;
+  readonly capacity: number;
   length = 0;
   firstBounce = -1;
-  constructor(readonly capacity = 240) {
+  constructor(capacity = 240) {
+    this.capacity = capacity;
     this.x = new Float32Array(capacity); this.y = new Float32Array(capacity);
     this.z = new Float32Array(capacity); this.bounces = new Uint8Array(capacity);
   }

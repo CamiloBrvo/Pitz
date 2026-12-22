@@ -2,7 +2,8 @@
   "touches": {
     "maxPerTeam": 3,
     "allowConsecutiveBySamePlayer": false,
-    "sameActionWindowMs": 250
+    "sameActionWindowMs": 250,
+    "bodyContactCounts": true
   },
   "bounces": {
     "maxInOwnHalf": 1,
@@ -80,7 +81,8 @@
       "timeLimitSec": 900,
       "tie": "goldenPoint",
       "touches": {
-        "maxPerTeam": 1
+        "maxPerTeam": 1,
+        "bodyContactCounts": false
       }
     },
     "traditional": {

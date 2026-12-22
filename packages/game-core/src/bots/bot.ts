@@ -76,7 +76,7 @@ export class Bot {
     const left = this.#meetTick - s.tick;
     // Se placer légèrement derrière la balle, hanche décalée.
     const d = sideOf(me.team);
-    this.#goTo(me, this.#meetX + (me.x < this.#meetX ? -0.25 : 0.25) + this.#errX, this.#meetZ + d * 0.22 + this.#errZ, left);
+    this.#goTo(me, this.#meetX + (me.x < this.#meetX ? -0.45 : 0.45) + this.#errX, this.#meetZ + d * 0.22 + this.#errZ, left);
 
     const gap = Math.hypot(this.#meetX - me.x, this.#meetZ - me.z);
     if (!this.#shot && left < 45) this.#shot = this.#choose(match, me);
@@ -200,7 +200,7 @@ export class Bot {
       const slope = random(r) < cfg.slopeUse;
       const yaw = forward + (this.level === 'villager' ? gauss(r) * 0.06 : (random(r) - 0.5) * (slope ? 1.5 : 0.7));
       const charge = 0.45 + random(r) * 0.55;
-      const speed = S.speed.min + (S.speed.max - S.speed.min) * charge;
+      const speed = (S.speed.min + (S.speed.max - S.speed.min) * charge) * (this.level === 'champion' ? S.quality.perfect.speed : 1);
       const el = (S.elevationDeg.max + (S.elevationDeg.min - S.elevationDeg.max) * charge) * RAD;
       b.x = this.#meetX; b.y = Math.max(0.5, this.#meetY); b.z = this.#meetZ;
       b.vx = dirX(yaw) * Math.cos(el) * speed; b.vz = dirZ(yaw) * Math.cos(el) * speed; b.vy = Math.sin(el) * speed;
@@ -217,7 +217,7 @@ export class Bot {
     const f = path.firstBounce; const last = path.length - 1;
     const endX = path.x[last]; const endY = path.y[last]; const endZ = path.z[last] * -d;
     const seek = cfg.seekSpace * (this.style === 'precise' ? 1.3 : 1);
-    if (f < 0) return endZ >= BACK_Z && endY < 2.6 ? 4 : -20;
+    if (f < 0) return endZ >= BACK_Z && endY < 2 ? 3 : -20;
     const z = path.z[f] * -d;
     if (z < 0.8) return -15 + z;
     if (Math.abs(endX) > END_X && endZ > ALLEY_Z) return -4;

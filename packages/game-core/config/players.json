@@ -5,8 +5,23 @@
   "chargeSpeedFactor": 0.72,
   "acceleration": 26,
   "midlineGap": 0.35,
-  "stamina": { "max": 100, "sprintPerSec": 14, "dive": 12, "strike": 3, "recoverPerSec": 9, "tiredBelow": 30, "tiredSpeedFactor": 0.85, "tiredErrorFactor": 1.5 },
-  "dive": { "speed": 7.5, "durationTicks": 26, "recoverTicks": 34, "reach": 1.0, "maxBallHeight": 1.3 },
+  "stamina": {
+    "max": 100,
+    "sprintPerSec": 14,
+    "dive": 12,
+    "strike": 3,
+    "recoverPerSec": 9,
+    "tiredBelow": 30,
+    "tiredSpeedFactor": 0.85,
+    "tiredErrorFactor": 1.5
+  },
+  "dive": {
+    "speed": 7.5,
+    "durationTicks": 26,
+    "recoverTicks": 34,
+    "reach": 1.0,
+    "maxBallHeight": 1.3
+  },
   "strike": {
     "hipHeight": 0.95,
     "reach": 0.85,
@@ -14,20 +29,40 @@
     "verticalWeight": 0.6,
     "minBallHeight": 0.12,
     "maxBallHeight": 2.05,
-    "windowsMs": { "perfect": 50, "good": 110, "poor": 200 },
+    "windowsMs": {
+      "perfect": 50,
+      "good": 110,
+      "poor": 200
+    },
     "chargeTimeSec": 0.55,
-    "speed": { "min": 7.6, "max": 13.4 },
-    "elevationDeg": { "min": 32, "max": 58 },
+    "speed": {
+      "min": 7.6,
+      "max": 13.4
+    },
+    "elevationDeg": {
+      "min": 32,
+      "max": 58
+    },
     "quality": {
-      "perfect": { "speed": 1.16, "errorDeg": 1.1 },
-      "good": { "speed": 1.0, "errorDeg": 3.2 },
-      "poor": { "speed": 0.72, "errorDeg": 10 }
+      "perfect": {
+        "speed": 1.16,
+        "errorDeg": 1.1
+      },
+      "good": {
+        "speed": 1.0,
+        "errorDeg": 3.2
+      },
+      "poor": {
+        "speed": 0.72,
+        "errorDeg": 10
+      }
     },
     "digSpeed": 7.2,
     "digElevationDeg": 66,
     "recoverTicks": 16,
     "whiffTicks": 24,
     "macawAimDeg": 7,
-    "macawMinCharge": 0.75
+    "macawMinCharge": 0.9,
+    "macawErrorFactor": 2.0
   }
 }

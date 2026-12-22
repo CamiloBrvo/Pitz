@@ -29,6 +29,7 @@ export class Match {
   readonly pointsToWin: number;
   readonly timeLimitTicks: number;
   readonly maxTouches: number;
+  readonly bodyCounts: boolean;
   readonly #world = new BallWorld();
 
   constructor(config: MatchConfig, seed: number) {
@@ -38,6 +39,7 @@ export class Match {
     this.pointsToWin = config.pointsToWin ?? mode.pointsToWin;
     this.timeLimitTicks = mode.timeLimitSec * PHYSICS.tickRate;
     this.maxTouches = 'touches' in mode ? mode.touches.maxPerTeam : RULES.touches.maxPerTeam;
+    this.bodyCounts = 'touches' in mode ? mode.touches.bodyContactCounts : RULES.touches.bodyContactCounts;
     const rng = { s: seed | 0 };
     const serving: Team = config.firstServe ?? (random(rng) < 0.5 ? 0 : 1);
     this.state = {
@@ -339,7 +341,7 @@ export class Match {
         if (e !== null) { elev = e; yaw = yawTo(dx, dz); macaw = true; }
       }
     }
-    const spread = q.errorDeg * RAD * tired * (kind === 'normal' ? 1 : 1.25);
+    const spread = q.errorDeg * RAD * tired * (kind === 'normal' ? 1 : 1.25) * (macaw ? S.macawErrorFactor : 1);
     yaw += gauss(s.rng) * spread;
     elev = clamp(elev + gauss(s.rng) * spread * 0.6, 8 * RAD, 80 * RAD);
     speed *= 1 + gauss(s.rng) * 0.012 * (quality === 'perfect' ? 1 : quality === 'good' ? 2.5 : 6);
@@ -468,7 +470,8 @@ export class Match {
       this.events.push({ type: 'body', tick: s.tick, player: p.id, part });
       if (p.lock === 0 && p.action !== 'charge') { set(p, 'body', s.tick); p.lock = 10; }
       if (RULES.faultParts.includes(part)) this.#point(other(p.team), RULES.points.fault, 'bodyFault', p.id);
-      else this.#touch(p, false);
+      else if (this.bodyCounts) this.#touch(p, false);
+      else { s.direct = false; s.lastTouchTick = s.tick; }
       return;
     }
   }
