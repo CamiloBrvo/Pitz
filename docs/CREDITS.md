@@ -1,10 +1,11 @@
 # Crédits et licences
 
 ## Ressources présentes dans le jeu
-Aucune pour l'instant.
-
 | Ressource | Auteur | Lien | Licence | Modifiée | Où dans le jeu |
 |---|---|---|---|---|---|
+| MPFB, corps de base | MakeHuman Community | https://static.makehumancommunity.org/mpfb.html | CC0 | Oui : traits, tenues, coiffures et textures refaits | Joueurs, roi, public |
+
+Le décor, les textures, les sons et la musique sont fabriqués par les scripts du projet.
 
 ## Ressources envisagées
 
