@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.DS_Store
+.env*
+*.blend1
+__pycache__/
+test-results/
+playwright-report/
+# Références de tiers : consultation locale, pas de redistribution (voir references/SOURCES.md)
+references/**
+!references/**/
+!references/SOURCES.md

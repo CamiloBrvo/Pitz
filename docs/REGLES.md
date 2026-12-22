@@ -1,0 +1,44 @@
+# Règles du jeu
+
+Les règles mayas exactes sont inconnues. L'ensemble est **ROUGE** : inspiré de l'*ulama* de hanche encore joué au Mexique, des sources mésoaméricaines et de choix de jeu. Le menu « Histoire » le dira au joueur.
+
+Les valeurs sont dans [`rules.json`](../packages/game-core/config/rules.json). Ce document explique, le fichier décide.
+
+## Déroulement
+1. L'équipe qui vient de perdre le point sert. Premier service : tirage au sort.
+2. Le serveur lance la balle à la main, puis la frappe à la hanche. Ce lancer est le seul contact de main permis et ne compte pas comme une touche. La frappe de service compte comme la première touche.
+3. L'équipe a 3 touches au plus pour renvoyer. Un joueur ne touche pas deux fois de suite.
+4. La balle peut rebondir une fois au sol dans le camp de l'équipe. Pentes, murs et têtes d'ara ne comptent pas comme le sol.
+
+## Points
+
+| Événement | Points |
+|---|---|
+| Deuxième rebond dans le camp adverse | 1 |
+| Balle qui atteint la ligne de fond adverse dans la zone valide | 1 |
+| Faute, 4e touche ou balle hors du terrain, côté adverse | 1 |
+| Ara du côté adverse ou central touché directement après une frappe de hanche | 2, fin de l'échange |
+
+## Précisions ajoutées (le prompt ne tranche pas)
+
+| Question | Choix | À revoir |
+|---|---|---|
+| Où est la ligne de fond ? | Au bord extérieur de la zone de fond, à 20 m du centre | Étape 1 |
+| Qu'est-ce que la « zone valide » ? | Toute la largeur de la zone de fond, sous 3 m de haut. Au-dessus : balle hors du terrain, point pour l'adversaire | Étape 1 |
+| Le compteur de rebonds repart-il à chaque touche ? | Non : un seul rebond par possession. Il repart quand la balle change de camp | Étape 1 |
+| Cuisse, torse ou bras : est-ce une touche ? | Oui. Si le même joueur frappe à la hanche dans les 250 ms, c'est une seule touche | Étape 2 |
+| Combien de touches en 1 contre 1 ? | Une seule, car un joueur ne touche pas deux fois de suite | Étape 1 |
+| Ara de son propre côté ? | Rien, le jeu continue | Étape 2 |
+| « Directement » pour un ara ? | Aucun contact entre la hanche et l'ara, ni sol, ni pente, ni joueur | Étape 2 |
+| Un ara à 7 points ? | Le match est gagné, score affiché 9 | |
+| Balle immobile ou coincée 3 s ? | Point rejoué | |
+| Genou, tibia, fesses, dos, épaule ? | Tolérés, sans frappe puissante : le prompt ne les classe pas, et la frappe basse et le plongeon les exposent | Étape 2 |
+| Temps pour servir ? | 10 s, puis faute | Étape 2 |
+
+## Risque d'équilibrage à tester dès l'étape 1
+Une frappe parfaite (16 m/s) porte jusqu'à 27 m sans rebond. Depuis 5 m derrière la ligne médiane, elle peut atteindre directement la ligne de fond. Si « taper fort au fond » domine, activer `backLine.requiresBounceInOpponentHalf`.
+
+## Fin de match
+- Normal : 8 points, 15 minutes, point en or si égalité.
+- Rapide : 5 points, 8 minutes.
+- Traditionnel, après la version 1 : 8 points ; à partir de 3-3, toute égalité remet les deux équipes à zéro ; sans limite en solo, 30 minutes en ligne. Désactivé dans `rules.json`.

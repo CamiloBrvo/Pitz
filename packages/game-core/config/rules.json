@@ -1,0 +1,97 @@
+{
+  "touches": {
+    "maxPerTeam": 3,
+    "allowConsecutiveBySamePlayer": false,
+    "sameActionWindowMs": 250
+  },
+  "bounces": {
+    "maxInOwnHalf": 1,
+    "resetOnTeamTouch": false
+  },
+  "legalStrikeParts": [
+    "hip"
+  ],
+  "toleratedParts": [
+    "thigh",
+    "torso",
+    "upperArm",
+    "knee",
+    "shin",
+    "buttocks",
+    "back",
+    "shoulder"
+  ],
+  "faultParts": [
+    "hand",
+    "forearm",
+    "foot",
+    "head"
+  ],
+  "serve": {
+    "servedBy": "teamThatLostPoint",
+    "handTossAllowed": true,
+    "maxServeTimeSec": 10,
+    "firstServe": "coinToss"
+  },
+  "points": {
+    "secondBounce": 1,
+    "backLine": 1,
+    "fault": 1,
+    "macaw": 2
+  },
+  "backLine": {
+    "distanceFromCenterM": 20,
+    "maxHeightM": 3.0,
+    "requiresBounceInOpponentHalf": false
+  },
+  "macaw": {
+    "scoringTargets": [
+      "opponentSide",
+      "center"
+    ],
+    "requiresDirectHipStrike": true,
+    "endsRally": true,
+    "ownSideHit": "playOn",
+    "targetShareOfPoints": {
+      "min": 0.05,
+      "max": 0.1
+    }
+  },
+  "deadBall": {
+    "maxStillTimeSec": 3,
+    "result": "replay"
+  },
+  "modes": {
+    "normal": {
+      "playersPerTeam": 2,
+      "pointsToWin": 8,
+      "timeLimitSec": 900,
+      "tie": "goldenPoint"
+    },
+    "quick": {
+      "playersPerTeam": 2,
+      "pointsToWin": 5,
+      "timeLimitSec": 480,
+      "tie": "goldenPoint"
+    },
+    "duel": {
+      "playersPerTeam": 1,
+      "pointsToWin": 8,
+      "timeLimitSec": 900,
+      "tie": "goldenPoint",
+      "touches": {
+        "maxPerTeam": 1
+      }
+    },
+    "traditional": {
+      "enabled": false,
+      "playersPerTeam": 2,
+      "pointsToWin": 8,
+      "timeLimitSec": {
+        "solo": null,
+        "online": 1800
+      },
+      "resetToZeroOnTieFrom": 3
+    }
+  }
+}

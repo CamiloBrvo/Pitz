@@ -1,0 +1,39 @@
+# Décisions
+
+Une décision = un choix, une raison, et quand le revoir.
+
+## Prises à l'étape 0 (22/12/2026)
+
+| N° | Choix | Raison | À revoir |
+|---|---|---|---|
+| D-01 | Node 24 LTS (`.nvmrc`) | La machine a Node 25.2.1 et 20.11.1. Vitest 5.1.2 accepte 22, 24 et 26+, pas 25. Vite 8 refuse 20.11 | |
+| D-02 | Images et PDF de `references/` hors de Git, seul `SOURCES.md` est suivi | Droits de tiers : ne pas les redistribuer si le dépôt est publié | |
+| D-03 | Commits au nom de CamiloBrvo, sans mention de Claude, format `type(portée): sujet` | Règle déjà donnée pour Sylvaile, étendue ici | Si tu préfères autrement |
+| D-04 | Scripts Python Blender sans interface, sans connecteur pour l'instant | Testé et fonctionnel. Aucun modèle avant l'étape 4 | Avant l'étape 4 |
+| D-05 | `rapier3d-compat`, variante déterministe en réserve | Même version, changement possible en une ligne | Étape 2 |
+| D-06 | Colyseus ou WebSocket : comparaison à l'étape 7. WebSocket simple pour les deux onglets de l'étape 2 | Un salon n'est pas nécessaire en local | Étape 7 |
+| D-07 | Ligne de fond à 20 m, zone valide sous 3 m | Le prompt ne la définit pas | Étape 1 |
+| D-08 | Vitesse d'échange visée : partir de 10 à 14 m/s au lieu de 8 à 12 | Hypothèse d'essai, la cible du prompt reste 8 à 12. Portée maximale en l'air, frappe à 0,9 m, sans amortissement : 7,4 m à 8 m/s, 11 m à 10 m/s, 15,5 m à 12 m/s, 27 m à 16 m/s. À 8 m/s, un renvoi direct depuis le fond du camp ne passe pas le milieu sans rebond ni relais | Étape 1, au ressenti |
+| D-09 | Un bot simple dès l'étape 1 | On ne juge pas l'envie de rejouer sans adversaire | |
+| D-10 | Extrémité nord en gradins, sud ouvert | Photos et FLAAR 2023, voir HISTOIRE | Avec les plans |
+| D-12 | Mode Traditionnel décrit dans `rules.json` mais désactivé | Le prompt veut toutes les valeurs dans ce fichier et le mode après la version 1 | Après la version 1 |
+| D-11 | Précisions de règles dans `REGLES.md` | Cas non traités par le prompt | Étapes 1 et 2 |
+
+## Contradictions et risques du prompt
+
+| Sujet | Problème | Traitement |
+|---|---|---|
+| Taper au fond | Une frappe parfaite peut atteindre la ligne de fond en l'air et rapporter un point facile | Paramètre prévu, test à l'étape 1 |
+| Ara | Depuis 9 m il faut 11 m/s, depuis 14 m 13 m/s. C'est atteignable ; la cible de 5 à 10 % dépendra de la précision | Simulations de l'étape 2 |
+| 1 contre 1 | « 3 touches » et « jamais deux fois de suite » s'excluent | Une touche en duel |
+| Fenêtre de ±50 ms et 100 ms de latence | Impossible sans compensation | Jugement au tick du client, borné |
+| Budget mobile | 4 joueurs à 25 000 triangles prennent 100 000 des 350 000 | Niveaux de détail pour les joueurs aussi |
+| `WebGPURenderer` | Lenteurs signalées avec beaucoup d'objets séparés | Mesure à l'étape 1, plan B prévu |
+| Dimensions du terrain | Aucune source ouverte ne les donne | ROUGE, architecture paramétrique |
+| Visages et animations de hanche | Poste le plus difficile ; le résultat fait par scripts risque d'être moyen | Essai d'un seul joueur au début de l'étape 4 |
+| Scans 3D | Non commerciaux | Dépend de la question 1 |
+| Disque | 8,8 Go libres, plein à 98 % | Libérer de la place avant l'étape 4 |
+
+## Questions ouvertes
+1. Le jeu pourra-t-il être vendu ou rapporter de l'argent ?
+2. Peux-tu obtenir les plans de Hohmann et Vogrin, ou de Strömsvik ? Utile avant l'étape 4.
