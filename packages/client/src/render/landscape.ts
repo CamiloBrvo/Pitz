@@ -254,7 +254,11 @@ export class Landscape {
     return g;
   }
 
-  dispose(): void { this.#gone = true; this.#flora?.dispose(); this.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (m.isMesh) { m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } }); for (const m of this.#own) m.dispose(); this.#fire.dispose(); this.#life.dispose(); this.group.removeFromParent(); }
+  /** Retire tout de suite, libère plus tard : un programme supprimé pendant sa préparation est une erreur en WebGL 2. */
+  dispose(): void {
+    this.#gone = true; this.#flora?.dispose(); this.group.removeFromParent();
+    setTimeout(() => { this.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (m.isMesh) { m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } }); for (const m of this.#own) m.dispose(); this.#fire.dispose(); this.#life.dispose(); }, 20000);
+  }
 }
 
 /** 0 dans la zone bâtie (terre battue), 1 dehors. */

@@ -85,6 +85,10 @@ const FAR: readonly string[] = ['ceiba', 'amate', 'guanacaste', 'caoba', 'corozo
 export type FarPlant = 'ceiba' | 'amate' | 'guanacaste' | 'caoba' | 'corozo' | 'coyol' | 'pino' | 'bosque';
 const REACH: Record<QualityPreset, number> = { low: 0.4, medium: 0.7, high: 1 };
 
+/** Matières partagées par les deux lieux et jamais détruites : changer de lieu ne recompile rien, et aucun programme ne disparaît pendant sa préparation. */
+const MATS = new Map<string, THREE.Material>();
+const shared = (k: string, make: () => THREE.Material): THREE.Material => { let m = MATS.get(k); if (!m) MATS.set(k, (m = make())); return m; };
+
 class Batch {
   readonly a: THREE.InstancedBufferAttribute; readonly b: THREE.InstancedBufferAttribute; readonly meshes: THREE.Mesh[] = []; n = 0; readonly #geos: THREE.InstancedBufferGeometry[] = [];
   constructor(name: string, parts: readonly { g: THREE.BufferGeometry; m: THREE.Material }[], cap: number, shade: boolean) {
@@ -117,11 +121,11 @@ export class Flora {
   #parts(name: string): THREE.Mesh[] { const o = this.#models.getObjectByName(name); const l: THREE.Mesh[] = []; o?.traverse((c) => { if ((c as THREE.Mesh).isMesh) l.push(c as THREE.Mesh); }); return l; }
 
   build(): void {
-    const cover = this.#q === 'high'; const cache = new Map<string, THREE.Material>(); const mat = (m: THREE.Mesh, tree: boolean): THREE.Material => { const s = m.material as THREE.MeshStandardMaterial; const k = s.name + tree; let r = cache.get(k); if (!r) { for (const t of [s.map, s.normalMap]) if (t) t.anisotropy = 4; cache.set(k, (r = nearMaterial(s, /leaf/.test(s.name), tree, cover))); this.#mats.push(r); } return r; };
+    const cover = this.#q === 'high'; const mat = (m: THREE.Mesh, tree: boolean): THREE.Material => { const s = m.material as THREE.MeshStandardMaterial; return shared(`${s.name}${tree}${cover}`, () => nearMaterial(s, /leaf/.test(s.name), tree, cover)); };
     const quad = this.#far.getObjectByName('VEG_ceiba_FAR0'); let src: THREE.Mesh | null = null; quad?.traverse((o) => { if ((o as THREE.Mesh).isMesh) src = o as THREE.Mesh; });
-    FAR.forEach((n, i) => { const o = this.#far.getObjectByName(`VEG_${n}_FAR${i}`); this.#sizes.push(o ? new THREE.Box3().setFromObject(o).max.y : 20); }); if (!src) return; const fm = farMaterial((src as THREE.Mesh).material as THREE.MeshStandardMaterial, cover); this.#mats.push(fm);
+    FAR.forEach((n, i) => { const o = this.#far.getObjectByName(`VEG_${n}_FAR${i}`); this.#sizes.push(o ? new THREE.Box3().setFromObject(o).max.y : 20); }); if (!src) return; const fm = shared(`far${cover}`, () => farMaterial((src as THREE.Mesh).material as THREE.MeshStandardMaterial, cover));
     const card = new THREE.PlaneGeometry(1, 1); const cu = card.attributes.uv; for (let i = 0; i < cu.count; i++) cu.setY(i, 1 - cu.getY(i)); this.#geo.push(card);
-    let trees = 0; for (const [k, l] of this.#want) if (SPECS[k].tree) trees += l.length / 6; let cast: Batch | null = null; if (trees && this.#q !== 'low') { const g = castShape(); const cm = castMaterial((src as THREE.Mesh).material as THREE.MeshStandardMaterial); this.#geo.push(g); this.#mats.push(cm); cast = new Batch('VEG_cast', [{ g, m: cm }], trees, false); this.group.add(...cast.meshes); }
+    let trees = 0; for (const [k, l] of this.#want) if (SPECS[k].tree) trees += l.length / 6; let cast: Batch | null = null; if (trees && this.#q !== 'low') { const g = castShape(); const cm = shared('cast', () => castMaterial((src as THREE.Mesh).material as THREE.MeshStandardMaterial)); this.#geo.push(g); cast = new Batch('VEG_cast', [{ g, m: cm }], trees, false); this.group.add(...cast.meshes); }
     for (const [k, l] of this.#want) {
       const spec: Spec = SPECS[k]; const n = l.length / 6; const lods: Batch[] = []; const box = new THREE.Box3();
       for (let i = 0; i < 3; i++) { const p = this.#parts(`VEG_${k}_LOD${i}`); if (!p.length) continue; if (!i) for (const m of p) box.expandByObject(m); lods.push(new Batch(`VEG_${k}_${i}`, p.map((m) => ({ g: this.#bake(m), m: mat(m, spec.tree) })), n, false)); }
@@ -165,7 +169,8 @@ export class Flora {
     }
     far?.flush();
   }
-  dispose(): void { for (const k of this.#kinds) for (const b of k.lods) b.dispose(); for (const b of this.#casters) b.dispose(); this.#impostor?.dispose(); for (const g of this.#geo) g.dispose(); for (const m of this.#mats) m.dispose(); this.group.removeFromParent(); }
+  /** Retire tout de suite, libère plus tard : la carte graphique peut encore préparer ces maillages. */
+  dispose(): void { this.group.removeFromParent(); setTimeout(() => { for (const k of this.#kinds) for (const b of k.lods) b.dispose(); for (const b of this.#casters) b.dispose(); this.#impostor?.dispose(); for (const g of this.#geo) g.dispose(); for (const m of this.#mats) m.dispose(); }, 20000); }
 }
 /** Nombre pseudo-aléatoire stable tiré d'une position. */
 export const grain = (x: number, z: number): number => { const h = sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h); };
