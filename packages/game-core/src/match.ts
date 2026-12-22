@@ -115,7 +115,8 @@ export class Match {
     }
     for (let i = 0; i < s.players.length; i++) {
       s.players[i].strikeHeld = inputs[i].strike;
-      s.players[i].diveHeld = inputs[i].dive;
+      // Un plongeon demandé juste avant la fin d'un geste part dès que le joueur est libre.
+      const p = s.players[i]; p.diveHeld = inputs[i].dive && (p.diveHeld || p.lock === 0 || p.lock > 12);
     }
   }
 
@@ -214,30 +215,43 @@ export class Match {
       this.events.push({ type: 'dive', tick: s.tick, player: p.id });
     }
 
-    let tx = 0; let tz = 0; let acc = PLAYERS.acceleration;
+    const mv = PLAYERS.move; let tx = 0; let tz = 0; let acc = 0;
     if (p.action === 'dive') {
       const k = p.lock / PLAYERS.dive.durationTicks;
       tx = p.diveX * PLAYERS.dive.speed * k; tz = p.diveZ * PLAYERS.dive.speed * k; acc = 90;
-    } else if (p.action !== 'getUp') {
+    } else {
       const tired = p.stamina < st.tiredBelow;
       const sprint = inp.sprint && ml > 0.5 && p.stamina > 1 && p.action !== 'charge';
       let speed = sprint ? PLAYERS.sprintSpeed : PLAYERS.runSpeed;
       if (sprint) p.stamina = Math.max(0, p.stamina - st.sprintPerSec * DT);
       if (tired) speed *= st.tiredSpeedFactor;
       if (p.action === 'charge') speed *= PLAYERS.chargeSpeedFactor;
-      if (p.action === 'strike' || p.action === 'whiff' || p.action === 'body') speed *= 0.45;
+      // Après un geste, l'élan revient peu à peu : le joueur n'est jamais figé puis relâché d'un coup.
+      if (p.action === 'strike' || p.action === 'whiff' || p.action === 'body') speed *= 1 - mv.strikeSlow * Math.min(1, p.lock / S.recoverTicks);
+      if (p.action === 'getUp') speed *= mv.getUpSpeed * (1 - p.lock / PLAYERS.dive.recoverTicks) ** 2;
       if (holding) speed *= 0.5;
       tx = mx * speed; tz = mz * speed;
       if (!sprint) p.stamina = Math.min(st.max, p.stamina + st.recoverPerSec * DT * (ml > 0.2 ? 0.6 : 1));
     }
-    const dx = tx - p.vx; const dz = tz - p.vz; const d = Math.hypot(dx, dz); const m = acc * DT;
-    if (d <= m) { p.vx = tx; p.vz = tz; } else { p.vx += (dx / d) * m; p.vz += (dz / d) * m; }
-    p.x += p.vx * DT; p.z += p.vz * DT;
+    const dx = tx - p.vx; const dz = tz - p.vz; const d = Math.hypot(dx, dz);
+    if (acc > 0) {
+      const k = d > acc * DT ? (acc * DT) / d : 1; p.vx += dx * k; p.vz += dz * k;
+    } else if (d > 0) {
+      // Départ franc, puis arrivée en douceur à la vitesse voulue. L'élan de l'aide au placement s'éteint sans borne.
+      const soft = 1 - Math.exp(-(p.action === 'strike' ? mv.assistEase : mv.ease) * DT);
+      const cap = p.action === 'strike' ? Infinity : (p.vx * tx + p.vz * tz < p.vx * p.vx + p.vz * p.vz ? mv.brake : mv.accel) * DT;
+      const k = Math.min(soft, cap / d); p.vx += dx * k; p.vz += dz * k;
+      if (d * (1 - k) < 0.01) { p.vx = tx; p.vz = tz; }
+    }
+    const nx = p.x + p.vx * DT; const nz = p.z + p.vz * DT; p.x = nx; p.z = nz;
     this.#keepIn(p);
+    // Contre un bord, l'élan s'arrête aussi : on longe le mur, et on en repart sans retard.
+    if (Math.abs(p.x - nx) > 1e-6) p.vx = 0;
+    if (Math.abs(p.z - nz) > 1e-6) p.vz = 0;
 
     if (p.action !== 'dive' && p.action !== 'getUp') {
       const turn = wrap(inp.aimYaw - p.yaw);
-      p.yaw = wrap(p.yaw + clamp(turn, -11 * DT, 11 * DT));
+      p.yaw = wrap(p.yaw + clamp(turn * (1 - Math.exp(-mv.turn * DT)), -mv.turnMax * DT, mv.turnMax * DT));
     }
     for (const q of s.players) {
       if (q.id <= p.id) continue;
@@ -342,10 +356,10 @@ export class Match {
 
     const tired = p.stamina < PLAYERS.stamina.tiredBelow ? PLAYERS.stamina.tiredErrorFactor : 1;
     p.stamina = Math.max(0, p.stamina - PLAYERS.stamina.strike);
-    // Aide au placement : le corps se rapproche de la balle.
+    // Aide au placement : un élan porte le corps vers la balle, sur plusieurs pas.
     if (dist > 0.35) {
-      const k = Math.min(S.assist, dist - 0.35) / Math.max(flat, 0.01);
-      p.x += (b.x - p.x) * Math.min(1, k); p.z += (b.z - p.z) * Math.min(1, k); this.#keepIn(p);
+      const k = Math.min(1, Math.min(S.assist, dist - 0.35) / Math.max(flat, 0.01)) * PLAYERS.move.assistEase;
+      p.vx += (b.x - p.x) * k; p.vz += (b.z - p.z) * k;
     }
     const c = p.charge;
     let speed = (S.speed.min + (S.speed.max - S.speed.min) * c) * q.speed;

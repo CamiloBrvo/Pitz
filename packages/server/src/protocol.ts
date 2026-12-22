@@ -1,7 +1,7 @@
 /** Protocole partagé par le serveur et le client. Aucune dépendance à Node ni au DOM. */
 import type { Action, MatchConfig, MatchEvent, MatchState, ModeName, Phase, PlayerInput, StrikeKind, Team } from '@pitz/game-core';
 
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 export const PORT = 5185;
 /** Une image d'état tous les deux pas : 30 Hz. */
 export const SNAPSHOT_EVERY = 2;

@@ -89,7 +89,7 @@ describe('vraies connexions', () => {
 
   it('résiste aux messages mal formés et aux avalanches', async () => {
     const url = await start({ maxPerAddress: 6 }); const [a] = await duel(url); const hub = server!.hub;
-    const junk = ['', '{', 'null', '[]', '{"t":"host"}', '{"t":"host","v":2,"name":5,"mode":"duel"}', '{"t":"host","v":2,"name":"x","mode":"__proto__"}', '{"t":"msg","m":"salut"}', '{"t":"ready","value":1}'];
+    const junk = ['', '{', 'null', '[]', '{"t":"host"}', '{"t":"host","v":3,"name":5,"mode":"duel"}', '{"t":"host","v":3,"name":"x","mode":"__proto__"}', '{"t":"msg","m":"salut"}', '{"t":"ready","value":1}'];
     const bad = await raw(url); for (const j of junk) bad.ws.send(j);
     await until('exclu', bad.closed); expect(bad.codes).toEqual(['badMessage']);
     const bin = await raw(url);
@@ -98,7 +98,7 @@ describe('vraies connexions', () => {
     const huge = await raw(url); huge.ws.send('x'.repeat(5000)); await until('trop gros', huge.closed);
     const flood = await raw(url); for (let i = 0; i < 2000; i++) flood.ws.send(new Uint8Array(9).fill(2, 0, 1));
     await until('avalanche', flood.closed); expect(flood.codes).toEqual(['rateLimited']);
-    const guess = await raw(url); guess.ws.send('{"t":"join","v":2,"name":"x","code":"AAAAA"}'); await until('refus', guess.closed); expect(guess.codes).toEqual(['roomNotFound']);
+    const guess = await raw(url); guess.ws.send('{"t":"join","v":3,"name":"x","code":"AAAAA"}'); await until('refus', guess.closed); expect(guess.codes).toEqual(['roomNotFound']);
     const old = await raw(url); old.ws.send('{"t":"quick","v":0,"name":"x"}'); await until('version', old.closed); expect(old.codes).toEqual(['version']);
     // Le client triche sur sa propre connexion : valeurs infinies et pas lointains.
     const crowd = await Promise.all(Array.from({ length: 8 }, () => raw(url)));

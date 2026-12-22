@@ -1,3 +1,4 @@
+import { FrameClock } from './frame-clock.ts';
 import * as THREE from 'three/webgpu';
 import { MACAWS, SLOPE_X, WALL_Y, sideOf, type MatchEvent, type PlayerInput } from '@pitz/game-core';
 import { Actors, greyBodies, type BodyFactory } from '../render/actors.ts';
@@ -37,7 +38,7 @@ export class App implements AppApi {
   readonly #listener = { x: 0, y: 1.6, z: 12, yaw: 0 };
   readonly #save: () => void;
   #venue: Venue = 'copan'; readonly #king = new THREE.Group();
-  #time = 0; #slowmo = 0; #last = 0; #tension = 0; #yaw = 0; #steps = 0; #ended = false;
+  #time = 0; #slowmo = 0; readonly #clock = new FrameClock(); #tension = 0; #yaw = 0; #steps = 0; #ended = false;
   readonly stats = { frame: 0, sim: 0, draw: 0 };
   readonly #read = (o: PlayerInput): void => { this.parts.controls?.read(o); };
   readonly #onEvents = (ev: readonly MatchEvent[]): void => this.#events(ev);
@@ -143,7 +144,7 @@ export class App implements AppApi {
   }
 
   #frame(now: number): void {
-    const dt = Math.min(0.1, Math.max(0.0005, (now - this.#last) / 1000)); this.#last = now; this.#time += dt;
+    const dt = this.#clock.tick(now); this.#time += dt;
     this.stats.frame += (dt * 1000 - this.stats.frame) * 0.05;
     const s = this.session; const c = this.parts.controls; const cam = this.follow.camera; const hints = this.#hints;
     const t0 = performance.now();

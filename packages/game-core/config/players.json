@@ -4,7 +4,16 @@
   "runSpeed": 4.6,
   "sprintSpeed": 6.4,
   "chargeSpeedFactor": 0.72,
-  "acceleration": 26,
+  "move": {
+    "accel": 32,
+    "brake": 36,
+    "ease": 13,
+    "turn": 20,
+    "turnMax": 14,
+    "strikeSlow": 0.55,
+    "assistEase": 11,
+    "getUpSpeed": 0.8
+  },
   "midlineGap": 0.35,
   "stamina": {
     "max": 100,
@@ -20,7 +29,7 @@
   "dive": {
     "speed": 7.5,
     "durationTicks": 26,
-    "recoverTicks": 34,
+    "recoverTicks": 30,
     "reach": 1.0,
     "maxBallHeight": 1.3
   },
