@@ -61,6 +61,10 @@ def zacate(b, l):
             a = rng.uniform(0, tau); q = polar(rng.uniform(0, tau), rng.uniform(0, .26)); o = polar(a); e = math.radians(rng.uniform(58, 86)); L = rng.uniform(.24, .56); dry = rng.random() < .14; card(b, 'maize', q - UP * .02, unit(o * math.cos(e) + UP * math.sin(e)), np.cross(UP, o), L, rng.uniform(.010, .017), NUP(.25), (1.75, 1.3, .9) if dry else np.array([1.05, 1.02, .8]) * rng.uniform(.75, 1.15), 1, 3, droop=rng.uniform(.25, .8), wind=(0, .9))
     else:
         for i in range((4, 2)[l - 1]): a = i * math.pi / (4, 2)[l - 1] + .3; card(b, 'grass', polar(a + 1.57, .05 * (i - 1.5)) - UP * .03, UP, polar(a), .56, .66, NUP(.2), (1.12, 1.08, .92), 1, 2 if l == 1 else 1, wind=(0, .8))
+def pasto(b, l):
+    """carré d'herbe rase de 1,7 m : couvre le sol des cours et des lisières"""
+    rng = np.random.default_rng(17)
+    for i in range((30, 12, 5)[l]): q = V(rng.uniform(-.85, .85), rng.uniform(-.85, .85), -.03); a = rng.uniform(0, math.pi); card(b, 'grass', q, unit(UP + rng.normal(size=3) * .12), polar(a), rng.uniform(.26, .5), rng.uniform(.42, .66) * (1, 1.25, 1.8)[l], NUP(.1), np.array([1.14, 1.08, .86]) * rng.uniform(.8, 1.16), 1, 1, wind=(0, .45))
 def espiga(b, l):
     rng = np.random.default_rng(8)
     for i in range((7, 4, 2)[l]): a = i * 2.0 + .3; card(b, 'seed' if i % 2 == 0 else 'grass', polar(a + 1.57, rng.uniform(-.16, .16)) - UP * .03, unit(UP + polar(a + 1.57, rng.uniform(-.2, .2))), polar(a), rng.uniform(.95, 1.25), .82, NUP(.25), np.array([1.12, 1.06, .95]) * rng.uniform(.9, 1.1), 1 if l else 2, (3, 2, 1)[l], bend=rng.uniform(-.12, .12), wind=(0, .95))
@@ -75,6 +79,6 @@ def liana(b, l):
     rng = np.random.default_rng(10)
     for i in range((6, 4, 2)[l]): L = rng.uniform(3.2, 5.6); p = V(rng.uniform(-1, 1), rng.uniform(-.25, .25), 0); [card(b, 'vine', p, V(0, 0, -1), polar(rng.uniform(-.4, .4) + k * 1.57), L, L * .19 * (1, 1, 1.4)[l], lambda P: unit(V(0, -1, .8) + P * V(.2, 1, 0)), np.array([1, 1, 1]) * rng.uniform(.85, 1.15), 1, (6, 4, 2)[l], bend=rng.uniform(-.04, .04), wind=(0, 1), v=(1, 0)) for k in range(2 if l < 2 else 1)]
 
-ALL = dict(helecho=(helecho, .5), heliconia=(heliconia, 1.1), milpa=(milpa, .9), maguey=(maguey, .35), malanga=(malanga, .6), bromelia=(bromelia, .25), zacate=(zacate, .2), espiga=(espiga, .45), cempasuchil=(cempasuchil, .32), liana=(liana, .01))
+ALL = dict(helecho=(helecho, .5), heliconia=(heliconia, 1.1), milpa=(milpa, .9), maguey=(maguey, .35), malanga=(malanga, .6), bromelia=(bromelia, .25), zacate=(zacate, .2), pasto=(pasto, .12), espiga=(espiga, .45), cempasuchil=(cempasuchil, .32), liana=(liana, .01))
 if __name__ == '__main__':
     for n in [a for a in sys.argv[1:] if a in ALL] or ALL: three(n, *ALL[n])

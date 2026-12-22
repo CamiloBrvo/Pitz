@@ -3,7 +3,7 @@ import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from env_sculpt import *
 reset(); B_ = COURT['building']; L, W, H = B_['length'] / 2, B_['width'], B_['height']
 SX = COURT['alley']['halfWidth'] + COURT['bench']['slopeDepth']; ZP = COURT['bench']['topHeight'] + COURT['upperWall']['height']; XF = SX + 1.5
-M = std_materials(); b = MB(); G = .9
+M = std_materials(); b = MB(); r3 = MB(); G = .9                                       # corps ; parement et reliefs (occlusion de sommet, sans ombre portée)
 Z0, ZD, ZC, ZU, ZT = .28, 2.55, 2.95, 3.27, 5.40                                     # plinthe, linteau, corniche médiane, frise, corniche haute
 P0, D0, D1 = 1.45, 5.3, 8.3                                                          # passage voûté, baie
 TH, RM = .85, 2.15                                                                   # murs, profondeur des salles
@@ -36,37 +36,58 @@ for sx in (-1, 1):
 q((-W_[-1], W, zt), (W_[-1], W, zt), (W_[-1], 0, zt), (-W_[-1], 0, zt), col='dred')
 for y, o in ((0, -1), (W, 1)): wall(-P0 - .02, P0 + .02, zt, ZT, y, o, 'cream')
 q((-P0, 0, .005), (P0, 0, .005), (P0, W, .005), (-P0, W, .005), col='floor', nu=3, nv=6)
-# deux ailes
+# deux ailes. La façade du terrain (y=0) est la seule vue de près : parement, moulures et frises en vrai relief ; le revers reste simple.
+from mathutils import noise as N_
+def aged(p, c):
+    n = .5 + .5 * N_.fractal(p * .55, 1., 2., 4); f = .5 + .5 * N_.fractal(p * 2.3, 1., 2., 3); return c * (.80 + .30 * n) * np.array([1, 1 - .03 * f, 1 - .07 * f])
+RD, DK, CR, OC, BK, TL = '93291b', '5e1a15', 'efe0be', 'd08f33', '2a211c', '2f8178'
+def fold(k, amp, ph=0.): return lambda u: amp * (math.sin(u * k * 2 * math.pi + ph) + .35 * math.sin(u * k * 4.3 * math.pi + ph * 2))
 for sx in (-1, 1):
     X = lambda a, c: (min(sx * a, sx * c), max(sx * a, sx * c))
     for y, o in ((0, -1), (W, 1)):
+        near = o < 0; E_ = lambda x0, x1, z, dy=0.: ((x0, y + o * dy, z), (x1, y + o * dy, z)) if near else ((x1, y + o * dy, z), (x0, y + o * dy, z))
         for a, c in ((P0, D0), (D1, L)):
-            x0, x1 = X(a, c); wall(x0, x1, Z0, ZC, y, o, 'red')
-            yy = y + o * .07; wall(x0, x1, 0, Z0 - .04, yy, o, 'dred')                # plinthe
-            p = [(x0, yy, Z0 - .04), (x1, yy, Z0 - .04), (x1, y, Z0), (x0, y, Z0)]; p = p if o < 0 else [p[1], p[0], p[3], p[2]]; q(*p, col='white', nu=4)
-            s0, s1 = (x0, x1) if o < 0 else (x1, x0); b.strip((s0, y + o * .006, Z0 + .02), (s1, y + o * .006, Z0 + .02), .46, 5, seg=2)
-            for xe, si in ((a, 1), (c, -1)):
-                if abs(xe - P0) < .01 or abs(xe - L) < .01: continue
-                e0, e1 = sorted((sx * xe, sx * (xe + si * .16))); wall(e0, e1, Z0, ZD + .02, y + o * .010, o, 'cream'); e0, e1 = sorted((sx * (xe + si * .16), sx * (xe + si * .21))); wall(e0, e1, Z0, ZD + .02, y + o * .010, o, 'black')
-        x0, x1 = X(D0, D1)                                                            # baie : linteau de bois, jambages, seuil
-        b.box(x0 - .22, x1 + .22, *sorted((y + o * .03, y - o * TH)), ZD, ZD + .22, 'ffffff', 'wood', ch=.015, bottom=True); wall(x0 - .22, x1 + .22, ZD + .22, ZC, y, o, 'red')
-        yi = y - o * TH; ya, yb = sorted((y, yi)); side(ya, yb, 0, ZD, sx * D0, sx, 'cream'); side(ya, yb, 0, ZD, sx * D1, -sx, 'cream')
-        b.box(x0, x1, *sorted((y + o * .07, yi)), 0, .10, 'floor', seg=1.5)
-        # natte roulée sous le linteau
-        r = .11; yc = y - o * .20; zc = ZD - .13; K = 8; 
-        for k in range(K):
-            t0, t1 = 2 * math.pi * k / K, 2 * math.pi * (k + 1) / K; f = lambda t, x: (x, yc + r * math.cos(t), zc + r * math.sin(t)); v0, v1 = 2 / 8 + .02 + .08 * (k % 2), 2 / 8 + .10 + .02 * (k % 2)
-            b.face([f(t0, x0 + .12), f(t1, x0 + .12), f(t1, x1 - .12), f(t0, x1 - .12)], 'trim', 'ffffff', [(0, v0), (0, v1), (1.5, v1), (1.5, v0)], smooth=True)
-        for xx, d in ((x0 + .12, -1), (x1 - .12, 1)): pts = [(xx, yc + r * math.cos(2 * math.pi * k / K), zc + r * math.sin(2 * math.pi * k / K)) for k in range(K)]; b.face(pts if d > 0 else pts[::-1], 'stucco', 'ochre')
-        # corniche médiane : talon, bande de perles, larmier
-        x0, x1 = X(P0, L + .12)
-        yy = y + o * .12; p = [(x0, y, ZC - .06), (x1, y, ZC - .06), (x1, yy, ZC), (x0, yy, ZC)]; p = p if o < 0 else [p[1], p[0], p[3], p[2]]; q(*p, col='dred', nu=6)
-        s0, s1 = (x0, x1) if o < 0 else (x1, x0); b.strip((s0, yy, ZC), (s1, yy, ZC), .26, 0, seg=2.5); p = [(x0, yy, ZC + .26), (x1, yy, ZC + .26), (x1, y, ZU), (x0, y, ZU)]; p = p if o < 0 else [p[1], p[0], p[3], p[2]]; q(*p, col='white', nu=8)
-        side(*sorted((y, yy)), ZC - .03, ZC + .28, sx * P0, -sx, 'ochre')
-        x0, x1 = X(P0, L); wall(x0, x1, ZU, ZT, y, o, 'cream')                        # frise
-        b.strip((x0 if o < 0 else x1, y + o * .006, ZU + .01), (x1 if o < 0 else x0, y + o * .006, ZU + .01), .15, 5, seg=2.5, flip=True)
+            x0, x1 = X(a, c)
+            if near:
+                b.wavy(*E_(x0, x1, .30), ZC - .30, RD, fn=aged)
+                b.sweep(*E_(x0, x1, 0), [(DK, .26, [(.075, 0), (.080, .06), (.076, .17, .5), (.060, .195)]), (CR, .22, [(.052, .197), (.062, .215, .7), (.060, .245, 1.), (.030, .275, .6), (.0, .300)])], seg=.16, chip=.014)
+                b.sweep(*E_(x0, x1, .56), [(BK, .06, [(.0, 0), (.007, .008)]), (CR, .10, [(.010, .012), (.012, .055)]), (OC, .10, [(.013, .058), (.013, .135)]), (CR, .10, [(.012, .138), (.010, .180)]), (BK, .06, [(.007, .184), (.0, .192)])], seg=.5, chip=.004)
+                r3.strip3(*E_(x0, x1, ZD + .03, .004), .33, 4, .030, tris=150)
+            else:
+                wall(x0, x1, Z0, ZC, y, o, 'red'); yy = y + o * .07; wall(x0, x1, 0, Z0 - .04, yy, o, 'dred'); p = [(x1, yy, Z0 - .04), (x0, yy, Z0 - .04), (x0, y, Z0), (x1, y, Z0)]; q(*p, col='white', nu=4); b.strip((x1, y + o * .006, Z0 + .02), (x0, y + o * .006, Z0 + .02), .46, 5, seg=2)
+            for xe, si in ((a, 1), (c, -1)):                                              # jambages et chaînes d'angle en saillie
+                if abs(xe - P0) < .01: continue
+                w_ = .30 if abs(xe - L) < .01 else .20; e0, e1 = sorted((sx * xe, sx * (xe + si * w_)))
+                if near:
+                    n_ = 8; zz = [.30 + (ZD + .02 - .30) * k / n_ for k in range(n_ + 1)]
+                    for k in range(n_): t = (k % 2) * .07; f0, f1 = sorted((sx * xe, sx * (xe + si * (w_ + t)))); b.box(f0, f1, y - .034 + .006 * (k % 3 == 1), y + .02, zz[k] + .003, zz[k + 1] - .003, CR if abs(xe - L) > .01 else 'd9b98a', ch=.012, sides='wes')
+                else: wall(e0, e1, Z0, ZD + .02, y + o * .010, o, 'cream')
+        # baie : linteau de trois poutres de sapotillier, sous-face visible, seuil usé
+        x0, x1 = X(D0, D1); yi = y - o * TH
+        for k in range(3):
+            t0, t1 = k / 3, (k + 1) / 3; ya, yb = sorted((y + o * (.055 - .012 * k) - o * TH * t0 * 1.02, y + o * .055 - o * TH * t1 * 1.02 + o * .012)); b.box(x0 - .30 + .05 * (k % 2), x1 + .30 - .04 * k, ya, yb, ZD - .004 * k, ZD + .25 + .006 * k, 'd8b48c' if k else 'f0d2aa', 'wood', ch=.018, bottom=True, tile=1.4)
+        wall(x0 - .30, x1 + .30, ZD + .25, ZC, y, o, RD); ya, yb = sorted((y, yi)); side(ya, yb, 0, ZD, sx * D0, sx, 'cream'); side(ya, yb, 0, ZD, sx * D1, -sx, 'cream')
+        b.box(x0, x1, *sorted((y + o * .07, yi)), 0, .10, 'floor', seg=.6, ch=.03)
+        if near:
+            pole_y = y + .30; zt_ = ZD - .10; b.box(x0, x1, pole_y - .022, pole_y + .022, zt_ - .022, zt_ + .022, 'c89a68', 'wood', ch=.006, bottom=True, tile=1.4)
+            for sd in (-1, 1):                                                            # tentures nouées de part et d'autre de la baie
+                xe = x0 if sd < 0 else x1; fd = fold(4, .035, sx + sd); H_ = zt_ - .32
+                def drape(u, t, xe=xe, sd=sd, fd=fd): w_ = .92 - .50 * math.exp(-((t - .60) / .17) ** 2) + .10 * max(0, t - .7); return (xe - sd * (.03 + u * w_), pole_y + fd(u) * (.5 + .7 * t) * (w_ / .92 + .35) - .02, zt_ - .015 - H_ * t)
+                P_ = drape if sd < 0 else (lambda u, t: drape(1 - u, t)); rd = 'c8452f'
+                b.cloth(P_, [(0, .10, 1, .95, .08, 'ffffff', 1), (.10, .32, 0, .86, .32, rd, 4), (.32, .55, 0, .32, .86, rd, 4), (.55, .78, 0, .86, .32, rd, 4), (.78, .90, 2, .97, .04, 'ffffff', 2), (.90, 1., 7, .97, .04, 'ffffff', 2)], nu=16, soft=lambda u, t: .65 * t * t, reps=.40)
+                b.box(*sorted((xe - sd * .02, xe - sd * .50)), pole_y - .075, pole_y + .075, zt_ - H_ * .62, zt_ - H_ * .57, 'd8a040', 'cloth', ch=.012, bottom=True, tile=8.) if False else None
+        # corniche médiane
+        x0, x1 = X(P0, L + (.12 if near else .12))
+        if near:
+            b.sweep(*E_(x0, x1, ZC - .10), [(DK, .10, [(.0, 0), (.020, .010), (.055, .045), (.085, .085)]), (BK, .05, [(.070, .088), (.072, .100)]), (DK, .06, [(.088, .102), (.088, .340)]), (OC, .12, [(.105, .343), (.124, .352, .5), (.124, .378, .5), (.108, .388)]), (CR, .18, [(.112, .392), (.142, .410, .7), (.150, .440, 1.), (.138, .470, .9), (.06, .485), (.0, .490)])], seg=.17, chip=.014)
+            r3.strip3(*E_(x0, x1, ZC + .005, .088), .232, 0, .030, tris=80)
+        else:
+            yy = y + o * .12; q((x1, y, ZC - .06), (x0, y, ZC - .06), (x0, yy, ZC), (x1, yy, ZC), col='dred', nu=6); b.strip((x1, yy, ZC), (x0, yy, ZC), .26, 0, seg=2.5); q((x1, yy, ZC + .26), (x0, yy, ZC + .26), (x0, y, ZU), (x1, y, ZU), col='white', nu=8)
+        side(*sorted((y, y + o * .12)), ZC - .06, ZC + .37, sx * P0, -sx, 'ochre')
+        x0, x1 = X(P0, L); r3.masonry(*E_(x0, x1, ZU + .10), ZT - ZU - .10, CR, seed=int(5 + sx + 10 * (o > 0)), course=.255 if near else .5, wide=.52 if near else 1.1)
+        wall(x0, x1, ZU - .02, ZU + .11, y, o, 'dred')
     # pignon
-    x = sx * L; side(0, W, Z0, ZC, x, sx, 'red'); side(-.07, W + .07, 0, Z0, x + sx * .07, sx, 'dred'); side(0, W, ZU, ZT, x, sx, 'cream')
+    x = sx * L; side(0, W, Z0, ZC, x, sx, 'red'); side(-.07, W + .07, 0, Z0, x + sx * .07, sx, 'dred'); r3.masonry(*(((x, 0, ZU), (x, W, ZU)) if sx > 0 else ((x, W, ZU), (x, 0, ZU))), ZT - ZU, CR, seed=int(20 + sx))
     q(*([(x + .07, -.07, Z0), (x + .07, W + .07, Z0), (x, W, Z0 + .03), (x, 0, Z0 + .03)] if sx > 0 else [(x - .07, W + .07, Z0), (x - .07, -.07, Z0), (x, 0, Z0 + .03), (x, W, Z0 + .03)]), col='white')
     a, c = ((x + .006, 0, Z0 + .02), (x + .006, W, Z0 + .02)) if sx > 0 else ((x - .006, W, Z0 + .02), (x - .006, 0, Z0 + .02)); b.strip(a, c, .46, 5, seg=2)
     xx = x + sx * .12; a, c = ((xx, -.12, ZC), (xx, W + .12, ZC)) if sx > 0 else ((xx, W + .12, ZC), (xx, -.12, ZC)); b.strip(a, c, .26, 0, seg=2.5)
@@ -97,9 +118,17 @@ def crown(z0, z1, e0, e1, col=None, row=None):
         j = (i + 1) % 4
         if row is not None: b.strip(A[i], A[j], z1 - z0, row, seg=2.5)
         else: b.quad(A[i], A[j], Bv[j], Bv[i], 'stucco', col, 20 if i % 2 == 0 else 6, 1)
-crown(ZT - .05, ZT, 0, .10, 'dred'); crown(ZT, ZT + .34, .10, .10, row=3); crown(ZT + .34, ZT + .36, .10, .20, 'dred'); crown(ZT + .36, H - .03, .20, .22, 'red'); crown(H - .03, H, .22, .19, 'white')
-r = [(-L - .19, -.19, H), (L + .19, -.19, H), (L + .19, W + .19, H), (-L - .19, W + .19, H)]; b.quad(*r, 'stucco', 'e0cba0', 24, 7)
-main = b.build('BLD_TempleEast', M, weather=1.)
+e_ = .26                                                                              # corniche haute : trois côtés vus du terrain en relief, revers plat
+def top(a, c):
+    b.sweep(a, c, [(DK, .10, [(.0, -.06), (.03, -.045), (.075, -.02), (.10, 0)]), (DK, .06, [(.092, .003), (.092, .335)]), (OC, .12, [(.11, .338), (.135, .350, .5), (.135, .375, .5), (.12, .386)]), (RD, .12, [(.13, .390), (.19, .44), (.205, .52)]), (CR, .20, [(.215, .523), (.245, .540, .7), (.255, .575, 1.), (.240, .605, 1.), (.17, .615, .6), (.0, .605)])], seg=.18, chip=.018)
+    r3.strip3(Vector(a) + (Vector(c) - Vector(a)).normalized().cross(Vector((0, 0, 1))) * .092, Vector(c) + (Vector(c) - Vector(a)).normalized().cross(Vector((0, 0, 1))) * .092, .33, 3, .030, tris=110)
+H = ZT + .605; top((-L - .2, 0, ZT), (L + .2, 0, ZT)); top((L, -.2, ZT), (L, W + .2, ZT)); top((-L, W + .2, ZT), (-L, -.2, ZT))
+for z0, z1, e0, e1, cc, rw in ((ZT - .05, ZT, 0, .10, 'dred', None), (ZT, ZT + .34, .10, .10, None, 3), (ZT + .34, ZT + .52, .12, .20, 'red', None), (ZT + .52, H, .24, .22, 'white', None)):
+    A = [(L + e0, W + e0, z0), (-L - e0, W + e0, z0), (-L - e1, W + e1, z1), (L + e1, W + e1, z1)]
+    if rw is None: b.quad(*A, 'stucco', cc, 20, 1)
+    else: b.strip(A[0], A[1], z1 - z0, rw, seg=2.5)
+r = [(-L - .17, -.17, H - .004), (L + .17, -.17, H - .004), (L + .17, W + .19, H - .004), (-L - .17, W + .19, H - .004)]; b.quad(*r, 'stucco', 'e0cba0', 24, 7)
+main = b.build('BLD_TempleEast', M, weather=.8); rel = r3.build('BLD_TempleReliefEast', M, weather=.8)
 # occlusion : les sculptures comptent comme obstacles pendant la cuisson
 R = make_all(); [me.validate() for me in R.values()]; sc = bpy.context.scene; obs = []
 def put(me, name, loc, yaw, sc_=1.):
@@ -116,15 +145,15 @@ def decor(tag):
     for x, yaw in ((-L, -90), (L, 90)):
         for i, y in enumerate((2.55, W - 2.55)): put(R['maize'], f'BLD_Maize_{tag}_p{x}_{i}', (x, y, ZU + 1.02), yaw, 1.15)
 decor('E'); print('décor', len(obs))
-bake_ao_texture([main], 2048, 2.2, 64, 'buildings_ao')
+bake_ao_texture([main], 2048, 2.2, 64, 'buildings_ao'); bake_ao_vertex(rel, 1.2, 48, .72)
 root = {}
 for tag, s in (('East', 1), ('West', -1)):
     MAT = Matrix.Translation((s * XF, 0, ZP)) @ Matrix.Rotation(math.radians(-90 * s), 4, 'Z')
     if s > 0:
         for o in list(obs): o.matrix_local = MAT @ o.matrix_local
-        main.matrix_local = MAT
+        main.matrix_local = rel.matrix_local = MAT
     else:
         old = list(obs); obs.clear(); BASE = MAT; decor('W')
-        w = bpy.data.objects.new('BLD_TempleWest', main.data); sc.collection.objects.link(w); w.matrix_local = MAT; obs += old + [main, w]
-bpy.context.view_layer.update(); print('tris temple', tris(main))
+        w = bpy.data.objects.new('BLD_TempleWest', main.data); sc.collection.objects.link(w); w.matrix_local = MAT; w2 = bpy.data.objects.new('BLD_TempleReliefWest', rel.data); sc.collection.objects.link(w2); w2.matrix_local = MAT; obs += old + [main, w, rel, w2]
+bpy.context.view_layer.update(); print('tris temple', tris(main), 'relief', tris(rel))
 export('buildings', obs, instance=True)

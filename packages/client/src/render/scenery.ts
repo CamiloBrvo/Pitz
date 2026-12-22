@@ -6,15 +6,19 @@ import { gltf } from './characters.ts';
 import { Merger, reindexed, simplify, worldPositions } from './fx-geometry.ts';
 import { greyCourt } from './grey-court.ts';
 import { Landscape } from './landscape.ts';
+import { dress, useSheets } from './surfaces.ts';
 
 const DIR = 'models/env/';
 const cache = new Map<string, Promise<THREE.Group | null>>();
 /** Charge un décor une seule fois. Un fichier manquant n'arrête pas le jeu. */
 export function loadModel(file: string): Promise<THREE.Group | null> {
   let p = cache.get(file);
-  if (!p) cache.set(file, (p = gltf.loadAsync(DIR + file).then((g) => { share(g); return g.scene; }, (e: unknown) => { console.warn(`Décor absent : ${file}`, e); return null; })));
+  if (!p) cache.set(file, (p = Promise.all([gltf.loadAsync(DIR + file), sheets()]).then(([g]) => { share(g); g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = dress(m.material as THREE.Material, m.geometry); }); return g.scene; }, (e: unknown) => { console.warn(`Décor absent : ${file}`, e); return null; })));
   return p;
 }
+let kit: Promise<void> | null = null;
+/** Matières communes (stuc, frises, bois, tissus) : une seule fois, avant d'habiller les décors. */
+const sheets = (): Promise<void> => (kit ??= gltf.loadAsync(`${DIR}surfaces.glb`).then(useSheets, (e: unknown) => { console.warn('Matières absentes', e); }));
 
 const pool = new Map<string, THREE.Texture>();
 /** Plusieurs fichiers contiennent la même image (stuc, frises, bois) : une seule copie va en mémoire graphique. */
@@ -33,18 +37,19 @@ function prepare(g: THREE.Object3D, cast: boolean, receive: boolean): void {
   g.traverse((o) => {
     const m = o as THREE.Mesh; if (!m.isMesh) return;
     m.castShadow = cast; m.receiveShadow = receive; m.matrixAutoUpdate = false; m.updateMatrix();
-    const mat = m.material as THREE.MeshStandardMaterial; if (mat.map) mat.map.anisotropy = 8; mat.metalness = 0;
+    const mat = m.material as THREE.MeshStandardMaterial; if (mat.map) mat.map.anisotropy = 8;
     // Les deux faces projettent : sans cela un filet de soleil passe au pied des murs. Le sol, lui, ne s'ombre pas lui-même.
     if (cast) mat.shadowSide = /floor/i.test(mat.name) ? null : THREE.DoubleSide;
   });
 }
 
-/** Reliefs peints : version fine (écart de deux centimètres) sur PC, version légère en qualité basse. Calculées une fois. */
+/** Reliefs peints : version fine (écart de deux centimètres) sur PC, version légère en qualité basse. Les têtes d'ara, filmées de très près, restent entières en qualité haute. Calculées une fois. */
 const fine = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>(); const light = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
-async function lighten(root: THREE.Object3D, low: boolean): Promise<void> {
+async function lighten(root: THREE.Object3D, quality: QualityPreset): Promise<void> {
+  const low = quality === 'low';
   const list: THREE.Mesh[] = []; root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && /macaw|spout|maize/i.test(m.name + (m.parent?.name ?? ''))) list.push(m); });
   for (const m of list) {
-    const full = (m.userData.full ??= m.geometry) as THREE.BufferGeometry; const cache = low ? light : fine; let g = cache.get(full);
+    const full = (m.userData.full ??= m.geometry) as THREE.BufferGeometry; if (quality === 'high' && m.name === 'PRP_MacawHead') { m.geometry = full; continue; } const cache = low ? light : fine; let g = cache.get(full);
     if (!g) { const p = full.attributes.position; const pos = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) { pos[i * 3] = p.getX(i); pos[i * 3 + 1] = p.getY(i); pos[i * 3 + 2] = p.getZ(i); } cache.set(full, (g = reindexed(full, await simplify(full, new Uint32Array(full.index!.array), pos, low ? 0.2 : 0.45, low ? 0.045 : 0.02, true)))); }
     m.geometry = g;
   }
@@ -79,7 +84,7 @@ export class Scenery {
       }
       this.#quality = null;
     }
-    await lighten(this.court, quality === 'low'); if (this.#venue !== venue) return;
+    await lighten(this.court, quality); if (this.#venue !== venue) return;
     // En qualité basse, les petits reliefs ne projettent plus d'ombre : ils coûteraient une seconde passe.
     this.court.traverse((o) => { if (/macaw|spout|maize/i.test(o.name + (o.parent?.name ?? ''))) o.castShadow = quality !== 'low'; });
     this.far.visible = venue === 'copan';

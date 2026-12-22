@@ -1,18 +1,22 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, color, float, length, mix, mx_noise_float, positionGeometry, positionWorld, sin, smoothstep, time, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, color, float, length, mix, mx_noise_float, positionGeometry, positionWorld, sin, max as max2, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
 import { ALLEY_X, ALLEY_Z, LIP_Y, SLOPE_X, TOP_Y, WALL_Y } from '@pitz/game-core';
 import type { QualityPreset, Venue } from '../app/contracts.ts';
+import { Flora, grain, type FarPlant, type Plant } from './foliage.ts';
 import { Fire, type Hearth } from './fx-fire.ts';
 import { Life } from './fx-life.ts';
-import { Merger, reindexed } from './fx-geometry.ts';
+import { Merger } from './fx-geometry.ts';
 import { Sight } from './fx-sight.ts';
+import { loadModel } from './scenery.ts';
+import { air, wisps } from './sky.ts';
+import { setWind, windClock } from './wind.ts';
 
 /** Emprise des bâtiments modélisés : la vallée commence autour. */
 const CITY = { x0: -118, x1: 106, z0: -230, z1: 290 };
 const VILLAGE = { x0: -27, x1: 27, z0: -27, z1: 27 };
-const DENSITY: Record<QualityPreset, number> = { low: 0.1, medium: 0.6, high: 1 };
-/** Arbres lointains tirés au sort avant d'écarter ceux que le relief cache. */
-const FOREST: Record<QualityPreset, number> = { low: 4200, medium: 17000, high: 26000 };
+const DENSITY: Record<QualityPreset, number> = { low: 0.1, medium: 0.5, high: 1 };
+/** Écart entre deux arbres de la canopée lointaine, en multiple de l'écart normal. */
+const FOREST: Record<QualityPreset, number> = { low: 1.7, medium: 1.32, high: 1 };
 const sights = new Map<Venue, Sight>();
 const { sin: msin, cos: mcos, hypot, max, min, floor, PI } = Math;
 const sm = (a: number, b: number, v: number): number => { const t = max(0, min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -37,16 +41,25 @@ export class Landscape {
   /** `solids` : bâtiments qui cachent la vallée. `floor` : hauteur réelle du sol construit. */
   constructor(props: THREE.Object3D | null, venue: Venue, quality: QualityPreset, solids: readonly THREE.Object3D[], floor: (x: number, z: number) => number) {
     this.#keep = venue === 'copan' ? CITY : VILLAGE; this.#off = venue === 'copan' ? 0 : 40; this.#low = quality === 'low'; this.#near = venue === 'village' && !this.#low; this.#floor = floor;
+    setWind({ venue });
     let sight = sights.get(venue); if (!sight) sights.set(venue, (sight = new Sight(solids, (x, z) => this.height(x, z)))); this.#sight = sight;
     this.group.add(this.#ground(this.#low ? 0.6 : 1), this.#river());
-    this.#plant(props, DENSITY[quality], venue, FOREST[quality]);
+    this.#plant(props, DENSITY[quality], venue); this.#canopy(FOREST[quality]); if (venue === 'copan') this.#plaza(solids);
+    void this.#grow(quality);
     if (venue === 'copan') this.#hearths.push(...this.#court(props));
-    this.#fire = new Fire(this.#hearths); this.#life = new Life({ low: 0, medium: 160, high: 260 }[quality], this.#low ? 0 : 24); this.group.add(this.#fire.mesh, this.#life.group);
+    this.#fire = new Fire(this.#hearths); this.#life = new Life({ low: 0, medium: 160, high: 260 }[quality], this.#low ? 0 : 24, this.#low ? 0 : venue === 'village' ? 54 : 26, this.#low ? [] : this.#spots.map(([x, z]) => [x, this.height(x, z), z])); this.group.add(this.#fire.mesh, this.#life.group);
     this.#merge();
     if (venue === 'village') this.group.add(this.#banks());
     this.group.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
   }
   get sight(): Sight { return this.#sight; }
+  /** Plantes déclarées, mises en place dès que leurs modèles sont chargés. */
+  readonly #near2: [Plant, number, number, number, number, number, number][] = []; readonly #woods: [FarPlant, number, number, number, number, number, number][] = []; #flora: Flora | null = null; #gone = false;
+  async #grow(q: QualityPreset): Promise<void> {
+    const [a, b] = await Promise.all([loadModel('plants.glb'), loadModel('plants_far.glb')]); if (!a || !b || this.#gone) return;
+    const f = new Flora(a, b, q); for (const p of this.#near2) f.plant(...p); for (const w of this.#woods) f.wood(...w); f.build(); this.#flora = f; this.group.add(f.group);
+  }
+  #tree(k: Plant, x: number, z: number, s = 1, y = this.height(x, z) - 0.12): void { this.#near2.push([k, x, y, z, s, this.#rnd() * 6.283, grain(x, z)]); }
 
   #rnd(): number { this.#seed = (this.#seed * 16807) % 2147483647; return this.#seed / 2147483647; }
   /** Distance au bord de la zone bâtie, négative dedans. */
@@ -57,7 +70,7 @@ export class Landscape {
     const d = this.#out(x, z); const r = hypot(x, (z - 30) * 1.25);
     const roll = (fbm(x * 0.012, z * 0.012) - 0.45) * 5 * sm(4, 140, d);
     const hill = sm(420, 1350, r + fbm(x * 0.0022, z * 0.0022) * 520 - 200); const ridge = 0.45 + fbm(x * 0.0035 + 9, z * 0.0035) * 1.05;
-    const river = 1 - sm(14, 62, Math.abs(x - this.#riverX(z)) * 0.86);
+    const river = 1 - sm(8, 38, Math.abs(x - this.#riverX(z)) * 0.86);
     return -0.32 + roll * (1 - river) + hill * ridge * 250 - river * 3.4 * sm(0, 30, d);
   }
 
@@ -74,19 +87,32 @@ export class Landscape {
     const big = mx_noise_float(p.mul(0.021)).mul(0.5).add(0.5); const fine = mx_noise_float(p.mul(0.9)).mul(0.5).add(0.5); const grain = mx_noise_float(p.mul(7)).mul(0.5).add(0.5);
     const near = smoothstep(90, 8, length(positionWorld.sub(cameraPosition)));
     const earth = mix(color(0xb08a5c), color(0xc9a878), fine).mul(float(0.88).add(grain.mul(0.24).mul(near)));
-    const grass = mix(color(0x75793a), color(0x9a9048), fine); const forest = mix(color(0x2a3d20), color(0x3f5029), big);
-    const cover = smoothstep(0.38, 0.66, big.add(fine.mul(0.22))); const keep = venueMask(this.#keep);
-    m.colorNode = mix(mix(earth, grass, cover.mul(keep)), forest, attribute<'float'>('wood', 'float'));
-    const full = new THREE.Mesh(g, m); const mesh = new THREE.Mesh(reindexed(g, this.#sight.visible(full)), m); mesh.name = 'LND_ground'; mesh.userData.distant = true; mesh.receiveShadow = true; return mesh;
+    const grass = mix(color(0x52662a), color(0x7d8440), fine); const forest = mix(color(0x16260f), color(0x24361a), big);
+    const cover = smoothstep(this.#off ? 0.12 : 0.2, this.#off ? 0.44 : 0.52, big.add(fine.mul(0.22))); const keep = venueMask(this.#keep, this.#off ? 7 : 26);
+    m.colorNode = mix(mix(earth, grass, cover.mul(keep)), forest, max2(attribute<'float'>('wood', 'float'), smoothstep(8, 30, positionWorld.y)));
+    // Berge : limon humide au ras de l'eau, puis sable clair.
+    const base = m.colorNode as unknown as ReturnType<typeof vec3>; const y = positionWorld.y.add(fine.sub(0.5).mul(0.35)); const silt = mix(color(0x5e5138), color(0xa8946a), smoothstep(-2.42, -2.05, y)).mul(grain.mul(0.2).add(0.9)); m.colorNode = mix(silt, base, smoothstep(-2.1, -1.55, y));
+    const mesh = new THREE.Mesh(g, m); mesh.name = 'LND_ground'; mesh.userData.distant = true; mesh.receiveShadow = true; return mesh;
   }
   #wood(x: number, z: number): number { return sm(0.42, 0.62, fbm(x * 0.006 + 3, z * 0.006) + sm(300, 900, hypot(x, z)) * 0.45 - (this.#out(x, z) < 45 ? 0.4 : 0)); }
 
+  /** Rivière de Copán : courant plus vif au milieu, eau verte, reflet de la forêt et du ciel calculé sans rendu supplémentaire. */
   #river(): THREE.Mesh {
-    const pos: number[] = []; const idx: number[] = []; const n = 120;
-    for (let i = 0; i <= n; i++) { const z = -950 + (i / n) * 1900; const x = this.#riverX(z); const w = 17; pos.push(x - w, -2.5, z, x + w, -2.5, z); if (i < n) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.12 }); this.#own.push(m); m.colorNode = mix(color(0x3f5a4a), color(0x587060), mx_noise_float(vec3(positionWorld.x.mul(0.2), positionWorld.z.mul(0.05).sub(time.mul(0.25)), 0)));
-    return new THREE.Mesh(g, m);
+    const pos: number[] = []; const at: number[] = []; const idx: number[] = []; const n = 220; const m = 8; let run = 0; let px = this.#riverX(-1100); let pz = -1100;
+    for (let i = 0; i <= n; i++) {
+      const z = -1100 + (i / n) * 2200; const x = this.#riverX(z); const e = 2; const dx = this.#riverX(z + e) - this.#riverX(z - e); const l = hypot(dx, 2 * e); const nx = (2 * e) / l; const nz = -dx / l; run += hypot(x - px, z - pz); px = x; pz = z;
+      for (let j = 0; j <= m; j++) { const t = (j / m) * 2 - 1; pos.push(x + nx * t * 31, -2.42, z + nz * t * 31); at.push(t, run); if (i < n && j < m) { const a = i * (m + 1) + j; idx.push(a, a + m + 1, a + 1, a + 1, a + m + 1, a + m + 2); } }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(at, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const mat = new THREE.MeshBasicNodeMaterial(); mat.name = 'MAT_river'; this.#own.push(mat); const t = uv().x; const s = uv().y; const side = t.abs(); const slow = float(1).sub(side.pow(2).mul(0.6)); const T = texture(wisps());
+    // Deux trains de rides qui descendent le courant ; chacun recommence en fondu pour que les bords, plus lents, ne s'étirent pas.
+    const flow = (k: number, p: number): ReturnType<typeof vec2> => { const ph = windClock.mul(0.16).add(p).fract(); const q = vec2(t.mul(31), s.sub(slow.mul(1.5).mul(ph.mul(6.25)))).mul(k); const w = ph.mul(2).sub(1).abs().oneMinus(); const a = T.sample(q).a; const b = T.sample(q.add(vec2(0.013, 0))).a; const c = T.sample(q.add(vec2(0, 0.013))).a; return vec2(b.sub(a), c.sub(a)).mul(w) as unknown as ReturnType<typeof vec2>; };
+    const far = length(positionWorld.sub(cameraPosition)); const calm = smoothstep(260, 20, far).mul(0.8).add(0.2); const r2 = flow(0.055, 0).add(flow(0.055, 0.5)).add(flow(0.021, 0.25).add(flow(0.021, 0.75)).mul(1.3)).mul(calm);
+    const N = vec3(r2.x.mul(0.55), 1, r2.y.mul(0.55)).normalize(); const V = cameraPosition.sub(positionWorld).normalize(); const R = V.negate().reflect(N); const up = R.y.abs(); const f = float(1).sub(N.dot(V).clamp()).pow(5).mul(0.93).add(0.04);
+    const sky = mix(air.horizon, mix(air.mid, air.zenith, smoothstep(0.3, 0.95, up)), smoothstep(0.08, 0.4, up)); const crowns = T.sample(vec2(positionWorld.x.add(R.x.mul(60)).mul(0.021), up.mul(1.9))).r; const wall = mix(color(0x16280f), color(0x4a6a2c), crowns).mul(air.sun).mul(0.85); const line = crowns.mul(0.14).add(0.17);
+    const mirror = mix(wall, sky, smoothstep(line, line.add(0.05), up)); const silt = T.sample(vec2(t.mul(0.4), s.mul(0.011).sub(windClock.mul(0.008)))).g; const deep = mix(color(0x2c4a38), color(0x5d7048), silt.mul(0.6).add(side.pow(3).mul(0.5))); const sunK = air.sunDir.y.mul(0.9).add(0.35);
+    const glint = R.dot(air.sunDir).clamp().pow(220).mul(7).add(R.dot(air.sunDir).clamp().pow(24).mul(0.12)); const foam = smoothstep(0.74, 0.9, T.sample(vec2(t.mul(2.6), s.sub(windClock.mul(1.1)).mul(0.055))).r).mul(smoothstep(0.5, 0.74, side)).mul(0.13);
+    mat.colorNode = mix(deep.mul(sunK).mul(air.sun), mirror, f.clamp()).add(air.sun.mul(glint)).add(air.sun.mul(foam)); const mesh = new THREE.Mesh(g, mat); mesh.name = 'LND_river'; mesh.userData.distant = true; mesh.userData.shade = false; return mesh;
   }
 
   /** Ajoute des copies d'un objet aux maillages fusionnés, un par matériau et par moitié de vallée. */
@@ -115,20 +141,14 @@ export class Landscape {
   }
   readonly #own: THREE.Material[] = [];
 
-  /** Forêt : une instance par arbre, sans teinte ni ombre propre. */
-  #trees(geo: THREE.BufferGeometry, mat: THREE.Material, list: readonly number[]): void {
-    const n = list.length / 5; if (!n) { return; } const M = new THREE.Matrix4(); const P = new THREE.Vector3(); const Q = new THREE.Quaternion(); const S = new THREE.Vector3(); const Y = new THREE.Vector3(0, 1, 0); const T = new THREE.Color();
-    const im = new THREE.InstancedMesh(geo.clone(), mat, n); im.name = 'LND_forest'; im.userData.distant = true;
-    for (let i = 0; i < n; i++) { const j = i * 5; const h = hash(list[j], list[j + 2]); P.set(list[j], list[j + 1], list[j + 2]); Q.setFromAxisAngle(Y, list[j + 3]); S.set(list[j + 4], list[j + 4] * (0.85 + h * 0.4), list[j + 4]); im.setMatrixAt(i, M.compose(P, Q, S)); const v = 0.7 + h * 0.55; im.setColorAt(i, T.setRGB(v * (0.96 + h * 0.14), v, v * 0.9)); }
-    im.computeBoundingSphere(); this.group.add(im);
-  }
-
-  #plant(props: THREE.Object3D | null, k: number, venue: Venue, total: number): void {
+  #plant(props: THREE.Object3D | null, k: number, venue: Venue): void {
     const get = (n: string): THREE.Object3D | null => props?.getObjectByName(n) ?? null;
     const lists = new Map<string, number[]>(); const put = (n: string, x: number, z: number, s: number, yaw = this.#rnd() * 6.283): void => { let l = lists.get(n); if (!l) lists.set(n, (l = [])); l.push(x, this.height(x, z) - 0.06, z, yaw, s); };
     const wet = (x: number, z: number): boolean => Math.abs(x - this.#riverX(z)) < 27;
     // Quartiers : maisons groupées autour de cours, cuisines, greniers, potagers (RELIEF et nombre ROUGE).
     const homes: [number, number][] = []; const groups = Math.round((venue === 'copan' ? 95 : 16) * (0.5 + k * 0.5));
+    // Au village, un hameau ferme l'axe du jeu, au nord comme au sud.
+    if (venue === 'village') for (const [x, z, n] of [[-10.5, -66, 'a'], [9.5, -71, 'b'], [-2, -84, 'c'], [21, -84, 'a'], [-24, -80, 'b'], [-9, 58, 'b'], [11, 63, 'a'], [1, 77, 'c']] as [number, number, string][]) { put(`PRP_house_${n}_LOD0`, x, z, 1, (z < 0 ? 0 : PI) + (this.#rnd() - 0.5) * 0.5); homes.push([x, z]); if (n === 'b') put('PRP_granary_LOD0', x + 7, z - 2, 1); this.#tree('flor', x + 6.5, z + 5 * -msin(z), 0.9); }
     for (let g = 0, t = 0; g < groups && t < groups * 30; t++) {
       const a = this.#rnd() * 6.283; const R = (venue === 'copan' ? 120 : 34) + this.#rnd() ** 1.6 * (venue === 'copan' ? 460 : 190); const x = mcos(a) * R; const z = 30 * (venue === 'copan' ? 1 : 0) + msin(a) * R * (venue === 'copan' ? 1.5 : 1); const d = this.#out(x, z);
       if (d < 13 || wet(x, z) || homes.some(([hx, hz]) => hypot(hx - x, hz - z) < 21)) continue; homes.push([x, z]); g++;
@@ -137,25 +157,69 @@ export class Landscape {
       if (g % 4 === 0 && this.#hearths.length < (this.#low ? 5 : 12) && this.#sight.sees(x, this.height(x, z) + 16, z, 4)) this.#hearths.push({ x, y: this.height(x, z) + 2, z, size: 9, smoke: 0.9 });
       for (let i = 0; i < n; i++) { const b = turn + (i / n) * 6.283; const hx = x + mcos(b) * 7.2; const hz = z + msin(b) * 7.2; put(`PRP_house_${'abc'[floor(this.#rnd() * 3)]}_LOD${near ? 0 : 1}`, hx, hz, 0.92 + this.#rnd() * 0.16, -b - PI / 2); }
       if (this.#rnd() < 0.5) put(`PRP_granary_LOD${near ? 0 : 1}`, x + mcos(turn + 0.8) * 11, z + msin(turn + 0.8) * 11, 1);
-      put(this.#rnd() < 0.5 ? 'PRP_tree_palm_LOD1' : 'PRP_tree_broadleaf_LOD1', x + mcos(turn + 2.4) * 12, z + msin(turn + 2.4) * 12, 0.8 + this.#rnd() * 0.5);
-      if (this.#rnd() < 0.62 * k + 0.1) { const c = turn + 1.6; const cx = x + mcos(c) * 17; const cz = z + msin(c) * 17; for (let i = 0; i < 5; i++) for (let j = 0; j < 6; j++) if ((this.#near || (i + j) % 3 === 0) && this.#out(cx + i * 1.3, cz + j * 1.1) > 3) put(`PRP_maize_LOD${near && d < 18 ? 0 : 1}`, cx + i * 1.3 + this.#rnd() * 0.3, cz + j * 1.1, 0.85 + this.#rnd() * 0.3); }
+      const yard: Plant[] = ['coyol', 'amate', 'flor', 'corozo', 'cacao', 'flor', 'cacao', 'guanacaste'];
+      for (let i = 0; i < 4; i++) { const b = turn + 0.5 + i * 1.6 + this.#rnd() * 0.5; const q = 12 + this.#rnd() * 5; const tx = x + mcos(b) * q; const tz = z + msin(b) * q; const clear = venue === 'village' && Math.abs(tz) < 95 && Math.abs(tx) < 13 + Math.abs(tz) * 0.16; if (clear) this.#tree('cacao', tx, tz, 0.9 + this.#rnd() * 0.3); else this.#tree(yard[floor(this.#rnd() * yard.length)], x + mcos(b) * q, z + msin(b) * q, 0.75 + this.#rnd() * 0.35); }
+      if (this.#rnd() < 0.62 * k + 0.1) { const c = turn + 1.6; const cx = x + mcos(c) * 17; const cz = z + msin(c) * 17; for (let i = 0; i < 5; i++) for (let j = 0; j < 6; j++) if ((this.#near || (i + j) % 3 === 0) && this.#out(cx + i * 1.3, cz + j * 1.1) > 3) this.#tree('milpa', cx + i * 1.3 + this.#rnd() * 0.3, cz + j * 1.1, 0.85 + this.#rnd() * 0.3); }
     }
+    if (venue === 'village') this.#village(k, homes); this.#shores(k, homes);
+    // Dans l'axe du jeu, rien de haut avant le hameau du fond.
+    const axis = (x: number, z: number): boolean => venue === 'village' && Math.abs(z) < 135 && Math.abs(x) < 15 + Math.abs(z) * 0.2;
     const free = (x: number, z: number, r: number): boolean => !wet(x, z) && !homes.some(([hx, hz]) => hypot(hx - x, hz - z) < r);
-    for (let i = 0, t = 0; i < 260 * k && t < 4000; t++) { const a = this.#rnd() * 6.283; const R = this.#rnd() * 330 + 30; const x = mcos(a) * R; const z = msin(a) * R * 1.3 + 20; const d = this.#out(x, z); if (d < 7 || d > 170 || !free(x, z, 14)) continue; i++; const u = this.#rnd(); const s = 0.75 + this.#rnd() * 0.7; put(u < 0.1 && d > 20 ? 'PRP_tree_ceiba_LOD1' : u < 0.62 ? `PRP_tree_broadleaf_LOD${d < 45 && this.#near ? 0 : 1}` : u < 0.85 ? 'PRP_tree_pine_LOD1' : 'PRP_tree_palm_LOD1', x, z, s); }
-    for (let i = 0, t = 0; i < 420 * k && t < 5000; t++) { const a = this.#rnd() * 6.283; const R = 20 + this.#rnd() * (venue === 'copan' ? 270 : 90); const x = mcos(a) * R; const z = msin(a) * R * 1.3 + 10; const d = this.#out(x, z); if (d < 1.5 || d > 70 || !free(x, z, 9)) continue; i++; put(this.#rnd() < 0.35 ? `PRP_bush_LOD${this.#low ? 1 : 0}` : `PRP_grass_LOD${this.#low ? 1 : 0}`, x, z, 0.7 + this.#rnd() * 0.8); }
-    for (const [n, l] of lists) { const src = get(n); if (src) this.#scatter(src, l); }
-    // Forêt lointaine : volumes très simples, teintés et noyés dans la brume. Les arbres cachés par le relief
-    // ou les bâtiments sont écartés ; le reste est découpé en secteurs pour le tri par la caméra.
-    const geos = [crown(0, this.#low ? 1 : 2), crown(1, 1), cone(), crown(2, 0)]; const far: number[][] = Array.from({ length: geos.length * SECTORS }, () => []);
-    for (let i = 0, t = 0; i < total && t < total * 5; t++) {
-      const a = this.#rnd() * 6.283; const R = 230 + this.#rnd() ** 0.8 * 1250; const x = mcos(a) * R; const z = 30 + msin(a) * R; const d = this.#out(x, z); const y = this.height(x, z);
-      if (d < 90 || this.#rnd() > max(this.#wood(x, z), sm(14, 70, y)) || wet(x, z)) continue; i++;
-      const pine = y > 60 && this.#rnd() < 0.45; const s = (R < 600 ? 1 : 1.5) * (this.#low ? 1.35 : 1) * (0.75 + this.#rnd() * 0.7); if (!this.#sight.sees(x, y + 11 * s, z, 4 * s)) continue;
-      far[(pine ? 2 : R < 330 ? 0 : R < 620 ? 1 : 3) * SECTORS + floor((a / 6.2832) * SECTORS)].push(x, y, z, a * 7, s);
+    // Lisières : arbres serrés par bosquets autour de la zone bâtie, sous-bois à leurs pieds.
+    const set: [number, number][] = []; const all = venue === 'copan' ? 1150 : 480;
+    for (let i = 0, t = 0; i < all * (0.35 + k * 0.65) && t < 16000; t++) {
+      const a = this.#rnd() * 6.283; const R = this.#rnd() * (venue === 'copan' ? 380 : 230) + 26; const x = mcos(a) * R; const z = msin(a) * R * 1.3 + 20; const d = this.#out(x, z); if (d < 9 || d > 190 || axis(x, z) || !free(x, z, 16) || fbm(x * 0.021 + 5, z * 0.021) < 0.37 + this.#rnd() * 0.14 - sm(40, 150, d) * 0.12 || set.some(([p, q]) => hypot(p - x, q - z) < 6.5)) continue; i++; set.push([x, z]);
+      const u = this.#rnd(); const kind: Plant = u < 0.05 && d > 26 ? 'ceiba' : u < 0.33 ? 'amate' : u < 0.57 ? 'caoba' : u < 0.7 ? 'guanacaste' : u < 0.86 ? 'corozo' : u < 0.95 ? 'coyol' : 'flor'; this.#tree(kind, x, z, 0.7 + this.#rnd() * 0.45);
+      if (d < 110) for (let j = 0; j < 3; j++) { const b = this.#rnd() * 6.283; const q = 2 + this.#rnd() * 4.5; this.#tree((['mata', 'carbon', 'malanga', 'helecho', 'mata'] as const)[floor(this.#rnd() * 5)], x + mcos(b) * q, z + msin(b) * q, 0.8 + this.#rnd() * 0.8); }
     }
-    const leaf = new THREE.MeshStandardNodeMaterial({ roughness: 1, color: 0x55692f, vertexColors: true }); const needle = new THREE.MeshStandardNodeMaterial({ roughness: 1, color: 0x3d5631, vertexColors: true }); this.#own.push(leaf, needle);
-    if (!this.#low) { const n = mx_noise_float(positionWorld.mul(0.75)).mul(0.5).add(mx_noise_float(positionWorld.mul(2.3)).mul(0.35)).add(1); leaf.colorNode = color(0x55692f).mul(n); needle.colorNode = color(0x3d5631).mul(n); }
-    far.forEach((l, i) => { const g = floor(i / SECTORS); this.#trees(geos[g], g === 2 ? needle : leaf, l); });
+    const low: Plant[] = ['carbon', 'zacate', 'espiga', 'zacate', 'espiga', 'helecho', 'zacate'];
+    for (let i = 0, t = 0; i < 900 * k && t < 9000; t++) { const a = this.#rnd() * 6.283; const R = 20 + this.#rnd() * (venue === 'copan' ? 290 : 95); const x = mcos(a) * R; const z = msin(a) * R * 1.3 + 10; const d = this.#out(x, z); if (d < 1.5 || d > 75 || !free(x, z, 9)) continue; i++; this.#tree(low[floor(this.#rnd() * low.length)], x, z, 0.8 + this.#rnd() * 0.6); }
+    for (const [n, l] of lists) { const src = get(n); if (src) this.#scatter(src, l); }
+  }
+
+  /** Premier plan du village : deux milpas de part et d'autre de l'axe, jardin de cour, cacaoyers à l'ombre, herbe et fleurs au pied des talus (ROUGE). */
+  #village(k: number, homes: readonly [number, number][]): void {
+    const R = (a: number, b: number): number => a + this.#rnd() * (b - a); const clear = (x: number, z: number): boolean => !homes.some(([a, b]) => hypot(a - x, b - z) < 11.5); const put = (n: Plant, x: number, z: number, s: number): void => { if (clear(x, z)) this.#tree(n, x, z, s); };
+    // Milpas : poquets en lignes, haricots et courges au pied, comme aujourd'hui encore.
+    for (const [x0, z0, nx, nz] of [[-25, -47, 10, 13], [13.5, -52, 11, 11], [15, 33, 9, 9], [-34, 30, 9, 10]]) for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { if (this.#rnd() > k * 0.5 + 0.5) continue; const x = x0 + i * 1.15 + R(-0.2, 0.2); const z = z0 + j * 1.2 + R(-0.2, 0.2); put('milpa', x, z, R(0.82, 1.12)); if (this.#rnd() < 0.12 * k) put('malanga', x + 0.5, z + 0.5, R(0.4, 0.6)); }
+    // Bordures fleuries, à portée de vue des joueurs mais hors de l'aire de jeu.
+    const beds: [Plant, number, number][] = [['cempasuchil', 0.9, 1.3], ['zacate', 0.8, 1.3], ['pasto', 0.9, 1.3], ['espiga', 0.6, 0.95], ['pasto', 0.9, 1.3], ['helecho', 0.6, 0.9], ['cempasuchil', 0.8, 1.2]];
+    for (const s of [-1, 1]) { for (let i = 0; i < 150 * k; i++) { const e = this.#rnd() < 0.5 ? -1 : 1; const x = e * R(8.5, 24); const z = s * R(23.6, 31); const [n, a, b] = beds[floor(this.#rnd() * beds.length)]; put(n, x, z, R(a, b)); } for (let i = 0; i < 7; i++) put(i % 2 ? 'heliconia' : 'maguey', s * R(9.5, 23), (i % 3 ? -1 : 1) * R(24.5, 31), R(0.8, 1.15)); }
+    // Herbe rase en nappes, sauf sur les sentiers battus.
+    for (let i = 0, t = 0; i < 2900 * k && t < 12000; t++) { const a = R(0, 6.283); const q = 22 + 62 * this.#rnd() ** 0.8; const x = mcos(a) * q; const z = msin(a) * q; if (this.#out(x, z) < 0.6 || Math.abs(x) < 3.4 + noise(z * 0.1, 3) * 2 || noise(x * 0.09, z * 0.09) < 0.4 || !clear(x, z)) continue; i++; this.#tree(this.#rnd() < 0.86 ? 'pasto' : this.#rnd() < 0.6 ? 'zacate' : 'cempasuchil', x, z, R(0.85, 1.35)); }
+    for (const [x, z] of [[-31, -20], [-34, -14], [-29, -9], [-35, -5], [-30, 1], [-36, 6]]) put('cacao', x, z, R(0.95, 1.25));
+    this.#spots.push([-17, -26], [16, -27], [-14, 27], [19, -45], [-30, -8]);
+  }
+  /** Rives : joncs, balisiers, colocases et arbres penchés sur l'eau. */
+  #shores(k: number, homes: readonly [number, number][]): void {
+    const kinds: Plant[] = ['espiga', 'heliconia', 'malanga', 'espiga', 'pasto', 'mata', 'zacate', 'carbon', 'pasto', 'espiga']; const near = this.#off ? 210 : 330;
+    for (let i = 0, t = 0; i < 1150 * k && t < 7000; t++) { const z = (this.#rnd() * 2 - 1) * near; const s = this.#rnd() < 0.5 ? -1 : 1; const w = 21.5 + this.#rnd() ** 1.6 * 17; const x = this.#riverX(z) + s * w; const y = this.height(x, z); if (y < -2.3 || this.#out(x, z) < 4 || homes.some(([a, b]) => hypot(a - x, b - z) < 11)) continue; i++; this.#tree(kinds[floor(this.#rnd() * kinds.length)], x, z, 0.8 + this.#rnd() * 0.7); if (this.#rnd() < 0.09) this.#tree(this.#rnd() < 0.6 ? 'amate' : 'corozo', x + s * 6, z, 0.7 + this.#rnd() * 0.4); }
+  }
+  readonly #spots: [number, number][] = [];
+
+  /** Canopée des pentes, jusqu'à l'horizon : arbres seuls puis bosquets, semés sur une grille brouillée pour couvrir sans trou. */
+  #canopy(gap: number): void {
+    const wet = (x: number, z: number): number => Math.abs(x - this.#riverX(z)); const add = (k: FarPlant, x: number, z: number, s: number, sink: number): void => { this.#woods.push([k, x, this.height(x, z) - sink, z, s, this.#rnd() * 6.283, grain(x, z)]); };
+    const sow = (r0: number, r1: number, step: number, put: (x: number, z: number, y: number, r: number) => void): void => { const n = Math.ceil(r1 / step); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const x = (i + (j % 2) * 0.5 + (this.#rnd() - 0.5) * 0.8) * step; const z = 30 + (j + (this.#rnd() - 0.5) * 0.8) * step; const r = hypot(x, z - 30); if (r < r0 || r > r1) continue; const y = this.height(x, z); const w = y > 5 ? 999 : wet(x, z); if (w < 24) continue; if (this.#rnd() > max(this.#wood(x, z), sm(10, 34, y), w < 64 ? 0.9 : 0)) continue; put(x, z, y, r); } };
+    const pick = (y: number): FarPlant => { const u = this.#rnd(); if (this.#rnd() < sm(48, 150, y) * 0.8) return 'pino'; return u < 0.045 ? 'ceiba' : u < 0.36 ? 'amate' : u < 0.7 ? 'caoba' : u < 0.82 ? 'guanacaste' : u < 0.95 ? 'corozo' : 'coyol'; };
+    sow(150, 780, 9.6 * gap, (x, z, y) => { if (this.#out(x, z) < 190 && y < 12) return; add(pick(y), x, z, (0.68 + this.#rnd() * 0.5) * gap ** 0.8, y > 14 ? 3.2 : 0.8); });
+    // Sous les pins, des feuillus bas ferment les trouées.
+    sow(200, 780, 11.5 * gap, (x, z, y) => { if (y > 30) add(this.#rnd() < 0.6 ? 'amate' : 'caoba', x, z, (0.5 + this.#rnd() * 0.3) * gap ** 0.8, 3.4); });
+    // Plus loin, un panneau porte tout un bosquet ; des pins isolés percent les crêtes.
+    sow(740, 1520, 23 * gap, (x, z, y) => add(this.#rnd() < sm(90, 190, y) * 0.55 ? 'pino' : 'bosque', x, z, (0.8 + this.#rnd() * 0.4) * gap ** 0.85, 5));
+    sow(760, 1500, 21 * gap, (x, z, y) => { if (y > 60) add(this.#rnd() < 0.7 ? 'pino' : 'ceiba', x, z, 0.8 + this.#rnd() * 0.5, 2); });
+  }
+
+  /** Arbres de la Grande Place, en fosses de terre bordées de stuc : la ceiba est l'arbre du centre du monde. Leur emplacement est ROUGE. */
+  #plaza(solids: readonly THREE.Object3D[]): void {
+    const ray = new THREE.Raycaster(); const rim = new THREE.MeshStandardNodeMaterial({ color: 0xcdbb98, roughness: 0.95 }); const soil = new THREE.MeshStandardNodeMaterial({ color: 0x5a4530, roughness: 1 }); this.#own.push(rim, soil);
+    this.#spots.push([-21, -92], [18, -73]);
+    for (const [k, x, z, s, r] of [['ceiba', -21, -96, 0.86, 4.6], ['flor', 17.5, -74, 1.15, 1.5], ['flor', 24, -118, 1.3, 1.6], ['amate', 41, -168, 0.9, 2.4], ['ceiba', 30, -262, 1, 0], ['ceiba', -44, -256, 0.95, 0]] as [Plant, number, number, number, number][]) {
+      let y = this.height(x, z) - 0.15; if (r) { ray.set(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0)); y = ray.intersectObjects([...solids], true)[0]?.point.y ?? 0; if (y > 3) continue; }
+      this.#tree(k, x, z, s, y - 0.05); if (!r) continue;
+      const wall = new THREE.Mesh(new THREE.LatheGeometry([[r - 0.05, 0.1], [r, 0.36], [r + 0.08, 0.4], [r + 0.34, 0.4], [r + 0.42, 0.34], [r + 0.46, -0.1]].map(([a, b]) => new THREE.Vector2(a, b)).reverse(), 40), rim); const earth = new THREE.Mesh(new THREE.CircleGeometry(r, 28).rotateX(-PI / 2), soil); wall.position.set(x, y, z); earth.position.set(x, y + 0.16, z); for (const o of [wall, earth]) { o.name = 'LND_pit'; o.userData.distant = true; o.receiveShadow = true; this.group.add(o); }
+      for (let i = 0; i < r * 7; i++) { const a = this.#rnd() * 6.283; const q = r * (0.45 + this.#rnd() * 0.45); this.#tree((['helecho', 'cempasuchil', 'malanga', 'zacate', 'cempasuchil'] as const)[i % 5], x + mcos(a) * q, z + msin(a) * q, 0.8 + this.#rnd() * 0.4, y + 0.14); }
+    }
   }
 
   /** Abords du terrain : dais royal à l'est, tambours, torches et encensoirs (emplacements ROUGE). Renvoie les foyers. */
@@ -190,22 +254,10 @@ export class Landscape {
     return g;
   }
 
-  dispose(): void { this.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (m.isMesh) { m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } }); for (const m of this.#own) m.dispose(); this.#fire.dispose(); this.#life.dispose(); this.group.removeFromParent(); }
+  dispose(): void { this.#gone = true; this.#flora?.dispose(); this.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (m.isMesh) { m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } }); for (const m of this.#own) m.dispose(); this.#fire.dispose(); this.#life.dispose(); this.group.removeFromParent(); }
 }
 
 /** 0 dans la zone bâtie (terre battue), 1 dehors. */
-function venueMask(k: typeof CITY): ReturnType<typeof float> {
-  const dx = float(k.x0).sub(positionWorld.x).max(positionWorld.x.sub(k.x1)); const dz = float(k.z0).sub(positionWorld.z).max(positionWorld.z.sub(k.z1)); return float(smoothstep(-6, 26, dx.max(dz)));
+function venueMask(k: typeof CITY, edge: number): ReturnType<typeof float> {
+  const dx = float(k.x0).sub(positionWorld.x).max(positionWorld.x.sub(k.x1)); const dz = float(k.z0).sub(positionWorld.z).max(positionWorld.z.sub(k.z1)); return float(smoothstep(edge > 10 ? -6 : 0.5, edge, dx.max(dz)));
 }
-const SECTORS = 6;
-/** Couronne : dôme bosselé posé au sol, normales adoucies, pour lire un feuillage continu et non des cailloux. */
-function crown(k: number, detail: number): THREE.BufferGeometry {
-  const src = new THREE.IcosahedronGeometry(1, detail); const p = src.attributes.position; const pos: number[] = []; const nor: number[] = [];
-  for (let i = 0; i < p.count; i += 3) {
-    if ((p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3 < -0.35) continue;
-    for (let j = i; j < i + 3; j++) { const x = p.getX(j); const y = p.getY(j); const z = p.getZ(j); const h = hash(Math.round(x * 50) + k * 7, Math.round(z * 50 + y * 90)); const r = detail ? 0.82 + h * 0.3 : 1.04; const l = hypot(x + (h - 0.5) * 0.7, y + 0.25, z + (0.5 - h) * 0.7); pos.push(x * r * 4.9, 2.2 + y * r * 5.2, z * r * 4.9); nor.push((x + (h - 0.5) * 0.7) / l, (y + 0.25) / l, (z + (0.5 - h) * 0.7) / l); }
-  }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); src.dispose(); return shade(g, 0, 6.6);
-}
-function cone(): THREE.BufferGeometry { const g = new THREE.ConeGeometry(2.3, 10.5, 6, 2, true); g.translate(0, 4.6, 0); return shade(g, 0, 9); }
-function shade(g: THREE.BufferGeometry, a: number, b: number): THREE.BufferGeometry { const p = g.attributes.position; const c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) c.fill(0.42 + 0.58 * sm(a, b, p.getY(i)), i * 3, i * 3 + 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.deleteAttribute('uv'); return g; }

@@ -73,13 +73,14 @@ def std_materials():
     M = {}
     M['stucco'] = material('MAT_stucco', 'stucco_col', 'stucco_nrm', 'stucco_orm', nscale=.8)
     M['trim'] = material('MAT_trim', 'trim_col', 'trim_nrm', 'trim_orm', nscale=1.)
-    M['wood'] = material('MAT_wood', 'wood_col', 'wood_nrm', None, rough=.85)
+    M['trim3'] = material('MAT_trim3', 'trim_col', 'trim_nrm', 'trim_orm', nscale=.5)
+    M['wood'] = material('MAT_wood', 'wood_col', 'wood_nrm', None, rough=.85); M['cloth'] = material('MAT_cloth', 'cloth_col', 'cloth_nrm', None, rough=.9, double=True)
     return M
 
 # ---------- constructeur ----------
 class MB:
     """Accumule des faces ; chaque face porte matériau, couleur (par coin) et UV."""
-    def __init__(s): s.V = []; s.F = []; s.fm = []; s.C = []; s.U = []; s.T = Matrix(); s.stack = []; s.smooth = []; s.N = {}
+    def __init__(s): s.V = []; s.F = []; s.fm = []; s.C = []; s.U = []; s.T = Matrix(); s.stack = []; s.smooth = []; s.N = {}; s.A = {}
     def push(s, M): s.stack.append(s.T); s.T = s.T @ M
     def pop(s): s.T = s.stack.pop()
     def at(s, x=0, y=0, z=0, yaw=0, sc=1): return Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(yaw), 4, 'Z') @ Matrix.Scale(sc, 4)
@@ -97,6 +98,76 @@ class MB:
             else: ax = Vector((-n.y, n.x, 0)).normalized(); ay = n.cross(ax)
             uv = [(p.dot(ax) / tile, p.dot(ay) / tile) for p in P]
         s.U += list(uv)
+    def grid(s, P, mat='stucco', col='cream', uv=None, wear=0., tile=STUC_TILE, fn=None, flip=False):
+        """nappe à sommets partagés (ombrage lisse) : P[i][j], i vers la droite, j vers le haut, vue de l'extérieur. wear : usure 0..1 (scalaire ou f(i, j))."""
+        nu, nv = len(P), len(P[0]); i0 = len(s.V); Q = [[s.T @ Vector(p) for p in r] for r in P]; s.V += [tuple(p) for r in Q for p in r]; base = lin(col)
+        du = [0.]; dv = [0.]
+        for i in range(1, nu): du.append(du[-1] + (Q[i][nv // 2] - Q[i - 1][nv // 2]).length)
+        for j in range(1, nv): dv.append(dv[-1] + (Q[nu // 2][j] - Q[nu // 2][j - 1]).length)
+        o = Q[0][0]; e = (Q[-1][0] - o).normalized() if (Q[-1][0] - o).length else Vector((1, 0, 0)); u0 = o.dot(e); v0 = o.z if dv[-1] and abs(Q[0][-1].z - o.z) > .3 * dv[-1] else o.dot(Vector((-e.y, e.x, 0)))
+        C = [[fn(q, base) if fn else base for q in r] for r in Q]
+        for i in range(nu - 1):
+            for j in range(nv - 1):
+                k = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]; k = k[::-1] if flip else k; s.F.append(tuple(i0 + a * nv + c for a, c in k)); s.fm.append(mat); s.smooth.append(True)
+                for a, c in k:
+                    w = wear(a, c) if callable(wear) else wear
+                    if w: s.A[len(s.C)] = w
+                    s.C.append(C[a][c]); s.U.append(uv(a, c) if uv else ((u0 + du[a]) / tile, (v0 + dv[c]) / tile))
+    def sweep(s, a, b, groups, up=(0, 0, 1), seg=.12, chip=.012, mat='stucco', seed=0., wob=.002, fn=None):
+        """moulure tirée de a (gauche) vers b (droite), vue de l'extérieur. groups = [(couleur, usure, [(saillie, hauteur[, ébréchure 0..1])...])...] de bas en haut ;
+        chaque groupe est lisse, les groupes sont séparés par une arête vive. Les points ébréchés reculent par éclats."""
+        from mathutils import noise as N_
+        a, b, up = Vector(a), Vector(b), Vector(up).normalized(); L = (b - a).length; d = (b - a) / L; out = d.cross(up).normalized(); n = max(1, round(L / seg)); F_ = lambda q, f: N_.noise(q * f)
+        last = None
+        for col, wr, pts in groups:
+            P, K = [], []; first = pts[0]; pts = ([last] if last and math.dist(last[:2], first[:2]) > 1e-4 else []) + list(pts); last = pts[-1]
+            for i in range(n + 1):
+                q = a + d * (L * i / n); w = s.T @ q; r, kr = [], []
+                for p in pts:
+                    o, h = p[0], p[1]; c = p[2] if len(p) > 2 else 0.; z = w + up * h + Vector((seed, 0, 0)); g = 0.
+                    if c: g = max(0., F_(z, 2.1) * .6 + F_(z, 7.) * .5 + F_(z, 19.) * .35 - .16) * c
+                    r.append(q + up * (h + F_(z, 1.3) * wob - g * chip * 2.2) + out * (o + F_(z + Vector((3, 7, 1)), .9) * wob - g * chip * 3.2)); kr.append(min(1., wr + g * 2.6 + .25 * c))
+                P.append(r); K.append(kr)
+            s.grid(P, mat, col, wear=lambda i, j, K=K: K[i][j], fn=fn)
+    def strip3(s, a, b, h, row, depth=.03, up=(0, 0, 1), off=0, base=0., col='ffffff', tris=620):
+        """bande d'ornement en vrai relief (planche trim) : depth = saillie en mètres pour 24 px de hauteur."""
+        a, b, up = Vector(a), Vector(b), Vector(up).normalized(); L = (b - a).length; d = (b - a) / L; out = d.cross(up).normalized(); n = max(1, round(L / h)); two = n > 1 and n % 2 == 0 and row not in (6, 7); m = n // 2 if two else n; w = L / m; c = lin(col)
+        for i in range(m):
+            k = (i * 2 + off) % 8 if two else (i + off) % 8; V, F, U = relief(row, k, 2 if two else 1, tris * (2 if two else 1)); o = a + d * (w * i); i0 = len(s.V); s.V += [tuple(s.T @ (o + d * (w * p[0]) + up * (h * p[1]) + out * (base + depth * p[2]))) for p in V]
+            for f in F: s.F.append(tuple(i0 + q for q in f)); s.fm.append('trim3'); s.smooth.append(True); s.C += [c] * len(f); s.U += [U[q] for q in f]
+    def masonry(s, a, b, h, col='efe0be', course=.27, wide=.50, depth=.016, seed=1, holes=(), out0=0., wear=.07, joint='a8875c'):
+        """parement de blocs taillés vus sous leur lait de chaux : joints creux, arêtes adoucies, blocs plus ou moins saillants. a -> b en bas, vu de l'extérieur ; holes = [(u0, u1, v0, v1)] en mètres."""
+        a, b = Vector(a), Vector(b); L = (b - a).length; d = (b - a) / L; up = Vector((0, 0, 1)); out = d.cross(up).normalized(); r = np.random.default_rng(seed); m = max(1, round(h / course)); ch = h / m; e = .013; base = lin(col); g = lambda u, v, o: a + d * u + up * v + out * (out0 + o)
+        for j in range(m):
+            us = [0.]; u = wide * (.5 if j % 2 else 1.) * r.uniform(.8, 1.15)
+            while u < L - wide * .45: us.append(u); u += wide * r.uniform(.72, 1.3)
+            us.append(L)
+            for u0, u1 in zip(us[:-1], us[1:]):
+                v0, v1 = j * ch, (j + 1) * ch
+                if any(u0 >= q[0] and u1 <= q[1] and v0 >= q[2] and v1 <= q[3] for q in holes): continue
+                o = depth * r.uniform(.25, 1.); t = r.uniform(-1, 1); c = base * (1 + .10 * t) * np.array([1, 1 - .02 * r.random(), 1 - .07 * r.random()]); w = wear + .16 * r.random() ** 3; jc = lin(joint); tl = r.uniform(-.003, .003, 4)
+                O_ = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]; I_ = [(u0 + e, v0 + e), (u1 - e, v0 + e), (u1 - e, v1 - e), (u0 + e, v1 - e)]; Q = [g(*q, -.004) for q in O_]; R = [g(*q, o + tl[k]) for k, q in enumerate(I_)]; i0 = len(s.C); s.face(R, 'stucco', c)
+                for k in range(4): s.A[i0 + k] = w
+                for k in range(4):
+                    n_ = (k + 1) % 4; i0 = len(s.C); s.face([Q[k], Q[n_], R[n_], R[k]], 'stucco', [jc, jc, c, c])
+                    s.A[i0 + 2] = s.A[i0 + 3] = min(1, w + .28)
+    def wavy(s, a, b, h, col='red', amp=.006, step=.4, fn=None, wear=.04, mat='stucco'):
+        """mur enduit à la main : nappe à peine ondulée, bords tenus."""
+        a, b = Vector(a), Vector(b); L = (b - a).length; d = (b - a) / L; up = Vector((0, 0, 1)); out = d.cross(up).normalized(); from mathutils import noise as N_; n, m = max(1, round(L / step)), max(1, round(h / step))
+        s.grid([[tuple(a + d * (L * i / n) + up * (h * j / m) + out * (0 if i in (0, n) or j in (0, m) else amp * N_.fractal(s.T @ (a + d * (L * i / n) + up * (h * j / m)) * 1.1, 1., 2., 3))) for j in range(m + 1)] for i in range(n + 1)], mat, col, fn=fn, wear=wear)
+    def cloth(s, P, segs, nu=12, soft=None, reps=1., both=False):
+        """étoffe : P(u, t) -> point (u 0..1 en largeur, t 0..1 de haut en bas) ; segs = [(t0, t1, bande, v haut, v bas, teinte, mailles)]. soft(u, t) 0 tenu, 1 libre : lu par le vent."""
+        for t0, t1, row, va, vb, tint, nv in segs:
+            G = [[tuple(P(i / nu, t1 + (t0 - t1) * j / nv)) for j in range(nv + 1)] for i in range(nu + 1)]
+            s.grid(G, 'cloth', tint, uv=lambda i, j: (reps * i / nu, (row + vb + (va - vb) * j / nv) / 8), wear=(lambda i, j: soft(i / nu, t1 + (t0 - t1) * j / nv)) if soft else 0.)
+    def stairs2(s, w, n, rise, tread, col='e4cd9f', rcol='red', ncol='efe0be', seg=.3, bev=.03, chip=.02, wear=.10, base=0., side=True, scol='red', worn=.012, first=0):
+        """escalier à nez arrondis, ébréchés et creusés par les pas ; même repère que stairs."""
+        for i in range(first, n):
+            y, z = i * tread, i * rise; x0, x1 = -w / 2, w / 2; T_ = lambda q, c: c
+            s.sweep((x0, y, z), (x1, y, z), [(rcol, wear, [(.0, .0), (.004, rise * .5), (.0, rise - bev, .5)]), (ncol, wear + .16, [(.0, rise - bev, .5), (-bev * .10, rise - bev * .35, 1.), (-bev * .45, rise - bev * .06, 1.), (-bev * 1.1, rise)])], seg=seg, chip=chip, seed=i * 3.7)
+            k = max(2, round(w / max(seg, .5))); s.grid([[(x0 + w * a / k, y + bev * 1.1 + (tread - bev * 1.1) * c, z + rise - worn * math.sin(math.pi * c) * (.4 + .6 * math.sin(math.pi * a / k))) for c in (0, .5, 1)] for a in range(k + 1)], 'stucco', col, wear=lambda a, c: wear + (.14 if c == 0 else 0))
+            if side:
+                for sx in (-1, 1): q = [(sx * w / 2, y, -base), (sx * w / 2, y + tread, -base), (sx * w / 2, y + tread, z + rise), (sx * w / 2, y, z + rise)]; s.face(q if sx > 0 else q[::-1], 'stucco', scol)
     def quad(s, a, b, c, d, mat='stucco', col='cream', nu=1, nv=1, fn=None, uv=None):
         """quad subdivisé nu (a->b) x nv (a->d) ; fn(p, couleur) -> couleur par sommet."""
         a, b, c, d = map(Vector, (a, b, c, d)); base = lin(col)
@@ -170,13 +241,28 @@ class MB:
         for n in names: me.materials.append(mats[n])
         me.polygons.foreach_set('material_index', [names.index(n) for n in s.fm]); me.polygons.foreach_set('use_smooth', s.smooth)
         uv = me.uv_layers.new(name='UVMap'); uv.data.foreach_set('uv', np.array(s.U, np.float32).ravel())
-        ca = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER'); C = np.ones((len(s.C), 4), np.float32); C[:, :3] = np.clip(np.array(s.C), 0, 1); ca.data.foreach_set('color', C.ravel())
+        ca = me.color_attributes.new('Color', 'FLOAT_COLOR', 'CORNER'); C = np.ones((len(s.C), 4), np.float32); C[:, :3] = np.clip(np.array(s.C), 0, 1)
+        for k, w in s.A.items(): C[k, 3] = 1 - min(1, w)
+        ca.data.foreach_set('color', C.ravel())
         if s.N:                                                                       # normales sphériques du feuillage
             L = np.zeros((len(s.C), 3), np.float32)
             for k, n in s.N.items(): L[k] = n
             me.normals_split_custom_set([tuple(v) for v in L])
         else: me.validate()
         me.update(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
+_REL = {}
+def relief(row, cell, span, target):
+    """module de relief tiré du champ trim_h : (V en unités de cellule + hauteur/24, F, UV), bords conservés pour s'enchaîner."""
+    key = (row, cell % 8, span, target)
+    if key in _REL: return _REL[key]
+    H = np.load(f'{TMP}/trim_h.npy').astype(np.float32); R = 256; y0 = (7 - row) * R; A = H[y0:y0 + R, :][::-1]; n = 56; e = 1; V, U = [], []
+    for i in range(n * span + 1):
+        for j in range(n + 1): u, v = i / n, j / n; px = int(cell % 8 * R + min(max(u * R, e), span * R - 1 - e)) % 2048; py = int(min(max(v * R, 3), R - 4)); V.append((u / span, v, float(A[max(0, py - 1):py + 2, max(0, px - 1):px + 2].mean()) / 24)); U.append(((cell % 8 + u) / 8, (row + .016 + v * .968) / 8))
+    F = [(i * (n + 1) + j, (i + 1) * (n + 1) + j, (i + 1) * (n + 1) + j + 1, i * (n + 1) + j + 1) for i in range(n * span) for j in range(n)]
+    me = bpy.data.meshes.new('rel'); me.from_pydata([(v[0] * span, v[1], v[2] * .16) for v in V], [], F); uv = me.uv_layers.new(name='UVMap'); li = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', li); uv.data.foreach_set('uv', np.array(U, np.float32)[li].ravel())
+    o = bpy.data.objects.new('rel', me); bpy.context.scene.collection.objects.link(o); g = o.vertex_groups.new(name='in'); inner = [i for i, v in enumerate(V) if 1e-4 < v[0] < 1 - 1e-4 and 1e-4 < v[1] < 1 - 1e-4]; g.add(inner, 1., 'REPLACE')
+    m = o.modifiers.new('d', 'DECIMATE'); m.ratio = target / (2 * len(F)); m.use_collapse_triangulate = True; m.vertex_group = 'in'; m.vertex_group_factor = 4.; select(o); bpy.ops.object.convert(target='MESH'); o = bpy.context.view_layer.objects.active; me = o.data
+    V2 = [(v.co.x / span, v.co.y, v.co.z / .16) for v in me.vertices]; F2 = [tuple(p.vertices) for p in me.polygons]; U2 = [((cell % 8 + v[0] * span) / 8, (row + .016 + v[1] * .968) / 8) for v in V2]; bpy.data.objects.remove(o); _REL[key] = (V2, F2, U2); return _REL[key]
 def tris(o): return sum(len(p.vertices) - 2 for p in o.data.polygons)
 def select(*obs):
     bpy.ops.object.select_all(action='DESELECT')
@@ -388,3 +474,67 @@ def load(name, vfix=True):
             mx = nt.nodes.new('ShaderNodeMix'); mx.data_type = 'RGBA'; mx.blend_type = 'MULTIPLY'; mx.inputs[0].default_value = 1; nt.links.new(s.links[0].from_socket, mx.inputs[6]); nt.links.new(a.outputs[0], mx.inputs[7]); nt.links.new(mx.outputs[2], s)
         else: nt.links.new(a.outputs[0], s)
     return new
+def bake_maps(hi, lo_, size, name, ext=.02, ao_dist=.5, margin=.004, unwrap=None):
+    """cuisson haute -> basse : couleur de sommet brute (`pos`, linéaire), normale, occlusion -> tableaux."""
+    sc = cycles(32); select(lo_); me = lo_.data
+    while me.uv_layers: me.uv_layers.remove(me.uv_layers[0])
+    me.uv_layers.new(name='UVMap')
+    if unwrap: unwrap(lo_)
+    else: bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=margin); bpy.ops.object.mode_set(mode='OBJECT')
+    mh = bpy.data.materials.new('H'); mh.use_nodes = True; nt = mh.node_tree; e = nt.nodes.new('ShaderNodeEmission'); a = nt.nodes.new('ShaderNodeVertexColor'); a.layer_name = 'Color'
+    nt.links.new(a.outputs[0], e.inputs[0]); out = nt.nodes['Material Output']; bs = nt.nodes['Principled BSDF']; hi.data.materials.clear(); hi.data.materials.append(mh)
+    ml = bpy.data.materials.new('L'); ml.use_nodes = True; me.materials.clear(); me.materials.append(ml); R = {}
+    w = sc.world or bpy.data.worlds.new('W'); sc.world = w; w.light_settings.distance = ao_dist
+    for k, ty in (('pos', 'EMIT'), ('nrm', 'NORMAL'), ('ao', 'AO')):
+        im = bpy.data.images.new(f'{name}_{k}', size, size, float_buffer=k == 'pos'); im.colorspace_settings.name = 'Non-Color'
+        t = ml.node_tree.nodes.new('ShaderNodeTexImage'); t.image = im; ml.node_tree.nodes.active = t
+        nt.links.new((e if ty == 'EMIT' else bs).outputs[0], out.inputs[0]); hi.hide_render = False; select(hi, lo_); bpy.context.view_layer.objects.active = lo_
+        sc.cycles.samples = 48 if ty == 'AO' else 4; sc.render.bake.target = 'IMAGE_TEXTURES'; sc.render.bake.margin = 8
+        bpy.ops.object.bake(type=ty, use_selected_to_active=True, cage_extrusion=ext, max_ray_distance=ext * 2.5, margin=8, use_clear=True)
+        P = np.empty(size * size * 4, np.float32); im.pixels.foreach_get(P); R[k] = P.reshape(size, size, 4)[::-1, :, :3].copy()
+    return R
+def head_material(lo_, name):
+    me = lo_.data
+    m = material('MAT_' + name, name + '_col', name + '_nrm', None, vcol=False); me.materials.clear(); me.materials.append(m)
+    g = m.node_tree; t = g.nodes.new('ShaderNodeTexImage'); t.image = _img(name + '_orm', True); s_ = g.nodes.new('ShaderNodeSeparateColor'); uv = g.nodes.new('ShaderNodeUVMap'); uv.uv_map = 'UVMap'
+    g.links.new(uv.outputs[0], t.inputs[0]); g.links.new(t.outputs[0], s_.inputs[0]); g.links.new(s_.outputs[1], g.nodes['Principled BSDF'].inputs['Roughness'])
+    wire_ao(m, t.image, 'UVMap'); gn = [n for n in g.nodes if n.type == 'GROUP'][0]; g.links.new(s_.outputs[0], gn.inputs[0])
+    for a in list(me.color_attributes): me.color_attributes.remove(a)
+    return m
+
+def unwrap_charts(o, label, flat, shrink=None, margin=.006, it=6):
+    """dépliage par grandes faces : label(centre, normale) -> numéro de pièce ; les petits îlots rejoignent leur voisinage. flat = {numéro: (axe u, axe v)} projeté à plat, le reste déplié par angles. shrink = {numéro: échelle}."""
+    import bmesh
+    me = o.data; bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); L = [label(f.calc_center_median(), f.normal) for f in bm.faces]; nb = [[g.index for e in f.edges for g in e.link_faces if g is not f] for f in bm.faces]
+    for _ in range(it):
+        N = list(L)
+        for i, q in enumerate(nb):
+            c = [L[j] for j in q]; m = max(set(c), key=c.count) if c else L[i]
+            if c.count(m) >= 2 and c.count(L[i]) < 2: N[i] = m
+        L = N
+    seen = [False] * len(L)                                                        # îlots de moins de 60 faces absorbés
+    for i in range(len(L)):
+        if seen[i]: continue
+        st = [i]; seen[i] = True; isl = []; rim = []
+        while st:
+            j = st.pop(); isl.append(j)
+            for k in nb[j]:
+                if L[k] == L[i]:
+                    if not seen[k]: seen[k] = True; st.append(k)
+                else: rim.append(L[k])
+        if len(isl) < 60 and rim:
+            m = max(set(rim), key=rim.count)
+            for j in isl: L[j] = m
+    for e in bm.edges: e.seam = len(e.link_faces) != 2 or L[e.link_faces[0].index] != L[e.link_faces[1].index]
+    bm.to_mesh(me); bm.free(); select(o); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=.001); bpy.ops.object.mode_set(mode='OBJECT')
+    uv = me.uv_layers.active.data
+    for p in me.polygons:
+        f = flat.get(L[p.index])
+        if f:
+            for i in p.loop_indices: c = me.vertices[me.loops[i].vertex_index].co; uv[i].uv = (c.dot(Vector(f[0])) + 3 * L[p.index], c.dot(Vector(f[1])))
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT'); uv = me.uv_layers.active.data
+    for p in me.polygons:
+        s_ = (shrink or {}).get(L[p.index])
+        if s_:
+            for i in p.loop_indices: uv[i].uv = uv[i].uv * s_
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(margin=margin, rotate=True); bpy.ops.object.mode_set(mode='OBJECT'); print('pièces', len(set(L)))
