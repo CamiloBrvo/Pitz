@@ -1,0 +1,183 @@
+import type { ActionName, Controls, Settings } from '../app/contracts.ts';
+import { createTouch, type TouchPad } from './touch.ts';
+
+const MOUSE = 0.0022;
+const TOUCH = 0.0062;
+const PAD_TURN = 2.7;
+const EDGE_TURN = 1.9;
+const LIMIT = (100 * Math.PI) / 180;
+const DEAD = 0.18;
+
+type Device = Controls['device'];
+
+/** Zone morte puis courbe douce, pour viser finement au centre du manche. */
+const shape = (v: number): number => {
+  const a = Math.abs(v);
+  return a < DEAD ? 0 : Math.sign(v) * ((a - DEAD) / (1 - DEAD));
+};
+
+/**
+ * Bouton à mémoire : un appui plus court qu'un pas de simulation reste vrai pendant un pas.
+ * `take` lit la valeur du pas et consomme la mémoire.
+ */
+class Latch {
+  sources = 0;
+  latched = false;
+  press(bit: number): void { if (!(this.sources & bit)) this.latched = true; this.sources |= bit; }
+  release(bit: number): void { this.sources &= ~bit; }
+  set(bit: number, down: boolean): void { if (down) this.press(bit); else this.release(bit); }
+  take(): boolean { const v = this.sources !== 0 || this.latched; this.latched = false; return v; }
+  clear(): void { this.sources = 0; this.latched = false; }
+}
+
+const KEYS = 1; const PAD = 2; const FINGER = 4;
+
+let active: Controls | null = null;
+/** Commandes créées en dernier : l'interface s'y relie seule. */
+export const activeControls = (): Controls | null => active;
+
+export function createControls(canvas: HTMLElement, settings: Settings): Controls {
+  const down = new Set<string>();
+  const strike = new Latch(); const dive = new Latch(); const call = new Latch();
+  const coarse = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad/.test(navigator.userAgent);
+  let device: Device = coarse ? 'touch' : 'keyboard';
+  let enabled = false;
+  let yaw = 0; let base = 0;
+  let mouseX = 0.5; let mouseOver = false; let mouseUsed = false;
+  let padX = 0; let padY = 0; let padSprint = false; let padSprintHeld = false; let padStart = false; let padPresent = false;
+  let lastPause = -1e9;
+
+  const isDown = (a: ActionName): boolean => settings.keys[a].some((k) => down.has(k));
+  const turn = (d: number): void => { yaw = Math.min(base + LIMIT, Math.max(base - LIMIT, yaw + d)); };
+  const locked = (): boolean => document.pointerLockElement === canvas;
+  const use = (d: Device): void => { if (device !== d) { device = d; touch.show(enabled && d === 'touch'); } };
+  const pause = (): void => {
+    const now = performance.now();
+    if (!enabled || now - lastPause < 300) return;
+    lastPause = now; api.onPause?.();
+  };
+  const lock = (): void => {
+    if (locked() || !canvas.requestPointerLock) return;
+    // Refus fréquent (iframe, délai après Échap) : on garde alors la souris libre et les bords d'écran.
+    try { (canvas.requestPointerLock() as Promise<void> | undefined)?.catch?.(() => { /* souris libre */ }); } catch { /* idem */ }
+  };
+
+  const touch: TouchPad = createTouch({
+    look: (dx) => { use('touch'); turn(dx * TOUCH * settings.mouseSensitivity); },
+    strike: (on) => { use('touch'); strike.set(FINGER, on); },
+    dive: (on) => { use('touch'); dive.set(FINGER, on); },
+    call: (on) => { use('touch'); call.set(FINGER, on); },
+    pause,
+  });
+
+  function code(c: string, on: boolean): boolean {
+    const k = settings.keys;
+    if (on) down.add(c); else down.delete(c);
+    let known = false;
+    if (k.strike.includes(c)) { strike.set(KEYS, on || isDown('strike')); known = true; }
+    if (k.dive.includes(c)) { dive.set(KEYS, on || isDown('dive')); known = true; }
+    if (k.call.includes(c)) { call.set(KEYS, on || isDown('call')); known = true; }
+    if (k.pause.includes(c)) { if (on) pause(); known = true; }
+    return known || k.up.includes(c) || k.down.includes(c) || k.left.includes(c) || k.right.includes(c) || k.sprint.includes(c);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (!enabled) return;
+    if (e.repeat) { if (down.has(e.code)) e.preventDefault(); return; }
+    if (code(e.code, true)) { use('keyboard'); e.preventDefault(); }
+  });
+  window.addEventListener('keyup', (e) => { code(e.code, false); });
+  canvas.addEventListener('mousedown', (e) => {
+    if (!enabled) return;
+    use('keyboard'); mouseUsed = true; e.preventDefault(); code(`Mouse${e.button}`, true); lock();
+  });
+  window.addEventListener('mouseup', (e) => { code(`Mouse${e.button}`, false); });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  window.addEventListener('mousemove', (e) => {
+    mouseX = e.clientX / Math.max(1, window.innerWidth); mouseOver = true;
+    if (!enabled || device === 'touch') return;
+    if (e.movementX) turn(e.movementX * MOUSE * settings.mouseSensitivity);
+  });
+  document.addEventListener('mouseleave', () => { mouseOver = false; });
+  canvas.addEventListener('pointerdown', (e) => { if (enabled && e.pointerType === 'touch') use('touch'); });
+  // Échap libère la souris sans envoyer de touche : c'est notre signal de pause.
+  let wasLocked = false;
+  document.addEventListener('pointerlockchange', () => { if (wasLocked && !locked()) pause(); wasLocked = locked(); });
+  const drop = (): void => { down.clear(); strike.clear(); dive.clear(); call.clear(); padX = padY = 0; touch.reset(); };
+  window.addEventListener('blur', drop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+  function pollPad(dt: number): void {
+    padPresent = false;
+    const pads = navigator.getGamepads?.() ?? [];
+    for (const g of pads) {
+      if (!g || !g.connected) continue;
+      padPresent = true;
+      const b = g.buttons;
+      const hit = (i: number): boolean => b[i]?.pressed ?? false;
+      const lx = shape(g.axes[0] ?? 0); const ly = shape(g.axes[1] ?? 0); const rx = shape(g.axes[2] ?? 0);
+      const fire = (b[7]?.value ?? 0) > 0.3 || hit(5);
+      if (lx || ly || rx || fire || hit(0) || hit(2) || hit(9)) use('gamepad');
+      if (device === 'gamepad') {
+        padX = lx; padY = -ly;
+        turn(rx * Math.abs(rx) ** 0.6 * PAD_TURN * settings.mouseSensitivity * dt);
+      } else { padX = padY = 0; }
+      strike.set(PAD, fire); dive.set(PAD, hit(0)); call.set(PAD, hit(2));
+      // L3 bascule le sprint ; relâcher le manche l'arrête.
+      if (hit(10) && !padSprintHeld) padSprint = !padSprint;
+      padSprintHeld = hit(10);
+      if (!lx && !ly) padSprint = false;
+      if (hit(9) && !padStart) pause();
+      padStart = hit(9);
+      return;
+    }
+    if (padX || padY || padSprint) { padX = padY = 0; padSprint = false; }
+    strike.release(PAD); dive.release(PAD); call.release(PAD);
+  }
+
+  const api: Controls = {
+    get yaw() { return yaw; },
+    get device() { return device; },
+    get enabled() { return enabled; },
+    set enabled(v: boolean) {
+      if (v === enabled) return;
+      drop();
+      enabled = v; touch.show(v && device === 'touch');
+      if (v) { if (mouseUsed || (device === 'keyboard' && !coarse)) lock(); } else if (locked()) document.exitPointerLock();
+    },
+    onPause: null,
+    poll(dt) {
+      if (!enabled) return;
+      pollPad(dt);
+      if (device === 'keyboard' && mouseOver && !locked()) {
+        if (mouseX < 0.03) turn(-EDGE_TURN * dt); else if (mouseX > 0.97) turn(EDGE_TURN * dt);
+      }
+    },
+    read(out) {
+      let r = 0; let f = 0; let sprint = false;
+      if (enabled) {
+        r = (isDown('right') ? 1 : 0) - (isDown('left') ? 1 : 0) + padX + touch.x;
+        f = (isDown('up') ? 1 : 0) - (isDown('down') ? 1 : 0) + padY + touch.y;
+        const l = Math.hypot(r, f);
+        if (l > 1) { r /= l; f /= l; }
+        sprint = isDown('sprint') || padSprint || touch.sprint;
+      }
+      const s = Math.sin(yaw); const c = Math.cos(yaw);
+      out.moveX = f * s + r * c; out.moveZ = -f * c + r * s;
+      out.aimYaw = yaw; out.sprint = sprint;
+      out.strike = strike.take() && enabled; out.dive = dive.take() && enabled; out.callBall = call.take() && enabled;
+    },
+    reset(y) { base = y; yaw = y; },
+    rumble(strength, ms) {
+      const s = Math.min(1, Math.max(0, strength));
+      if (device === 'touch') { try { navigator.vibrate?.(Math.round(ms * s)); } catch { /* absent */ } return; }
+      if (device !== 'gamepad' || !padPresent) return;
+      for (const g of navigator.getGamepads()) {
+        g?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: s, weakMagnitude: s * 0.5 })
+          .catch(() => { /* manette sans moteur */ });
+      }
+    },
+  };
+  active = api;
+  return api;
+}

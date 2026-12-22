@@ -1,0 +1,9 @@
+{
+  "libraries": [
+    { "name": "Three.js", "author": "mrdoob, three.js authors", "license": "MIT" },
+    { "name": "Rapier", "author": "Dimforge", "license": "Apache 2.0" },
+    { "name": "ws", "author": "Einar Otto Stangvik, contributors", "license": "MIT" },
+    { "name": "Vite", "author": "Evan You, Vite contributors", "license": "MIT" }
+  ],
+  "assets": []
+}
