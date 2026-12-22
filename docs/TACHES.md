@@ -11,12 +11,10 @@
 - [x] **6. Cité** : Grande Place, escalier, acropole, quartiers, vallée, terrain de village
 - [x] **7. En ligne** : serveur arbitre, salons privés, reprise après coupure
 - [ ] **8. Finition PC** : budgets et mesures faits (60 images/s en 1080p et 1440p sur ce Mac) ; relecture finale en cours, puis avis du joueur
-- [ ] **9. Mobile, à la toute fin** (D-23) : tactile, petits écrans, 350 000 triangles et 120 appels en qualité Basse
 
 ## Ne peut pas être vérifié sans toi
 - [ ] Écouter les sons (seulement mesurés)
 - [ ] Souris capturée et manette réelles
-- [ ] Un vrai téléphone (étape 9)
 - [ ] Un débutant devant le didacticiel, puis cinq testeurs
 - [ ] Une partie en ligne entre deux machines
 - [ ] Plans de Hohmann et Vogrin (bibliothèque), fichiers bloqués de `references/SOURCES.md`
