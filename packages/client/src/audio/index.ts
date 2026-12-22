@@ -133,7 +133,7 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
   const stand = (team: Team): number => (team === 0 ? 12 : -12);
   const jingle = (name: SoundName, gain: number, delay = 0): void => { const l = ac!.listener; play(name, 'music', gain, l.positionX?.value ?? 0, l.positionY?.value ?? 0, l.positionZ?.value ?? 0, 1, ac!.currentTime + delay); };
   /** Une frappe lointaine reste lisible : on rend une partie de ce que la distance enlève. */
-  const carry = (x: number, z: number): number => { const l = ac!.listener; return 1 + Math.min(0.9, Math.hypot(x - (l.positionX?.value ?? 0), z - (l.positionZ?.value ?? 0)) * 0.04); };
+  const carry = (x: number, z: number): number => { const l = ac!.listener; return 1 + Math.min(1.6, Math.hypot(x - (l.positionX?.value ?? 0), z - (l.positionZ?.value ?? 0)) * 0.065); };
   /** Creuse la foule et la musique le temps d'un choc, pour qu'il passe devant. */
   function dip(depth: number): void {
     if (!ac) return; const t = ac.currentTime;
@@ -258,7 +258,7 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
             play(pick(q), 'effects', loud, b.x, b.y, b.z, rate);
             if (q !== 'dig') play(pick('slap'), 'effects', loud * (full ? 0.62 : q === 'good' ? 0.17 : 0.1) * vary(0.8, 1.1), b.x, b.y, b.z, vary(0.9, 1.12) * (q === 'poor' ? 0.75 : 1));
             if (full) play(pick('sub'), 'effects', loud * (0.45 + e.charge * 0.35), b.x, b.y, b.z, vary(0.95, 1.05));
-            dip(full ? DIP : q === 'good' ? 0.6 : 0.75);
+            dip(full ? DIP : q === 'good' ? 0.5 : 0.65);
             play(pick('cloth'), 'effects', 0.3, p.x, 0.9, p.z, vary(0.85, 1));
             if (e.charge > 0.5) play(pick('huff'), 'effects', 0.35 + e.charge * 0.25, p.x, 1.4, p.z, vary(0.9, 1.1));
             if (full) { excited = Math.min(1, excited + 0.25); if (s.rallyTouches > 3 && Math.random() < 0.6) play(pick('ooh'), 'crowd', 0.5 * crowdSize(), stand(p.team), 5, vary(-8, 8), vary(0.94, 1.06), ac.currentTime + 0.22); }
