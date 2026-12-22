@@ -63,6 +63,27 @@ export function room(x: Samples, rate: number, rand: () => number, wet: number, 
   return out;
 }
 
+/**
+ * Grande cour de pierre, pour les tambours : l'autre pente, les façades, les gradins répondent un par un, puis une queue sombre.
+ * Six lignes à retard qui s'échangent leur énergie : coût constant, quelle que soit la durée.
+ */
+export function court(x: Samples, rate: number, rand: () => number, wet: number, seconds: number): Samples {
+  const out = new Float32Array(x.length + Math.ceil(seconds * rate)); out.set(x); const send = new Float32Array(out.length);
+  for (const [at, g] of [[0.019, 0.5], [0.033, 0.36], [0.052, 0.42], [0.079, 0.5], [0.121, 0.34], [0.168, 0.24]]) { const d = Math.floor(at * (0.96 + rand() * 0.08) * rate); for (let i = 0; i < x.length && i + d < send.length; i++) send[i + d] += x[i] * g; }
+  const lines = [0.0297, 0.0371, 0.0411, 0.0533, 0.0617, 0.0719].map((s) => new Float32Array(Math.floor(s * (0.97 + rand() * 0.06) * rate))); const at = lines.map(() => 0); const held = lines.map(() => 0);
+  const keep = lines.map((l) => 10 ** ((-3 * l.length) / rate / seconds)); const lp = new Biquad('low', 1500, 0.6, rate); const hp = new Biquad('high', 45, 0.7, rate);
+  for (let i = 0; i < out.length; i++) {
+    let sum = 0; for (let k = 0; k < 6; k++) { held[k] += (lines[k][at[k]] - held[k]) * 0.42; sum += held[k]; }
+    const mean = sum / 3; for (let k = 0; k < 6; k++) { lines[k][at[k]] = (held[k] - mean) * keep[k] + send[i] * 0.5; at[k] = (at[k] + 1) % lines[k].length; }
+    out[i] += hp.run(lp.run(send[i] * 0.7 + sum * 0.4)) * wet;
+  }
+  return trim(out);
+}
+/** Coupe la fin inaudible (sous -56 dB de la crête) : une voix se libère dès qu'elle ne dit plus rien. */
+function trim(x: Samples): Samples {
+  let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); let n = x.length; while (n > 512 && Math.abs(x[n - 1]) < m * 0.0016) n--; return n === x.length ? x : x.slice(0, n);
+}
+
 export function saturate(x: Samples, drive: number): Samples { const k = Math.tanh(drive); for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] * drive) / k; return x; }
 export function normalize(x: Samples, peak: number): Samples {
   let m = 1e-9; for (const v of x) m = Math.max(m, Math.abs(v)); const g = peak / m; for (let i = 0; i < x.length; i++) x[i] *= g;

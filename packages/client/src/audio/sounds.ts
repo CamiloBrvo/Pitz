@@ -1,5 +1,5 @@
 /** Recettes de tous les sons. La frappe de hanche passe avant tout le reste. */
-import { Biquad, buffer, loop, noise, normalize, rng, room, saturate, struck, thicken, tone, voice, type Samples, type Vowel } from './dsp.ts';
+import { Biquad, buffer, court, loop, noise, normalize, rng, room, saturate, struck, thicken, tone, voice, type Samples, type Vowel } from './dsp.ts';
 
 export const RATE = 44100;
 /** La foule est grave et diffuse : la moitié de la résolution suffit. */
@@ -209,7 +209,46 @@ function drum(seed: number, f: number): Samples {
   noise(x, RATE, r, 0, 'band', 620, 300, 0.7, 0.0008, 0.014, 1.3); struck(x, RATE, 0, 0.003, [[f * 2.65, 0.035, 0.2], [f * 3.16, 0.024, 0.15]], 1);
   return normalize(room(saturate(x, 1.4), RATE, r, 0.4, 0.18), 0.8);
 }
-/** Tambour de bois à fente : lame épaisse, son court et boisé. */
+/**
+ * Grand tambour vertical (Bonampak, JAUNE) frappé à la paume. L'attaque est ronde et rien ne claque au-dessus de 400 Hz :
+ * c'est ce qui le sépare d'une frappe ou d'un rebond. Peau (modes d'une membrane), fût de bois, puis la cour.
+ */
+function pax(seed: number, hz: number, hard = 1): Samples {
+  const r = rng(seed); const x = buffer(1.1, RATE); const f = hz * (0.98 + r() * 0.04); const m = (): number => 0.96 + r() * 0.08;
+  tone(x, RATE, 0, f * (1.3 + hard * 0.25), f, 0.03, 0.17 + r() * 0.05, 1.1, 0.004); tone(x, RATE, 0, f * 1.68, f * 1.59 * m(), 0.03, 0.1, 0.66 * hard, 0.004); tone(x, RATE, 0, f * 2.22, f * 2.14 * m(), 0.03, 0.11, 0.5 * hard, 0.004); tone(x, RATE, 0, f * 3, f * 2.92 * m(), 0.03, 0.055, 0.2 * hard, 0.004);
+  struck(x, RATE, 0, 0.007, [[126 * m(), 0.07, 0.4], [188 * m(), 0.05, 0.34], [262 * m(), 0.03, 0.2]], hard); noise(x, RATE, r, 0, 'band', 330, 190, 0.8, 0.004, 0.02, 0.9 * hard);
+  return normalize(court(saturate(x, 1.8), RATE, r, 0.24, 0.5), 0.8);
+}
+/** Grand « boum » : trois tambours presque ensemble. Le premier tombe pile, les autres traînent un peu. */
+function boom(seed: number): Samples {
+  const r = rng(seed); const x = buffer(1.5, RATE); let t = 0;
+  for (const f of [50, 58, 67]) {
+    const k = f * (0.98 + r() * 0.04); tone(x, RATE, t, k * 1.7, k, 0.035, 0.27, 0.9, 0.003); tone(x, RATE, t, k * 1.7, k * 1.59, 0.03, 0.14, 0.66, 0.003); tone(x, RATE, t, k * 2.3, k * 2.14, 0.03, 0.16, 0.54, 0.003);
+    struck(x, RATE, t, 0.006, [[118 + r() * 14, 0.09, 0.4], [178 + r() * 18, 0.07, 0.36], [255 + r() * 25, 0.04, 0.24]], 1); noise(x, RATE, r, t, 'band', 360, 190, 0.7, 0.003, 0.028, 1.2); t += 0.007 + r() * 0.008;
+  }
+  tone(x, RATE, 0, 74, 41, 0.06, 0.32, 0.7, 0.004);
+  return normalize(court(saturate(x, 1.7), RATE, r, 0.36, 1.1), 0.95);
+}
+/** Paume qui reste posée : le cœur. */
+function heart(seed: number): Samples {
+  const r = rng(seed); const x = buffer(0.6, RATE); const f = 54 + r() * 3;
+  tone(x, RATE, 0, f * 1.45, f, 0.03, 0.11, 1, 0.009); tone(x, RATE, 0, f * 2.2, f * 2, 0.03, 0.08, 0.8, 0.008); struck(x, RATE, 0, 0.012, [[112, 0.05, 0.5], [165, 0.035, 0.3]], 1);
+  return normalize(court(saturate(x, 1.6), RATE, r, 0.25, 0.5), 0.8);
+}
+/** Coup étouffé, peau détendue sous la main : le point perdu. */
+function dull(seed: number): Samples {
+  const r = rng(seed); const x = buffer(0.9, RATE); const f = 47 + r() * 3;
+  tone(x, RATE, 0, f * 2, f, 0.05, 0.2, 1.1, 0.003); tone(x, RATE, 0, f * 2.9, f * 2, 0.05, 0.1, 0.55, 0.003); struck(x, RATE, 0, 0.009, [[104, 0.07, 0.5], [148, 0.05, 0.35]], 1); noise(x, RATE, r, 0, 'low', 260, 140, 0.7, 0.003, 0.03, 1.2);
+  const y = court(saturate(x, 1.7), RATE, r, 0.34, 0.6); const lp = new Biquad('low', 420, 0.6, RATE); for (let i = 0; i < y.length; i++) y[i] = lp.run(y[i]);
+  return normalize(y, 0.9);
+}
+/** Petit tambour tenu à la main, frappé au bord ou au centre de la peau. */
+function skin(seed: number, f: number): Samples {
+  const r = rng(seed); const x = buffer(0.5, RATE); const edge = r(); const j = 0.985 + r() * 0.03;
+  tone(x, RATE, 0, f * 1.35, f * j, 0.016, 0.085 - edge * 0.03, 1, 0.0015); tone(x, RATE, 0, f * 1.64, f * 1.59, 0.02, 0.08, 0.35 + edge * 0.4, 0.002); tone(x, RATE, 0, f * 2.2, f * 2.14, 0.02, 0.05, 0.2 + edge * 0.35, 0.002);
+  noise(x, RATE, r, 0, 'band', 480 + edge * 160, 300, 0.8, 0.0014, 0.012, 1.5); return normalize(court(saturate(x, 1.4), RATE, r, 0.2, 0.4), 0.8);
+}
+/** Tambour de bois à fente (ROUGE : attesté seulement après 900) : lame épaisse, son court et boisé. */
 function slit(seed: number, f: number): Samples {
   const r = rng(seed); const x = buffer(0.5, RATE);
   tone(x, RATE, 0, f * 1.03, f, 0.01, 0.1, 1, 0.0006); tone(x, RATE, 0, f * 2.76, f * 2.75, 0.01, 0.028, 0.3, 0.0005); noise(x, RATE, r, 0, 'band', 1300, 700, 0.8, 0.0004, 0.006, 0.9);
@@ -227,14 +266,14 @@ function rattle(seed: number, long = false): Samples {
   return normalize(x, 0.3);
 }
 /** Longue trompe de bois : harmoniques de lèvres, attaque lente, hauteur instable. Une ou deux notes, sans mélodie. */
-function trumpet(seed: number, f: number, seconds: number): Samples {
+function trumpet(seed: number, f: number, seconds: number, bend = 0): Samples {
   const r = rng(seed); const x = buffer(seconds + 0.15, RATE); const lp = new Biquad('low', 500, 0.8, RATE); const wood = new Biquad('band', 410, 1.2, RATE); const thin = new Biquad('high', f * 2.2, 0.8, RATE);
   let phase = 0; let wobble = 0; let aim = 0; let grit = 1;
   for (let i = 0; i < seconds * RATE; i++) {
     const t = i / RATE; if (i % 2200 === 0) aim = (r() - 0.5) * 0.014;
     wobble += (aim - wobble) * 0.0004;
     const env = Math.min(1, t / 0.11) * Math.min(1, (seconds - t) / 0.28); const lip = 1 - 0.09 * Math.exp(-t / 0.05) - 0.05 * Math.max(0, 1 - (seconds - t) / 0.25);
-    phase += (f * lip * (1 + wobble + Math.sin(t * 27) * 0.002)) / RATE; if (phase >= 1) { phase -= 1; grit = 1 + (r() - 0.5) * 0.16; }
+    phase += (f * lip * (1 - bend * (t / seconds) ** 2) * (1 + wobble + Math.sin(t * 27) * 0.002)) / RATE; if (phase >= 1) { phase -= 1; grit = 1 + (r() - 0.5) * 0.16; }
     if (i % 64 === 0) lp.set(260 + 1250 * env * (0.8 + 0.2 * Math.sin(t * 3.1)), 0.8);
     const y = lp.run((Math.tanh(3.2 * Math.sin(phase * Math.PI * 2) + 1.1) - 0.45) * grit + (r() - 0.5) * 0.2) * env; x[i] = y * 0.3 + thin.run(y) * 1.1 + wood.run(y) * 0.6;
   }
@@ -305,22 +344,18 @@ export const RECIPES = {
   hover: one(() => normalize(slit(120, 610).slice(0, 5000), 0.12)), click: one(() => normalize(shell(121, 540), 0.4)), back: one(() => normalize(slit(122, 205), 0.35)),
   wind: { rate: CROWD_RATE, make: () => wind(191), loop: true } as Recipe, drumLow: one(() => low(131)), slitLow: one(() => slit(133, 176)), slitHigh: one(() => slit(134, 236)), shell0: one(() => shell(135, 690)), shell1: one(() => shell(136, 930)),
   trumpetA: one(() => trumpet(141, 98, 2.3)), trumpetB: one(() => trumpet(142, 131, 1.7)), drumHigh: one(() => drum(132, 112)), rattle0: one(() => rattle(137)), rattle1: one(() => rattle(138)),
+  // Tambours de la tension, tôt dans l'ordre : ils servent dès le menu.
+  ...many('boom', 3, boom, 501), ...many('pax', 5, (s) => pax(s, 59 + (s % 5) * 1.7, 0.8 + (s % 3) * 0.12), 511), ...many('skin', 5, (s) => skin(s, 122 + (s % 5) * 5), 521), ...many('heart', 2, heart, 531), ...many('dull', 3, dull, 541), ...many('shiver', 2, (s) => rattle(s, true), 551),
+  ...many('stab', 2, (s) => trumpet(s, 147, 0.62), 561), ...many('high', 2, (s) => trumpet(s, 196, 0.75), 565), ...many('horn', 2, (s) => trumpet(s, 98, 1.05), 569), sag: one(() => trumpet(573, 82, 1.5, 0.14)), drone: one(() => normalize(trumpet(575, 73, 3.4), 0.4)),
   ...many('perfect', 4, (s) => hip('perfect', s), 11), ...many('good', 4, (s) => hip('good', s), 21), ...many('poor', 4, (s) => hip('poor', s), 31), ...many('slap', 5, slap, 401), ...many('sub', 2, sub, 411),
   ...many('dig', 3, dig, 41), ...many('body', 3, body, 45),
   ...many('bounceHard', 3, (s) => bounce(s, true), 51), ...many('bounceSoft', 3, (s) => bounce(s, false), 54), ...many('slope', 3, slope, 61), ...many('wall', 2, wall, 66), ...many('macaw', 2, macaw, 71),
   ...many('stepStone', 6, (s) => step(s, false), 81), ...many('scuffStone', 4, (s) => scuff(s, false), 421), ...many('slideStone', 2, (s) => slide(s, false), 91),
   ...many('cloth', 4, cloth, 431), ...many('whoosh', 3, whoosh, 441), ...many('breath', 3, (s) => breath(s, false), 101), ...many('huff', 4, (s) => breath(s, true), 105), ...many('shout', 4, shout, 111),
   murmur: { rate: CROWD_RATE, make: () => murmur(181, false), loop: true } as Recipe, tense: { rate: CROWD_RATE, make: () => murmur(182, true), loop: true } as Recipe,
-  ...many('cheer', 2, (s) => crowd(s, 'cheer'), 172, CROWD_RATE), ...many('groan', 2, (s) => crowd(s, 'groan'), 174, CROWD_RATE), ...many('explode', 3, (s) => crowd(s, 'explode'), 471, CROWD_RATE), gasp: one(() => crowd(177, 'gasp'), CROWD_RATE), ...many('ooh', 2, (s) => crowd(s, 'ooh'), 178, CROWD_RATE),
+  ...many('cheer', 4, (s) => crowd(s, 'cheer'), 581, CROWD_RATE), ...many('groan', 3, (s) => crowd(s, 'groan'), 591, CROWD_RATE), ...many('explode', 3, (s) => crowd(s, 'explode'), 471, CROWD_RATE), gasp: one(() => crowd(177, 'gasp'), CROWD_RATE), ...many('ooh', 2, (s) => crowd(s, 'ooh'), 178, CROWD_RATE),
   ...many('heckle', 7, heckle, 451, CROWD_RATE),
   bird0: one(() => bird(201)), bird1: one(() => bird(202)), bird2: one(() => bird(205)), bird3: one(() => bird(209)), squawk: one(() => squawk(211)), gust: one(() => gust(221), CROWD_RATE),
-  // Point gagné : trois coups et une note. Point perdu : deux coups qui descendent.
-  point: one(() => mix(1.9, [[low(301), 0, 1], [shell(302, 690), 0, 0.5], [drum(303, 112), 0.16, 0.75], [low(304), 0.32, 1], [trumpet(305, 131, 1.05), 0.3, 0.6], [rattle(306), 0.32, 0.5]], 0.7)),
-  lost: one(() => mix(1.4, [[drum(311, 82), 0, 0.8], [drum(312, 64), 0.3, 1], [slit(313, 150), 0.3, 0.25]], 0.55)),
-  // Ara : deux trompes en réponse au-dessus d'un roulement.
-  jackpot: one(() => mix(3.3, [[low(321), 0, 1], ...roll(0.12, 0.72, 0.12, 0.06, 0.7, 322), [low(325), 0.78, 1.1], [rattle(326, true), 0, 1.1], [trumpet(327, 98, 1.9), 0.76, 0.75], [trumpet(328, 147, 1.6), 0.95, 0.65], [low(329), 1.32, 0.9], [low(330), 1.59, 0.9]], 0.85)),
-  // Balle de match : presque rien, un cœur qui bat et une trompe retenue.
-  matchPoint: one(() => mix(2.7, [[low(331), 0, 0.9], [low(332), 0.24, 0.6], [low(333), 1.1, 0.9], [low(334), 1.34, 0.6], [normalize(trumpet(335, 98, 1.5), 0.3), 0.5, 0.8]], 0.5)),
   win: one(() => mix(4.4, [[low(151), 0, 1], [drum(152, 112), 0.2, 0.8], [drum(153, 112), 0.4, 0.8], [low(154), 0.6, 1], [trumpet(155, 98, 2.4), 0.6, 0.7], [trumpet(156, 147, 2.2), 0.8, 0.55], [rattle(157, true), 0.1, 0.9], ...roll(1.4, 2.5, 0.2, 0.07, 0.5, 158), [low(162), 2.56, 1.1], [trumpet(163, 131, 1.5), 2.56, 0.6], [trumpet(164, 196, 1.4), 2.6, 0.35]], 0.8)),
   lose: one(() => mix(2.9, [[low(165), 0, 1], [drum(166, 64), 0.75, 0.75], [slit(167, 150), 0.75, 0.3], [normalize(trumpet(168, 82, 1.7), 0.3), 0.8, 0.8], [drum(169, 58), 1.7, 0.5]], 0.6)),
   ...many('stepEarth', 6, (s) => step(s, true), 87), ...many('scuffEarth', 4, (s) => scuff(s, true), 425), ...many('slideEarth', 2, (s) => slide(s, true), 93), ...many('earthHard', 3, (s) => earth(s, true), 461), ...many('earthSoft', 3, (s) => earth(s, false), 465),

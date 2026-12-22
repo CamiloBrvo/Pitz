@@ -55,6 +55,17 @@ Celles du prompt : allée 28 × 7 m, zones de fond 14 × 6 m, bordure 0,5 m, pen
 - Vase Cleveland 1990.180 (600-1000) : joueur qui plonge, protection épaisse. Bonne base pour l'animation de plongeon.
 - Balle : 3 à 4 kg dans l'*ulama* de hanche actuel (Wikipédia). 3,5 kg pour 20 cm est cohérent avec du caoutchouc plein, environ 3,9 kg calculés. Les vases montrent parfois des balles bien plus grosses.
 
+## Musique
+| Élément | Niveau | Source |
+|---|---|---|
+| Grand tambour vertical, à hauteur de poitrine, joué à mains nues | JAUNE | Bonampak, salle 1, fête datée de 791. Photo observée : `references/cour/commons-bonampak-musiciens-2.jpg`. Lu : [mayaruins](https://mayaruins.com/bonampak/bonampak_map.html) |
+| Carapaces de tortue frappées au bois de cerf, grands hochets, trompes | JAUNE | Même fresque, même page |
+| Tambour de bois à fente (*tunkul*) | **ROUGE** | N'apparaîtrait qu'après la période classique, donc après 755 : [Wikipédia](https://en.wikipedia.org/wiki/Maya_music), affirmation sans source. Reste discret dans le jeu, à retirer si l'on veut être strict |
+| Petit tambour tenu à la main | **ROUGE** | `SOURCE MANQUANTE` |
+| Musique pendant un match, rythmes, signaux de point, « cœur » de la balle de match | **ROUGE** | Inventés pour le jeu |
+
+La thèse sur la musique des cours mayas citée par le prompt (core.ac.uk) refuse l'accès automatique : non lue.
+
 ## Éléments datés d'après 755, à exclure
 Stèle N, Temple 11 final, Autel Q, Temple 16 final, Maison du Scribe, Autel T, statues et décors qui en dépendent. Les plans du site (WHE 3513, mayaruins) montrent l'état final : toujours les filtrer.
 

@@ -9,6 +9,7 @@ import { Effects } from '../render/effects.ts';
 import { FollowCamera } from '../render/follow-camera.ts';
 import { Scenery } from '../render/scenery.ts';
 import { Stage } from '../render/stage.ts';
+import { pulse } from '../audio/drums.ts';
 import type { Ambience, AppApi, AudioEngine, Controls, GameSession, HudHints, MatchRequest, Settings, StageLook, Ui, Venue } from './contracts.ts';
 import { t } from '../ui/i18n/index.ts';
 import { Tutorial } from '../solo/tutorial.ts';
@@ -262,6 +263,7 @@ export class App implements AppApi, Host {
       if (!cine.after(dt, this.#ball, null)) { const a = this.#calm.matches ? 0 : this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4); }
     }
     this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; this.#listener.yaw = c?.yaw ?? 0;
+    if (pulse.bpm) this.crowd?.tempo(pulse.bpm);
     this.crowd?.update(dt, this.#tension);
     this.parts.audio?.frame(dt, this.#ready ? s : null, this.#tension, this.#listener);
     this.parts.ui?.frame(dt, this.#ready ? s : null, hints);

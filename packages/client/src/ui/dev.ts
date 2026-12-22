@@ -1,7 +1,7 @@
 /** Banc d'essai : vraie partie locale, rendu 2D de contrôle. N'entre pas dans la version construite. */
 import { ALLEY_X, ALLEY_Z, BACK_Z, Bot, DT, END_X, MACAWS, Match, NO_INPUT, SLOPE_X, initPhysics, wrap, yawTo, type PlayerInput } from '@pitz/game-core';
 import { DEFAULT_SETTINGS, type AppApi, type GameSession, type MatchRequest } from '../app/contracts.ts';
-import { mixdown } from '../audio/bench.ts';
+import { clearance, mixdown } from '../audio/bench.ts';
 import { createAudio } from '../audio/index.ts';
 import { Tutorial } from '../solo/tutorial.ts';
 import { createControls } from './controls.ts';
@@ -80,4 +80,4 @@ function tick(now: number): void {
 requestAnimationFrame(tick);
 ui.showMenu();
 
-Object.assign(window, { dev: { ui, app, controls, audio, mixdown, get session() { return session; }, get tutorial() { return tutorial; }, set autoplay(v: boolean) { autoplay = v; } } });
+Object.assign(window, { dev: { ui, app, controls, audio, mixdown, clearance, get session() { return session; }, get tutorial() { return tutorial; }, set autoplay(v: boolean) { autoplay = v; } } });
