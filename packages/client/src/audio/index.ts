@@ -53,10 +53,15 @@ export function createAudio(settings: Settings): AudioEngine {
     const b = buffers.get(name);
     if (!ac || !b || gain < 0.004 || ac.state !== 'running') return;
     const now = ac.currentTime;
-    // Voix libre, sinon celle qui finit le plus tôt et n'est pas plus forte que la nouvelle.
-    let s = slots[next]; next = (next + 1) % VOICES;
-    for (let i = 0; i < VOICES && s.end > now; i++) { const c = slots[(next + i) % VOICES]; if (c.end <= now || c.end * (c.level > gain ? 2 : 1) < s.end) s = c; }
-    try { s.source?.stop(); } catch { /* déjà arrêtée */ }
+    // Voix libre, sinon celle à qui il reste le moins à dire. Un son mineur ne coupe jamais un son plus fort.
+    let s = slots[next]; next = (next + 1) % VOICES; let least = Infinity;
+    for (let i = 0; i < VOICES; i++) {
+      const c = slots[(next + i) % VOICES];
+      if (c.end <= now) { s = c; least = 0; break; }
+      const left = (c.end - now) * c.level; if (left < least) { least = left; s = c; }
+    }
+    if (least > 0 && gain < s.level * 0.5) return;
+    if (s.source) { try { s.source.stop(); } catch { /* déjà arrêtée */ } s.source.disconnect(); s.source = null; }
     if (s.bus !== bus) { s.pan.disconnect(); s.pan.connect(buses[bus]); s.bus = bus; }
     s.pan.positionX.value = x; s.pan.positionY.value = y; s.pan.positionZ.value = z;
     s.gain.gain.value = gain; s.level = gain;
@@ -155,7 +160,8 @@ export function createAudio(settings: Settings): AudioEngine {
       for (const b of ['effects', 'crowd', 'music'] as const) { buses[b] = ac.createGain(); buses[b].connect(chain.input); }
       for (let i = 0; i < VOICES; i++) { const gain = ac.createGain(); const pan = panner(ac); gain.connect(pan); slots.push({ gain, pan, bus: null, source: null, end: 0, level: 0 }); }
       volumes(); void ac.resume(); musicFrom = ac.currentTime + 1.5; void build(ac);
-      document.addEventListener('visibilitychange', () => { if (document.hidden) void ac?.suspend(); else void ac?.resume(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) void ac?.suspend().catch(() => { /* contexte déjà fermé */ }); else void ac?.resume().catch(() => { /* le prochain geste relancera le son */ }); });
+      if (document.hidden) void ac.suspend();
     },
     settingsChanged: volumes,
     setScene(s, v, a) {

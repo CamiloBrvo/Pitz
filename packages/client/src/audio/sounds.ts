@@ -13,14 +13,14 @@ function hip(q: 'perfect' | 'good' | 'poor', seed: number): Samples {
   const r = rng(seed); const x = buffer(0.62, RATE); const j = 0.97 + r() * 0.06;
   if (q === 'perfect') {
     tone(x, RATE, 0, 168 * j, 54 * j, 0.028, 0.15, 1.25); tone(x, RATE, 0, 262 * j, 176 * j, 0.02, 0.075, 0.95);
-    noise(x, RATE, r, 0, 'band', 620, 260, 0.8, 0.0008, 0.026, 6.5); noise(x, RATE, r, 0, 'low', 2800, 800, 0.7, 0.0004, 0.006, 1.7);
-    tone(x, RATE, 0.004, 372 * j, 290 * j, 0.03, 0.05, 0.5);
+    noise(x, RATE, r, 0, 'band', 620, 260, 0.8, 0.0008, 0.026, 6.5); noise(x, RATE, r, 0, 'low', 3200, 900, 0.7, 0.0004, 0.008, 2.6);
+    tone(x, RATE, 0.004, 372 * j, 290 * j, 0.03, 0.07, 0.8);
     return normalize(room(saturate(x, 1.9), RATE, r, 0.5, 0.15), 0.95);
   }
   if (q === 'good') {
     tone(x, RATE, 0, 160 * j, 66 * j, 0.024, 0.105, 1.05); tone(x, RATE, 0, 228 * j, 158 * j, 0.018, 0.05, 0.72);
     noise(x, RATE, r, 0, 'band', 430, 230, 0.8, 0.0015, 0.024, 3.6); noise(x, RATE, r, 0, 'low', 1300, 600, 0.7, 0.0008, 0.005, 0.5);
-    return normalize(room(saturate(x, 1.6), RATE, r, 0.38, 0.11), 0.78);
+    return normalize(room(saturate(x, 1.6), RATE, r, 0.3, 0.09), 0.62);
   }
   // Ratée : la balle glisse sur le bord de la ceinture. Deux contacts mous, peu de masse, plus de frottement.
   tone(x, RATE, 0, 190 * j, 108 * j, 0.02, 0.04, 0.45); tone(x, RATE, 0.021, 170 * j, 96 * j, 0.02, 0.035, 0.32);

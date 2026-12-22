@@ -15,7 +15,7 @@ it('tous les sons : crête sûre, durée finie, aucune valeur invalide ; la frap
     // Du poids sous 150 Hz, mais assez de médium pour exister sur un petit haut-parleur.
     expect(p.low).toBeGreaterThan(0.45); expect(p.low).toBeLessThan(0.85); expect(p.centroid).toBeLessThan(320);
     expect(p.centroid).toBeGreaterThan(g.centroid * 1.15); expect(b.centroid).toBeGreaterThan(p.centroid * 1.4); expect(b.low).toBeLessThan(0.78);
-    expect(p.rms).toBeGreaterThan(b.rms * 1.8);
+    expect(p.rms).toBeGreaterThan(b.rms * 1.8); expect(p.rms).toBeGreaterThan(g.rms * 1.5); expect(p.peak).toBeGreaterThan(g.peak * 1.4);
     expect(p.seconds).toBeGreaterThan(b.seconds); expect(p.seconds).toBeLessThan(0.8);
   }
   expect(r.macaw.centroid).toBeGreaterThan(r.perfect0.centroid);
