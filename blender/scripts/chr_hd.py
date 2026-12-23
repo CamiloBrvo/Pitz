@@ -207,11 +207,11 @@ class Rich(Body):
                 P.append(row); f = (v - lo) / (hi - lo); U.append(uv('wood', np.full(5, .02 + .96 * f * .9), u0 + np.linspace(0, .16, 5))); W += [wf(v)] * 5
             s._put(P, U, np.array(W), out=[np.array([np.sin(t), -np.cos(t), 0])] * len(vv))
         for v, r in ((.392, .0062), (.535, .0062)):
-            P, _ = s.loop(v, .0095, 104, .0008, v * 9); s.twist(P, r, wf(v), 'cord', 2, .021, 3)
-        P, _ = s.loop(.165, .0035, 84, .001); s.twist(P, .0055, wf(.165), 'rope', 2, .018, 3)
-        P, _ = s.loop(.605, .004, 84, .0006); s.twist(P, .0048, wf(.605), 'rope', 2, .016, 3)
-        P, _ = s.loop(.935, .004, 78, .0015, 2); s.twist(P, .0155, wf(.935), 'headb', 3, .085, 6, scale=2.2, fat=.58)
-        P, _ = s.loop(.992, -.008, 60, .001, 4); s.twist(P, .0125, wf(.99), 'tie', 2, .06, 5, scale=1.6, fat=.6)     # bourrelet intérieur, contre le dos
+            P, _ = s.loop(v, .0095, 80, .0008, v * 9); s.twist(P, r, wf(v), 'cord', 2, .021, 3)
+        P, _ = s.loop(.165, .0035, 66, .001); s.twist(P, .0055, wf(.165), 'rope', 2, .018, 3)
+        P, _ = s.loop(.605, .004, 66, .0006); s.twist(P, .0048, wf(.605), 'rope', 2, .016, 3)
+        P, _ = s.loop(.935, .004, 60, .0015, 2); s.twist(P, .0155, wf(.935), 'headb', 3, .085, 6, scale=2.2, fat=.58)
+        P, _ = s.loop(.992, -.008, 46, .001, 4); s.twist(P, .0125, wf(.99), 'tie', 2, .06, 5, scale=1.6, fat=.6)     # bourrelet intérieur, contre le dos
         # ligatures du boudin de coton et du boudin de cuir
         for i in range(22):
             t = (i + .5) / 22 * 2 * np.pi
@@ -288,11 +288,11 @@ class Rich(Body):
         q = np.vstack([P, P[:1]]); L = np.append(0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))); t = np.arange(n) / n * L[-1]; P = np.stack([np.interp(t, L, q[:, j]) for j in range(3)], 1); N_ = []
         for i, p in enumerate(P): e = h.bvh.find_nearest(Vector(p)); nn = np.array(e[1]); sd = (p - np.array(e[0])) @ nn; P[i] = p + nn * max(0., r * .8 - sd); N_.append(nn)
         W = h.near(P)
-        for i in range(n): tg = P[(i + 1) % n] - P[i - 1]; g1 = np.linalg.norm(P[(i + 1) % n] - P[i]); s.bead(P[i], r * (1 + .35 * (.5 + .5 * np.cos(i / n * 2 * np.pi)) ** 3), kinds[i % len(kinds)], W[i], tg, min(1.5, g1 / r / 1.9), 7, 5)
+        for i in range(n): tg = P[(i + 1) % n] - P[i - 1]; g1 = np.linalg.norm(P[(i + 1) % n] - P[i]); s.bead(P[i], r * (1 + .35 * (.5 + .5 * np.cos(i / n * 2 * np.pi)) ** 3), kinds[i % len(kinds)], W[i], tg, min(1.5, g1 / r / 1.9), *((11, 7) if np.cos(i / n * 2 * np.pi) > .45 else (7, 4)))
         if pend: s.rosette(P[0] + [0, -.006, -.018], N_[0] + np.array([0, -.4, .1]), pend, W[0])
     def flares(s, r=.0175, mat='jade', core='coral', tube=True):
         """ornements d'oreilles : collerette évasée, bouton, tube et pendant."""
-        h = s.h; ea = h.V[:NB][h.G['ears'][:NB] > .5]; W = h.bone(('head', 1)); a = np.arange(18) / 18 * 2 * np.pi
+        h = s.h; ea = h.V[:NB][h.G['ears'][:NB] > .5]; W = h.bone(('head', 1)); a = np.arange(26) / 26 * 2 * np.pi
         for sg in (1, -1):
             e = ea[ea[:, 0] * sg > 0]; lo = e[e[:, 2] < e[:, 2].min() + .010]; c = lo.mean(0) + [sg * .004, -.002, .001]; ax = np.array([sg * .90, -.42, -.05]); ax /= np.linalg.norm(ax); e1 = np.array([0, 0, 1.]); e1 -= ax * (e1 @ ax); e1 /= np.linalg.norm(e1); e2 = np.cross(ax, e1)
             for k, prof in ((mat, ((-.012, .30), (.0, .38), (.0035, .72), (.0060, .98), (.0082, 1.), (.0088, .93), (.0070, .70), (.0048, .45), (.0040, .36))), (core, ((.0035, .40), (.0080, .36), (.0105, .26), (.0112, .12), (.0113, .01)))):
@@ -300,11 +300,11 @@ class Rich(Body):
                 for x, q in prof: P.append(c + ax * x + (np.outer(np.cos(a), e1) + np.outer(np.sin(a), e2)) * r * q); aa = np.append(a, 0); U.append(uv(k, .5 + np.cos(aa) * .47 * q, .5 + np.sin(aa) * .47 * q))
                 s._put(P, U, W, closed=True)
             for i in range(10): t = i / 10 * 2 * np.pi; s.bead(c + ax * .0088 + (e1 * np.cos(t) + e2 * np.sin(t)) * r * .82, .0013, 'shell', W, ax, 1, 5, 3)
-            if tube: q = c + ax * .004 - e1 * r * .95; s.bead(q - [0, 0, .010], .0036, core, W, (0, 0, 1), 2.4, 7, 5); s.bead(q - [0, 0, .0215], .0044, mat, W, (0, 0, 1), 1, 7, 5)
+            if tube: q = c + ax * .004 - e1 * r * .95; s.bead(q - [0, 0, .010], .0036, core, W, (0, 0, 1), 2.4, 11, 8); s.bead(q - [0, 0, .0215], .0044, mat, W, (0, 0, 1), 1, 11, 8)
 def J_(h, a): return h.J[a] if isinstance(a, str) else a
 
 # ---------- cheveux ----------
-def hair_maps(N=1024, tone='100b08', grey=0., seed=0):
+def hair_maps(N=1024, tone='100b08', grey=0., seed=0, deep=False):
     """bas : nappe peignée opaque, lisière effilochée ; haut : 4 colonnes de mèches poil par poil + 1 de cils."""
     h = N // 2; r = np.random.default_rng(seed + 5); H = np.zeros((N, N), np.float32); al = np.ones((N, N), np.float32); V_ = (np.arange(N) + .5) / N; Tn = np.zeros((N, N), np.float32); x = np.arange(N)
     fine = band(h, N, 90, 420, seed, (1, 44)); mid = band(h, N, 14, 70, seed + 1, (1, 16)); big = band(h, N, 3, 14, seed + 2, (1, 7)); H[:h] = fine * .5 + mid * .7 + big * .35; Tn[:h] = band(h, N, 60, 300, seed + 3, (1, 60)); st = band(h, N, 110, 340, seed + 7, (1, 70)) * .30 + .5; al[:h] = (st < sstep(.0, .085, V_[:h])[:, None] * 1.5 - .12)
@@ -312,6 +312,7 @@ def hair_maps(N=1024, tone='100b08', grey=0., seed=0):
     for c in range(5):
         for i in range(74 if c < 4 else 34):
             x0 = (c + .5) * w5 + r.normal(0, .19 if c < 3 else .24) * w5; x0 = np.clip(x0, (c + .07) * w5, (c + .93) * w5); L = r.uniform(.62, 1.) if c < 3 else r.uniform(.90, .98) if c == 3 else r.uniform(.45, .95); cv = r.normal(0, .06) * w5; fq = r.uniform(1, 3); ph = r.uniform(0, 6); xs = x0 + cv * (np.sin(t * fq + ph) - np.sin(ph)) + ((c + .5) * w5 - x0) * .55 * sstep(.35, 1.1, t) * (c < 3); wd = (r.uniform(1.0, 2.6) if c < 4 else 1.5) * N / 1024 * np.clip((L - t) / .16, 0, 1) ** .6 * (1 if c < 4 else np.clip(1.6 - t * 1.4, .3, 1.3)); lv = r.uniform(-.8, 1.4); tn = r.normal()
+            if deep and c < 3: wd = wd * np.clip((t - r.uniform(0, .13)) / .05, 0, 1) * (1., .92, .80)[c]                     # racines décalées : pas de bord droit
             for y in range(h):
                 if wd[y] <= .25: continue
                 a, b = int(xs[y] - wd[y] - 1), int(xs[y] + wd[y] + 2); a = max(a, int(c * w5) + 1); b = min(b, int((c + 1) * w5) - 1)
@@ -320,19 +321,39 @@ def hair_maps(N=1024, tone='100b08', grey=0., seed=0):
     al[h:] = up; H[h:] = np.where(up > .1, hh, 0); Tn[h:] = tt
     base = lin(tone); C = base * (1 + .46 * np.clip(H, -1.7, 2.6))[..., None]; C = mix(C, lin('3a2216'), np.clip(Tn * .28 - .12, 0, .5)); 
     if grey: C = mix(C, lin('a29b90') * (1 + .12 * H)[..., None], np.clip(Tn * .55 + .35, 0, 1) * grey)
-    C = np.clip(C, .0025, 1); al = np.clip(al, 0, 1); nm = T.normal_from(H * .00020, 1900, 220); O = np.stack([np.clip(.82 + H * .16, .35, 1), np.clip(.52 - H * .05, .36, .7), H * 0], -1); return C, nm, O, al
+    ao = np.ones((N, N), np.float32)
+    if deep:                                                                        # du fond vers la surface : trois colonnes, trois profondeurs
+        ao[:h] = .42; C[:h] *= .45
+        for c, (kc, ka) in enumerate(((.80, .64), (.94, .86), (1.10, 1.))): a, b = int(c * w5), int((c + 1) * w5); root = (.60 + .40 * sstep(.02, .30, t))[:, None]; C[h:, a:b] *= kc * root[..., None] * np.array([1., 1. - .03 * c, 1. - .07 * c]); ao[h:, a:b] = ka * root
+        C[h:, :int(3 * w5)] *= (1 + .09 * np.clip(tt[:, :int(3 * w5)], -1.5, 2))[..., None]
+    C = np.clip(C, .0025, 1); al = np.clip(al, 0, 1); nm = T.normal_from(H * .00020, 1900, 220); O = np.stack([np.clip((.82 + H * .16) * ao, .16, 1), np.clip(.52 - H * .05, .36, .7), H * 0], -1); return C, nm, O, al
 class Mane(Hair):
     """chevelure en mèches fines posées sur une calotte peignée."""
+    def cap2(s, nu=84, nv=12, back=.030):
+        """calotte dont le bord reste sous les racines : la lisière est faite poil par poil."""
+        P = np.zeros((nv, nu, 3)); U = np.zeros((nv, nu + 1, 2)); xs = np.linspace(0, 1, nv) ** .9
+        for i, x in enumerate(xs):
+            for j in range(nu + 1):
+                p = j / nu * 2 * np.pi; U[i, j] = (j / nu, .5 - .492 * x)
+                if j < nu: t = .06 + (s.tmax(p) - .06 - back) * x; P[i, j] = s.hit(p, t) + s.dir(p, t) * (s.lift(p, x) if x < .999 else .0002)
+        s.g.grid(P, U, 'hair', s.hw, closed=True, flip=False)
     def comb(s, n=120, wd=.017, rise=.0035, seg=8, back=1., x0=.02, layers=2):
         for l in range(layers):
             for i in range(n):
-                p = (i + s.rg.random() * .9) / n * 2 * np.pi; x1 = (.985 if l == 0 else .55 + .42 * s.rg.random()); xs = np.linspace(x1, x0, seg); dp = (s.rg.random() - .5) * .20; q = []; nr = []; hh = rise * (.35 + s.rg.random() * .9) * (1 + .5 * l); w0 = s.rg.random() * 6
+                p = (i + s.rg.random() * .9) / n * 2 * np.pi; x1 = (.965 if l == 0 else .55 + .38 * s.rg.random()); xs = np.linspace(x1, x0, seg); dp = (s.rg.random() - .5) * .20; q = []; nr = []; hh = rise * (.35 + s.rg.random() * .9) * (1 + .5 * l); w0 = s.rg.random() * 6
                 for x in xs: pp = p + dp * (x - .5) + .012 * np.sin(x * 7 + w0); t = .05 + (s.tmax(pp) - .05) * x; d = s.dir(pp, t); q.append(s.hit(pp, t) + d * (s.lift(pp, x) + .0012 + .0008 * l + hh * np.sin(np.pi * np.clip((x1 - x) / (x1 - x0), 0, 1)) ** .8)); nr.append(d)
                 s.ribbon(q, nr, wd * (.7 + s.rg.random() * .6) * np.clip(np.sin(max(s.tmax(p) * .6, .6)), .5, 1), int(s.rg.integers(0, 3)), v0=.515, v1=.995)
+    def layers(s, n=(64, 60, 84), wd=(.016, .0115, .0068), seg=(7, 7, 6), rise=.0050):
+        """trois étages de mèches : fond sombre, corps, dessus clairsemé. L'oeil voit entre elles."""
+        for l in range(3):
+            for i in range(n[l]):
+                p = (i + s.rg.random()) / n[l] * 2 * np.pi; nape = sstep(1.55, 1.9, s.tmax(p)); x1 = (.97, .96, .92)[l] - (0, .10, .62)[l] * s.rg.random() ** 1.6 - .05 * nape; x0 = .02 if l < 2 else .02 + .30 * s.rg.random() ** 2; xs = np.linspace(x1, x0, seg[l]); dp = s.rg.normal(0, .05); q = []; nr = []; clump = .5 + .5 * np.sin(p * 9 + 2 * np.sin(p * 4)); sink = (0, .0012, .0030)[l]; hh = (.0002, .0014, .0026)[l] + sink + rise * (0, .35, .75)[l] * s.rg.random() * clump * (1 - .7 * nape); w0 = s.rg.random() * 6
+                for x in xs: pp = p + dp * (x - .5) + .014 * np.sin(x * 6 + w0); t = .05 + (s.tmax(pp) - .05) * x; d = s.dir(pp, t); q.append(s.hit(pp, t) + d * (s.lift(pp, x) + .0008 - sink + hh * np.sin(np.pi * np.clip((x1 - x) / (x1 - x0), 0, 1)) ** .7)); nr.append(d)
+                s.ribbon(q, nr, np.interp(np.linspace(0, 1, seg[l]), [0, .3, .8, 1], [(.8, .45, .12)[l], 1, 1, .6]) * wd[l] * s.rg.uniform(.75, 1.3) * np.clip(np.sin(max(s.tmax(p) * .6, .6)), .5, 1), l, v0=.515, v1=.995)
     def wisps(s, n=26, L=.035):
         """cheveux fous autour de la lisière et du sommet."""
         for i in range(n):
-            p = s.rg.random() * 2 * np.pi; x = .55 + .42 * s.rg.random(); t = .05 + (s.tmax(p) - .05) * x; d = s.dir(p, t); o = s.hit(p, t) + d * .004; v = -(s.dir(p, t + .1) - d); v /= np.linalg.norm(v); v = v + d * (.25 + .5 * s.rg.random()) + s.rg.normal(0, .25, 3); v /= np.linalg.norm(v); l = L * (.6 + .8 * s.rg.random()); q = [o, o + v * l * .4, o + v * l * .75 + [0, 0, -.003], o + v * l + [0, .002, -.010]]; s.g.sw = lambda V, o=o: np.stack([np.full(len(V), .3), np.clip(np.linalg.norm(V - o, axis=1) / l, 0, 1) * .5], 1); s.ribbon(q, [d] * 4, .0062, int(s.rg.integers(0, 3)), v0=.80, v1=.51)
+            p = s.rg.random() * 2 * np.pi; x = .55 + .42 * s.rg.random(); t = .05 + (s.tmax(p) - .05) * x; d = s.dir(p, t); o = s.hit(p, t) + d * .004; v = -(s.dir(p, t + .1) - d); v /= np.linalg.norm(v); v = v + d * (.06 + .16 * s.rg.random()) + s.rg.normal(0, .16, 3); v /= np.linalg.norm(v); l = L * (.6 + .8 * s.rg.random()); q = [o, o + v * l * .4, o + v * l * .75 + [0, 0, -.003], o + v * l + [0, .002, -.010]]; s.g.sw = lambda V, o=o: np.stack([np.full(len(V), .3), np.clip(np.linalg.norm(V - o, axis=1) / l, 0, 1) * .5], 1); s.ribbon(q, [d] * 4, .0034, int(s.rg.integers(0, 3)), v0=.80, v1=.51)
     def edge(s, n=130, L=.20):
         """lisière : poils courts plantés dans la peau, couchés vers l'attache."""
         s.g.sw = None
@@ -340,16 +361,16 @@ class Mane(Hair):
             p = (i + s.rg.random()) / n * 2 * np.pi; x1 = .995 + s.rg.random() * .022; q = []; nr = []; dp = s.rg.normal(0, .035)
             for j, x in enumerate(np.linspace(x1, x1 - L * (.6 + .6 * s.rg.random()), 4)): pp = p + dp * j / 3; t = .05 + (s.tmax(pp) - .05) * x; d = s.dir(pp, t); q.append(s.hit(pp, t) + d * (.0004 + (s.lift(pp, min(x, 1)) + .0016) * min(1, j / 2))); nr.append(d)
             s.ribbon(q, nr, .011, int(s.rg.integers(0, 3)), v0=.57, v1=.98)
-    def tail(s, path, r=.03, cards=70, spread=1.0, flat=.8, core=True, n0=4, ch='hair', wild=.5, start=.0):
+    def tail(s, path, r=.03, cards=70, spread=1.0, flat=.8, core=True, n0=4, ch='hair', wild=.5, start=.0, deep=False):
         """longue queue portée par la chaîne hair_1..4 : coeur sombre, couches de mèches, pointes ouvertes."""
         path = np.asarray(path, float); n = len(path); t = np.linspace(0, 1, n); W = along(s.h, ch, n0, t, 'head'); tg = np.gradient(path, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True); e1 = np.array([1., 0, 0]); prof = lambda x: np.interp(x, [0, .10, .35, .70, 1], [.50, .82, 1., .90, .55])
-        if core: rad = r * .80 * prof(t); rad[-max(2, n // 5):] *= np.linspace(.8, .02, max(2, n // 5)); s.tube(path, rad, flat, 12, W, bump=.07)
+        if core: rad = r * (.60 if deep else .80) * prof(t); rad[-max(2, n // 5):] *= np.linspace(.8, .02, max(2, n // 5)); s.tube(path, rad, flat, 12, W, bump=.07)
         for i in range(cards):
-            a = s.rg.random() * 2 * np.pi; lay = s.rg.random(); x0 = 0 if i < cards * .55 else s.rg.random() * .45; x1 = min(1.0, x0 + .55 + s.rg.random() * .5); m = 9; xs = np.linspace(x0, x1, m); q = []; nr = []; ph = s.rg.random(3) * 6; k = .80 + .32 * lay
+            a = s.rg.random() * 2 * np.pi; lay = s.rg.random(); x0 = 0 if i < cards * .55 else s.rg.random() * .45; x1 = min(1.0, x0 + .55 + s.rg.random() * .5); m = 9; xs = np.linspace(x0, x1, m); q = []; nr = []; ph = s.rg.random(3) * 6; k = .56 + .62 * lay if deep else .80 + .32 * lay
             for x in xs: c = np.array([np.interp(x, t, path[:, j]) for j in range(3)]); g1 = np.array([np.interp(x, t, tg[:, j]) for j in range(3)]); e2 = np.cross(g1, e1); aa = a + .5 * np.sin(x * 3 + ph[0]) * wild; u = e1 * np.cos(aa) + e2 * np.sin(aa) * flat; q.append(c + u * (r * prof(x) * k * (1 + spread * .55 * max(x - .55, 0)) + .0015) + e1 * .006 * np.sin(x * 6 + ph[1]) * x * wild); nr.append(u)
             zz0, zz1 = path[0][2], path[-1][2]; s.g.sw = lambda V, z0=zz0, z1=zz1, f=ph[2] / 6: np.stack([np.full(len(V), f), np.clip((z0 - V[:, 2]) / (z0 - z1 + 1e-6), 0, 1) ** 2 * .7], 1)
             if x1 >= .999: q[-1] = q[-1] + tg[-1] * .02 * s.rg.random()
-            s.ribbon(q, nr, r * (.62 + .5 * s.rg.random()), int(s.rg.integers(0, 3)), W=np.array([along(s.h, ch, n0, x, 'head')[0] for x in xs])); s.g.sw = None
+            s.ribbon(q, nr, r * ((.62, .48, .26)[min(int(lay * 3), 2)] * s.rg.uniform(.8, 1.25) if deep else .62 + .5 * s.rg.random()), min(int(lay * 3), 2) if deep else int(s.rg.integers(0, 3)), W=np.array([along(s.h, ch, n0, x, 'head')[0] for x in xs])); s.g.sw = None
 def fall(o, d, L, n=17, stiff=.80, back=.10, down=1.):
     """trajet d'une queue : part dans l'axe d'attache puis retombe."""
     p = [np.array(o, float)]; v = np.array(d, float); v /= np.linalg.norm(v)

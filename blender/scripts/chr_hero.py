@@ -1,7 +1,7 @@
 """Personnages principaux haute définition : quatre joueurs. usage : chr_hero.py a|b|c|d [export]"""
-import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sys, os, time; T0 = time.time(); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from chr_hd import *
-import chr_hd as HD, chr_skin, chr_cast as CP, chr_players as PL
+import chr_hd as HD, chr_face as FC, chr_rig as RG_, chr_skin, chr_cast as CP, chr_players as PL
 gs = chr_skin.gs
 
 # ---------- peau ----------
@@ -24,6 +24,13 @@ class Flesh(chr_skin.Skin):
         zc = J['clavicle_l'][2]; film = np.clip(front * (.9 * gs(np.hypot(X * .8, Z - ez - .045), .030) + .9 * gs(np.hypot(X, Z - s.nose[2] - .006), .014) + .5 * tz + .5 * gs(np.hypot(X, Z - mz - .012), .010)) + s.w('neck_01') * .7 + s.w('spine_03') * .75 * sstep(-.24, -.03, Z - zc) + s.sd('clavicle') * .8 + s.sd('upperarm') * .55 * up + s.w('spine_02') * .45 + s.sd('thigh') * .25, 0, 1) * sstep(.30, .62, n2 * .6 + n1 * .4); s.rough = np.clip(mix(s.rough, .33, film * .80 * (1 - s.du)), .22, .95)
         dr = vnoise(P, 340, sd + 5); drop = sstep(.80, .90, dr) * film * sstep(.45, .6, fbm(P, 40, 2, sd + 6)); s.H += drop * .00045; s.rough = mix(s.rough, .16, drop * .9)
         run = sstep(.66, .80, vnoise(P * [1, 1, .07], 170, sd + 7)) * film * (np.abs(s.Nn[:, 2]) < .6); s.H += run * .00020; s.rough = mix(s.rough, .22, run * .7); col = mix(col, col * [.80, .76, .74], run * .35)
+        ft = np.zeros(len(P), np.float32)
+        for q in 'lr':
+            a = J[f'foot_{q}'] + [0, -.012, .012]; b = J[f'ball_{q}']
+            for i in (-2, -1, 0, 1, 2): d, t = seg(P, a + [i * .004, 0, 0], b + [i * .013, 0, .012]); ft += gs(d, .0032) * sstep(-.1, .2, t) * sstep(1.15, .85, t)
+            for jn, ax_, bk in ((f'lowerarm_{q}', J[f'hand_{q}'] - J[f'lowerarm_{q}'], .035), (f'calf_{q}', J[f'foot_{q}'] - J[f'calf_{q}'], -.055)):
+                e_ = ax_ / np.linalg.norm(ax_); u_ = (P - J[jn]) @ e_; dd = np.linalg.norm(P - J[jn] - [0, bk, 0], axis=1); cz = gs(dd, .026) * (.5 + .5 * np.sin(u_ * 1500 + 5 * n2)) ** 3; s.H -= cz * .00045; col = mix(col, col * [.70, .60, .58], cz * .5)       # plis du coude et du genou
+        ft = np.clip(ft, 0, 1) * s.sd('foot', 'ball') * up; s.H += ft * .0011; col = mix(col, np.minimum(col * [1.12, 1.08, 1.05], 1), ft * .4); s.col = col
         s.H += fine * .0004 + (vnoise(P * [1, 1, .35], 260, sd + 8) - .5) * .00016 * (1 - head)
         thin = np.clip(1.0 * s.g('ears') + .45 * front * gs(np.hypot(X, Z - s.nose[2]), .013) + .5 * s.sd('hand', *[f'{f}_0{i}' for f in (*FINGERS, 'thumb') for i in (1, 2, 3)]) + .10, 0, 1); s.thin = thin; g_ = c.get('gain', 1.); s.col = np.clip(col * g_, 0, 1); return s
     def paint2(s, motif=0):
@@ -50,19 +57,25 @@ class Flesh(chr_skin.Skin):
         for i in range(3): add(stroke(Z - c2[2] - .018 + i * .021 - .5 * (np.abs(P[:, 1] - c2[1])), .0060, 310 + i * 3, .34), (X * -sh > .10) * (np.linalg.norm(P - c2, axis=1) < .075))
         # visage
         ck = head * (np.hypot(A - ex, Z - ez) > er * 1.30) * (s.g('lips') < .3); u = A - ex * .55
-        if motif % 4 in (0, 2):
-            for i in range(2 + (motif == 2)): add(stroke((Z - (nz + .018 - i * .0115) - .10 * A) * 1. - w1 * .7, .0028, 330 + i * 3, .30), ck * (u > 0) * (A < ex * 1.95))
-            add(stroke((A - .0) - w1 * .8, .0022, 340, .2), ck * (Z < mz - .010) * (Z > mz - .040)); add(stroke((A - .011) - w1 * .8, .0018, 342, .25), ck * (Z < mz - .012) * (Z > mz - .034))
-        else: add(sstep(.0125, .0090, np.abs(Z - ez + .004 + w1 * .25)) * (.40 + .5 * fbm(P * [1, 1, 2], 60, 2, 345 + k)), ck * (A < ex * 1.9)); add(stroke(Z - mz + .022 - w1 * .6, .0030, 348, .3), ck * (A < .022))
+        faces = (                                                                      # (points x, z depuis l'oeil et la bouche ; demi-largeur ; sèche à partir de)
+            [([(.62, -1.80), (1.05, -2.00), (1.95, -1.65)], .0037, .45), ([(.78, -2.66), (1.15, -2.80), (1.80, -2.42)], .0033, .35)],
+            [([(.35, .10), (1.0, -1.45), (2.05, .25)], .0060, .55)],
+            [([(.62, -1.35), (.70, -2.6), (.86, -3.7)], .0028, .5), ([(1.00, -1.45), (1.10, -2.6), (1.24, -3.5)], .0028, .45), ([(1.38, -1.40), (1.50, -2.4), (1.62, -3.1)], .0026, .4)],
+            [([(.45, -1.55), (1.2, -1.75), (2.1, -1.0)], .0062, .5)])[motif % 4]
+        for sg in (-1, 1):
+            for i, (pt, w, e) in enumerate(faces): j_ = .0006 * sg * (1 + i); add(FC.finger(s, [(sg * x * ex, ez + z * er + j_) for x, z in pt], w * (1 + .06 * sg), 330 + i * 7 + sg + k, e), ck * (X * sg > .004))
+        ch = ([(0., -.012, -.036), (-.0095, -.015, -.029), (.0098, -.0145, -.031)], [(0., -.012, -.030)], [(0., -.012, -.034)], [(-.006, -.013, -.032), (.006, -.013, -.034)])[motif % 4]
+        for i, (x, a, b) in enumerate(ch): add(FC.finger(s, [(x, mz + a), (x * 1.08 + .0006, mz + b)], .0030, 360 + i * 5 + k, .45), ck)
         # points : bouts de doigts trempés, tailles inégales, par petits groupes
-        r = np.random.default_rng(11 + motif); V = h.V[:NB]; cs = s.dots((.050, .058, .046, .062)[motif % 4]); body = np.clip(arm + leg + tor, 0, 1) * (1 - sstep(.3, .5, s.w('head', 'neck_01'))) * (Z > .10); grp = fbm(cs, 7, 2, 350 + k)
+        r = np.random.default_rng(11 + motif); V = h.V[:NB]; cs = s.dots((.050, .058, .046, .062)[motif % 4]); body = np.clip(arm + leg + tor, 0, 1) * (1 - sstep(.3, .5, s.w('head', 'neck_01'))) * (Z > .10); grp = fbm(cs, 7, 2, 350 + k); od = np.argsort(X); Xo = X[od]
+        if body.max() < .02: cs = cs[:0]
         for c, g in zip(cs, grp):
             if g < .40 or r.random() < .10: continue
-            rr = r.uniform(.0085, .0155) * (1.2 if g > .60 else 1); m = np.nonzero(np.abs(P - c).max(1) < .03)[0]
+            rr = r.uniform(.0085, .0155) * (1.2 if g > .60 else 1); m = od[np.searchsorted(Xo, c[0] - .03):np.searchsorted(Xo, c[0] + .03)]; m = m[np.abs(P[m] - c).max(1) < .03]
             if not len(m): continue
             ax = r.normal(0, 1, 3) * .25; q = P[m] - c; d = np.linalg.norm(q * (1 + ax), axis=1) + w2[m] * 1.1; v = sstep(rr + .0016, rr - .0012, d) * (.62 + .38 * sstep(rr * .3, rr * .85, d)); Dt[m] = np.maximum(Dt[m], v * r.uniform(.65, 1.)*body[m])
         fc = [(ex * (1.0 + .32 * i), nz + .020 - .003 * i + .002 * (i == 2), .0044 - .0005 * i) for i in range(3)] if motif % 2 == 0 else [(ex * 1.25, nz + .014, .0058), (ex * 1.5, nz - .002, .0042)]
-        for x, z, rr in (*fc, (0, ez + .036, .0050), (.013, ez + .043, .0036), (0, mz - .026, .0046)): Dt = np.maximum(Dt, sstep(rr + .0010, rr - .0008, np.hypot(A - x, Z - z) + w2 * .9) * ck * (.7 + .3 * vnoise(P, 300, 5)))
+        for x, z, rr in (*fc, (0, ez + .036, .0050), (.013, ez + .043, .0036), (0, mz - .026, .0046)): Dt = np.maximum(Dt, sstep(rr + .0009, rr - .0007, np.hypot((A - x) * (1.08 + .1 * np.sign(X)), Z - z - .0008 * np.sign(X)) + w2 * 1.1 + (vnoise(P, 260, 9) - .5) * rr * .5) * ck * (.7 + .3 * vnoise(P, 300, 5)))
         St = np.maximum(St, wash); Dt = np.maximum(Dt, wash * .95)
         # usure
         fine, wide = [R.at(np.clip(q, -1.5, 1.5)) for q in curvature(h)]; n = fbm(P, 60, 3, 101 + k); n2 = fbm(P, 330, 2, 102); br = vnoise(P * [.35, .35, 6.], 170, 103); crack = gs(np.abs(vnoise(P, 210, 105) - .5), .022) * sstep(.45, .65, fbm(P, 24, 2, 106)); run = sstep(.68, .80, vnoise(P * [1, 1, .06], 150, 107)) * sstep(.40, .56, fbm(P, 12, 2, 108)); rub = np.clip(.6 * pos(wide - .1) + .35 * pos(fine - .3), 0, .85)
@@ -72,9 +85,9 @@ class Flesh(chr_skin.Skin):
 # ---------- coiffures ----------
 def braid(H, path, r, ch='hair', n0=4, turns=9., W=None, tips=True):
     """tresse à trois brins."""
-    n = int(turns * 9); t = np.linspace(0, 1, n); src = np.linspace(0, 1, len(path)); P = np.stack([np.interp(t, src, path[:, j]) for j in range(3)], 1); tg = np.gradient(P, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True); e1 = np.array([1., 0, 0]); W = along(H.h, ch, n0, t, 'head') if W is None else np.tile(W, (n, 1)); rr = r * np.interp(t, [0, .08, .5, 1], [.8, 1., .92, .55])
+    n = int(turns * 6.5); t = np.linspace(0, 1, n); src = np.linspace(0, 1, len(path)); P = np.stack([np.interp(t, src, path[:, j]) for j in range(3)], 1); tg = np.gradient(P, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True); e1 = np.array([1., 0, 0]); W = along(H.h, ch, n0, t, 'head') if W is None else np.tile(W, (n, 1)); rr = r * np.interp(t, [0, .08, .5, 1], [.8, 1., .92, .55])
     for k in range(3):
-        ph = t * turns * 2 * np.pi / 1.5 + k * 2 * np.pi / 3; e2 = np.cross(tg, e1); q = P + e1 * (np.sin(ph) * rr * .82)[:, None] + e2 * (np.sin(ph * 2) * rr * .40)[:, None]; H.tube(q, rr * .62, .82, 7, W, bump=.05, v0=.5, v1=.05)
+        ph = t * turns * 2 * np.pi / 1.5 + k * 2 * np.pi / 3; e2 = np.cross(tg, e1); q = P + e1 * (np.sin(ph) * rr * .82)[:, None] + e2 * (np.sin(ph * 2) * rr * .40)[:, None]; H.tube(q, rr * .62, .82, 6, W, bump=.05, v0=.5, v1=.05)
     if tips:
         for i in range(12): a = i / 12 * 2 * np.pi; u = e1 * np.cos(a) + np.cross(tg[-1], e1) * np.sin(a); q = [P[-1] + u * r * .45, P[-1] + u * r * .75 + tg[-1] * .02, P[-1] + u * r * .7 + tg[-1] * .045, P[-1] + u * r * .3 + tg[-1] * .075]; H.ribbon(q, [u] * 4, r * .9, i % 3, W=W[[-1] * 4])
 def wrap_tie(H, b, o, d, r, L, W=None, k='headb', turns=5):
@@ -86,20 +99,21 @@ def temple(H, sets, wd=.013):
     for sg in (-1, 1):
         for i, (dy, dz, L) in enumerate(sets): H.lock(sg, f['eay'] + dy, f['ez'] + dz, L, wd * (.8 + .3 * (i % 2)), off=.0035 + .0014 * (i % 3), n=9, flat=True, col=int(H.rg.integers(0, 3)))
 def do_hair(c, H, b, path, o, d):
-    st = c['style']; f = H.f; g = b.g; h = H.h; H.cap(nu=84, nv=12); H.comb(c.get('comb', 84), wd=.017); H.edge(); H.wisps(c.get('wisps', 22)); tr, tl = c['tieR'], c['tieL']; wrap_tie(H, b, o + d * .002, d, tr, tl); o2 = path[0]
-    if st == 'pony': H.tail(path, c['r'], c.get('cards', 80), c.get('spread', 1.), .78)
+    st = c['style']; f = H.f; g = b.g; h = H.h; H.cap2(84, 12); H.layers(c.get('layers', (64, 60, 84))); FC.hairline_cards(H, c.get('roots', 300), baby=c.get('baby', 130), seed=c.get('hseed', 1)); H.wisps(c.get('wisps', 22)); tr, tl = c['tieR'], c['tieL']; wrap_tie(H, b, o + d * .002, d, tr, tl); o2 = path[0]
+    if st == 'pony': H.tail(path, c['r'], c.get('cards', 120), c.get('spread', 1.), .80, deep=True)
     elif st == 'braid':
         braid(H, path, c['r'], turns=c.get('turns', 11)); W = along(h, 'hair', 4, np.array([.05, .52, .93]), 'head'); src = np.linspace(0, 1, len(path))
         for t, w in zip((.05, .52, .93), W): p = np.array([np.interp(t, src, path[:, j]) for j in range(3)]); q = np.array([np.interp(min(t + .03, 1), src, path[:, j]) for j in range(3)]) - np.array([np.interp(max(t - .03, 0), src, path[:, j]) for j in range(3)]); q /= np.linalg.norm(q); wrap_tie(H, b, p - q * .010, q, c['r'] * .98, .020, w, turns=4)
     elif st == 'bun':
         R = c['r']; H.bun(o + d * (tl - .004), d, R=R * 1.55, r=R * .92)
         for i in range(18): a = i / 18 * 2 * np.pi; m = np.array([np.cos(a), 0, 0]) + np.cross(d, [1., 0, 0]) * np.sin(a); q = [o2 + m * R * k + d * (R * 2.9 * x) for x, k in ((.0, .85), (.3, 1.42), (.62, 1.45), (.95, .7), (1.08, .1))]; H.ribbon(q, [m, m, m, m + d, d + m * .2], .019, i % 3)
-        H.tail(path, R * .62, 26, 1.5, .7, core=False)
+        H.tail(path, R * .62, 30, 1.5, .7, core=False, deep=True)
     elif st == 'loose':
-        H.tail(path, c['r'], c.get('cards', 95), c.get('spread', 1.6), .62)
+        H.tube(np.array([o - d * .024, o + d * tl * .35, o + d * tl * .7, o + d * tl]), tr * np.array([1.05, 1.02, .97, .80]), .82, 10, bump=.05, v0=.5, v1=.3)
+        H.tail(path, c['r'], c.get('cards', 120), c.get('spread', 1.6), .62, deep=True)
     for s_ in c.get('temple', ()): pass
     if c.get('temple'): temple(H, c['temple'])
-    if c.get('band'): g2 = H.g; H.g = b.g; H.headband(*c['band'], tail=c.get('bandtail', False)); H.g = g2
+    if c.get('band'): g2 = H.g; H.g = b.g; H.headband(*c['band'], tail=c.get('bandtail', False), nu=44, front=.0130, off=.023); H.g = g2
     fe = c.get('plumes')
     if fe:                                                                          # plumes piquées dans le lien
         e1 = np.array([1., 0, 0]); e2 = np.cross(d, e1)
@@ -141,34 +155,46 @@ def dye(TG):
     return TG
 # ---------- personnages ----------
 def build(k, c, extra=None):
-    h = Hum('H', c['macro'], c['targets'], c['height'], tone=c.get('tone', 1.)); anatomy(h, c.get('ana', 1.), c.get('fem', 0.)); hl = HR.hairline(h, c.get('hl', 0)); H, o, d = root_of(h, hl, c); path = fall(o + d * (c['tieL'] - .004), d, c['tail'], stiff=c.get('stiff', .80), back=c.get('drift', .10)); b0 = Rich(h, Geo(h)); idx = np.linspace(0, len(path) - 1, 5).round().astype(int)
+    h = Hum('H', c['macro'], c['targets'], c['height'], tone=c.get('tone', 1.)); anatomy(h, c.get('ana', 1.), c.get('fem', 0.)); FC.sculpt(h, c.get('face', 1.), c.get('skin', {}).get('age', 0.), c.get('fem', 0.)); hl = FC.wild(FC.line(h, c.get('hl', 0), c.get('side', 1.), c.get('peak', 1.)), c.get('hlw', .0045), c.get('hseed', 1)); H, o, d = root_of(h, hl, c); path = fall(o + d * (c['tieL'] - .004), d, c['tail'], stiff=c.get('stiff', .80), back=c.get('drift', .10)); b0 = Rich(h, Geo(h)); idx = np.linspace(0, len(path) - 1, 5).round().astype(int)
     # chaînes souples : pagne devant, derrière, cheveux
     for nm, back, L in (('loin_f', False, c.get('front', (.36, .165))[0]), ('loin_b', True, c.get('back', (.36, .17))[0])):
         zt = b0.zp + (0 if back else .025); y = b0.cy + (1 if back else -1) * (b0.rad(b0.zp - .06, [np.pi if back else 0.], .014)[0] + (.049 if back else .040)); chain(h, nm, [(0, y, zt - L * i / 3) for i in range(4)], 'pelvis')
-    chain(h, 'hair', path[idx], 'head'); h.pull(); H.hw = h.bone(('head', 1)); V = h.V[:NB]; D = morphs(h); f = HR.frame(h)
+    chain(h, 'hair', path[idx], 'head'); RG_.twist_bones(h); h.pull(); FX = RG_.correctives(h); H.hw = h.bone(('head', 1)); V = h.V[:NB]; D = morphs(h); f = HR.frame(h)
+    lap('corps, os, formes')
     # bouche : intérieur gardé, il se voit quand on crie
-    s = Flesh(h); li = V[h.G['lips'][:NB] > .5] if 'lips' in h.G else None; cav = (h.w('head') > .5) & inner_mouth(h, f); s.mouth_in = cav; s.make(hairline=hl, **c.get('skin', {})); s.enrich(c.get('skin', {}) | dict(gain=c.get('gain', 1.))); C, Nm, Rg = s.maps(eyes=False); Th = s.R.full(s.thin, 0); mx, mz, my = s.mouth
-    g = Geo(h); b = Rich(h, g); b.gc = g; dress_up(c, h, b); zp = b.zp; b.briefs(h.bF, h.bUV)
+    s = Flesh(h); li = V[h.G['lips'][:NB] > .5] if 'lips' in h.G else None; cav = (h.w('head') > .5) & inner_mouth(h, f); cav &= smooth_op(h)(cav.astype(float)) > .60; cav &= V[:, 2] > V[h.G['lips'][:NB] > .5][:, 2].mean() - .028; s.mouth_in = cav; sk = c.get('skin', {}); s.make(hairline=hl, **{k_: v_ for k_, v_ in dict(sk, brow=0.).items() if k_ != 'flush'}); s.enrich(sk | dict(gain=c.get('gain', 1.))); FC.flesh(s, sk | dict(fem=c.get('fem', 0.), browshade=c.get('browk', 1.))); C, Nm, Rg = s.maps(eyes=False); Th = s.R.full(s.thin, 0); mx, mz, my = s.mouth
+    on, wuv, hf = FC.face_view(h); sf = Flesh(hf); sf.mouth_in = cav; sf.make(hairline=hl, **{k_: v_ for k_, v_ in dict(sk, brow=0.).items() if k_ != 'flush'}); sf.enrich(sk | dict(gain=c.get('gain', 1.))); FC.flesh(sf, sk | dict(fem=c.get('fem', 0.), browshade=c.get('browk', 1.))); CF, NF, RF = sf.maps(eyes=False); TF = sf.R.full(sf.thin, 0)
+    lap('peau'); g = Geo(h); b = Rich(h, g); b.gc = g; dress_up(c, h, b); zp = b.zp; b.briefs(h.bF, h.bUV)
     tor = h.w('pelvis', 'spine_01', 'spine_02', 'spine_03') > .5; hid = tor & (V[:, 2] > zp + .035) & (V[:, 2] < zp + .125); hv = hl(V); hid |= (hv > .024) & (h.G['ears'][:NB] < .1) & (h.w('head') > .5); inn = PL.inner(h)
     for e in 'lr': ce, r = h.eye[e]; hid |= (np.linalg.norm(V - ce, axis=1) < r * 1.6) & (V[:, 1] > ce[1] + .001) & inn
-    keep = ~hid[h.bF].all(1); gb = Geo(h); gb.add(V, h.bF[keep], h.bUV[keep], 'skin', h.W); ge = Geo(h); HR.eyes(h, ge, uv=(.5, .66), r=.32, mat='eye', ns=20); ne = ge.n; jaw = teeth(h, ge, s.mouth); gh = Geo(h); HD.lashes(h, gh); nl = gh.n; brows(h, gh, s.eyec, fem=c.get('fem', 0) > .5, thick=c.get('browk', 1.), seed=c.get('hseed', 1)); nb = gh.n; H.g = gh; do_hair(c, H, b, path, o, d)
+    # cuisses et fesses rentrées de 8 mm sous la peau de cerf : elles ne la percent plus quand la hanche plie
+    q = np.abs(np.arctan2(V[:, 0], -(V[:, 1] - b.cy))); In = .008 * sstep(.80, 1.05, q) * sstep(zp - .185, zp - .120, V[:, 2]) * sstep(zp + .06, zp + .02, V[:, 2]) * (h.w('pelvis', 'thigh_l', 'thigh_r', 'spine_01') > .6); VB = V - h.N[:NB] * In[:, None]
+    keep = ~hid[h.bF].all(1); gb = Geo(h); gb.add(VB, h.bF[keep], h.bUV[keep], 'skin', h.W)
+    for i, (o_, w_) in enumerate(zip(on[keep], wuv[keep])):
+        if o_: gb.M[i] = 'face'; gb.U[i] = w_
+    ge = Geo(h); HR.eyes(h, ge, uv=(.5, .66), r=.32, mat='eye', ns=20); ne = ge.n; jaw = FC.teeth(h, ge, s.mouth); wet = FC.rim(h, ge); gh = Geo(h); FC.lashes(h, gh); FC.brows(h, gh, s.eyec, c.get('browd', 1.), c.get('browk', 1.), c.get('hseed', 1), c.get('fem', 0) > .5); nb = gh.n; H.g = gh; do_hair(c, H, b, path, o, d)
     if extra: extra(c, h, b, H)
     # expressions portées par chaque pièce
     ix = {tuple(np.round(p, 6)): i for i, p in enumerate(h.V)}; lp = np.concatenate(gh.V)[:nb]; li = np.array([ix.get(tuple(np.round(p, 6)), -1) for p in lp]); chin = int(np.argmin(np.linalg.norm(V - [0, my + .010, mz - .035], axis=1))); mo = {}
     for m, dv in D.items():
         a = np.zeros((nb, 3)); q = li >= 0; a[q] = dv[li[q]]; a[~q] = follow(h, dv[:NB], lp[~q]); hh = np.zeros((gh.n, 3)); hh[:nb] = a; ee = np.zeros((ge.n, 3))
         for n0, n1, sh in jaw: ee[n0:n1] = dv[chin] * sh * .92
+        for n0, n1 in wet: ee[n0:n1] = follow(h, dv[:NB], np.concatenate(ge.V)[n0:n1])
         mo[m] = (dv[:NB], ee, hh)
+    for m, dv in FX.items(): mo[m] = (dv, np.zeros((ge.n, 3)), np.zeros((gh.n, 3)))
+    RG_.share_geo(h, gb, ge, gh, g)
     print('os', len(h.bn), 'morphs', {m: round(float(np.abs(v[0]).max()), 4) for m, v in mo.items()})
-    st = c['st']; CG, NG, RG, TG = GR.maps(st); TG = dye(TG); TB = np.zeros_like(RG); extra_maps(st, CG, NG, RG, TB); matte(st, TB); CH, NH, OH, AH = HD.hair_maps(1024, c.get('hairtone', '140d09'), c.get('grey', 0.), c.get('hseed', 1)); CE = eye_map(512, c.get('iris', '4a2814'), c.get('skin', {}).get('age', 0)); one = lambda x: x * 0 + 1; pn = c.get('name', f'player_{k}')
-    I = dict(sc=T.image(f'{pn}_skin_col', C), sn=T.image(f'{pn}_skin_nrm', Nm, True), so=T.image(f'{pn}_skin_orm', np.stack([one(Rg), Rg, Th], -1), True), gc=T.image(f'{pn}_gear_col', CG), gn=T.image(f'{pn}_gear_nrm', NG, True), go=T.image(f'{pn}_gear_orm', np.stack([one(RG), RG, TB], -1), True), hc=T.image(f'{pn}_hair_col', CH, alpha=AH), hn=T.image(f'{pn}_hair_nrm', NH, True), ho=T.image(f'{pn}_hair_orm', OH, True), ec=T.image(f'{pn}_eye_col', CE))
-    M = dict(skin=pbr('MAT_player_skin', I['sc'], I['sn'], I['so'], thin=True), gear=pbr('MAT_player_gear', I['gc'], I['gn'], I['go'], double=True, thin=True), hair=pbr('MAT_player_hair', I['hc'], I['hn'], I['ho'], double=True, alpha=True), eye=pbr('MAT_player_eye', I['ec'], None, None))
+    lap('formes'); st = c['st']; CG, NG, RG, TG = GR.maps(st); TG = dye(TG); TB = np.zeros_like(RG); extra_maps(st, CG, NG, RG, TB); matte(st, TB); CH, NH, OH, AH = HD.hair_maps(1024, c.get('hairtone', '140d09'), c.get('grey', 0.), c.get('hseed', 1), deep=True); CH, AH = FC.fine_hair(CH, AH, OH, c.get('browtone', '2b1b14')); CE = FC.eye_map(1024, c.get('iris', '2e180d'), c.get('skin', {}).get('age', 0)); one = lambda x: x * 0 + 1; pn = c.get('name', f'player_{k}')
+    I = dict(fc=T.image(f'{pn}_face_col', CF), fn=T.image(f'{pn}_face_nrm', NF, True), fo=T.image(f'{pn}_face_orm', np.stack([one(RF), RF, TF], -1), True), sc=T.image(f'{pn}_skin_col', C), sn=T.image(f'{pn}_skin_nrm', Nm, True), so=T.image(f'{pn}_skin_orm', np.stack([one(Rg), Rg, Th], -1), True), gc=T.image(f'{pn}_gear_col', CG), gn=T.image(f'{pn}_gear_nrm', NG, True), go=T.image(f'{pn}_gear_orm', np.stack([one(RG), RG, TB], -1), True), hc=T.image(f'{pn}_hair_col', CH, alpha=AH), hn=T.image(f'{pn}_hair_nrm', NH, True), ho=T.image(f'{pn}_hair_orm', OH, True), ec=T.image(f'{pn}_eye_col', CE))
+    M = dict(face=pbr('MAT_player_face', I['fc'], I['fn'], I['fo'], thin=True), skin=pbr('MAT_player_skin', I['sc'], I['sn'], I['so'], thin=True), gear=pbr('MAT_player_gear', I['gc'], I['gn'], I['go'], double=True, thin=True), hair=pbr('MAT_player_hair', I['hc'], I['hn'], I['ho'], double=True, alpha=True), eye=pbr('MAT_player_eye', I['ec'], None, None))
     ob = gb.build('body', M, h.arm, True); oe = ge.build('eyes', M, h.arm, True); oh = gh.build('hair', M, h.arm, True); og = g.build('gear', M, h.arm, True)
     for ob_, j in ((ob, 0), (oe, 1), (oh, 2)):
         for m in mo: a = ob_.data.attributes.new('m_' + m, 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', mo[m][j].astype(np.float32).ravel())
-    w_ = np.clip(.12 + .95 * h.w('head', 'neck_01') + .45 * h.side('hand', 'foot', 'ball', *[f'{x}_0{i}' for x in (*FINGERS, 'thumb') for i in (1, 2, 3)]) + .15 * h.side('clavicle', 'upperarm') + .15 * h.w('spine_03'), 0, 1); PL.decimate(ob, c.get('budget', 59500) - tris(oe) - tris(oh) - tris(og), w_)
+    left = c.get('budget', 59500) - tris(oe) - tris(oh) - tris(og)
+    if left < 10500: print('ALERTE : corps à', left, 'triangles, équipement ou cheveux trop lourds', flush=True)
+    w_ = np.clip(.14 + .95 * h.w('head', 'neck_01') + .45 * h.side('hand', 'foot', 'ball', *[f'{x}_0{i}' for x in (*FINGERS, 'thumb') for i in (1, 2, 3)]) + .15 * h.side('clavicle', 'upperarm') + .15 * h.w('spine_03'), 0, 1); PL.decimate(ob, c.get('budget', 59500) - tris(oe) - tris(oh) - tris(og), w_)
     print('triangles : corps', tris(ob), 'yeux', tris(oe), 'cheveux', tris(oh), 'équipement', tris(og)); h.o.hide_render = True
-    return dict(h=h, s=s, c=c, obs=dict(body=ob, eyes=oe, hair=oh, gear=og), I=I, M=M, tint=TG, hl=hl, path=path, o=o, d=d, keep=keep, name=pn)
+    return dict(h=h, s=s, sf=sf, c=c, obs=dict(body=ob, eyes=oe, hair=oh, gear=og), I=I, M=M, tint=TG, hl=hl, path=path, o=o, d=d, keep=keep, name=pn)
 def inner_mouth(h, f):
     """sommets de la cavité buccale : derrière les lèvres, à l'intérieur du visage."""
     V = h.V[:NB]; li = V[h.G['lips'][:NB] > .5]; c = li.mean(0); near = (np.abs(V[:, 0]) < np.abs(li[:, 0]).max() * 1.5) & (np.abs(V[:, 2] - c[2]) < .035) & (V[:, 1] > li[:, 1].min() + .006) & (V[:, 1] < f['ey'] + .10); r = np.zeros(NB, bool)
@@ -177,30 +203,34 @@ def inner_mouth(h, f):
         for a in ((0, -1, 0), (.7, -.7, 0), (-.7, -.7, 0), (0, -.8, .6)): d = Vector(a).normalized(); ok += h.bvh.ray_cast(Vector(V[i]) + d * .002, d, .15)[0] is not None
         r[i] = ok >= 3
     return r
+def lap(t): print(f'  [{time.time() - T0:.0f} s] {t}', flush=True)
 def bake(D, size=1024):
+    lap('cuisson')
     obs = D['obs']; o4 = [obs['body'], obs['gear'], obs['hair'], obs['eyes']]; e = D['M'].pop('eye'); PL.bake_ao(dict(obs=o4, M=D['M'], I=D['I']), size, .30, 48); D['M']['eye'] = e; fold_uv(obs['gear'])
 def light(D):
     """version légère : ancien habillage aux volumes simples, mêmes planches."""
     h, c, hl = D['h'], D['c'], D['hl']; g = Geo(h); b = Rich(h, g); b.gc = g; dress_up(c, h, b, 1); b.briefs(h.bF, h.bUV); gb = Geo(h); gb.add(h.V[:NB], h.bF[D['keep']], h.bUV[D['keep']], 'skin', h.W); HR.eyes(h, gb, uv=(.5, .66), r=.32, mat='eye', ns=8, rings=(20, 45, 70, 95)); gh = Geo(h); H = Mane(h, gh, hl, c['tie'], thick=c.get('thick', .011), seed=c.get('hseed', 1)); H.cap(36, 7); H.strands(16); H.tail(D['path'], c['r'], 14, 1.2, .75)
     if c.get('band'): H.g = g; H.headband(*c['band'], nu=16, tail=False)
+    RG_.share_geo(h, gb, g, gh)
     ob = gb.build('body', D['M'], h.arm); f = HR.frame(h); V = np.concatenate(gb.V); W = np.concatenate(gb.W); wh = W[:, h.bn.index('head')]; hands = sum(W[:, i] for i, n in enumerate(h.bn) if any(n.startswith(q) for q in ('hand', *FINGERS, 'thumb'))); PL.decimate(ob, 2900, np.clip(.30 + .55 * wh * (V[:, 1] < f['ey'] + .03) + .12 * wh - .16 * hands, .02, 1)); og = g.build('gear', D['M'], h.arm); oh = gh.build('hair', D['M'], h.arm); PL.decimate(og, 1950); PL.decimate(oh, 1050); select(ob, og, oh); bpy.context.view_layer.objects.active = ob; bpy.ops.object.join(); return ob
 def ship(D, q=(82, 72), lod=True):
-    h = D['h']; n = D['name']; obs = D['obs']; bpy.context.scene.collection.objects.unlink(h.o) if h.o.name in bpy.context.scene.collection.objects else None
+    lap('export'); h = D['h']; n = D['name']; obs = D['obs']; bpy.context.scene.collection.objects.unlink(h.o) if h.o.name in bpy.context.scene.collection.objects else None
     L1 = light(D) if lod else None; select(obs['eyes'], obs['hair'], obs['body']); bpy.context.view_layer.objects.active = obs['body']; bpy.ops.object.join(); o = obs['body']; o.name = o.data.name = f'CHR_{n}_LOD0'; me = o.data; mo = {}
-    for m in MORPHS: a = me.attributes['m_' + m]; v = np.empty(len(me.vertices) * 3, np.float32); a.data.foreach_get('vector', v); mo[m] = v.reshape(-1, 3).copy()
-    for m in MORPHS: me.attributes.remove(me.attributes['m_' + m])
+    NM = [*MORPHS, *(f'{n}_{q}' for n in RG_.CORR for q in 'lr')]
+    for m in NM: a = me.attributes['m_' + m]; v = np.empty(len(me.vertices) * 3, np.float32); a.data.foreach_get('vector', v); mo[m] = v.reshape(-1, 3).copy()
+    for m in NM: me.attributes.remove(me.attributes['m_' + m])
     keys(o, mo); g = obs['gear']; g.name = g.data.name = f'CHR_{n}_LOD0_gear'; V = np.concatenate([verts(o), verts(g)]); assert np.abs(V).max() < 2.6 and np.isfinite(V).all(), 'sommet perdu'; print('LOD0', tris(o) + tris(g), 'bornes', V.min(0).round(3), V.max(0).round(3)); export(n, [o, g, h.arm], 2048, q[0])
     if L1: bpy.data.objects.remove(o); bpy.data.objects.remove(g); L1.name = L1.data.name = f'CHR_{n}_LOD1'; V = verts(L1); assert np.abs(V).max() < 2.6, 'sommet perdu LOD1'; export(f'{n}_lod1', [L1, h.arm], 1024, q[1])
 def hero(k):
     """réglages : base de chr_cast, silhouettes poussées."""
     c = dict(getattr(CP, k.upper())); c['st'] = dict(PL.ST[k], seed=PL.ST[k]['seed']); c.update(HEROES[k]); c['macro'] = dict(c['macro'], **c.pop('macro2', {})); c['targets'] = dict(c['targets'], **c.pop('targets2', {})); c['skin'] = dict(c.get('skin', {}), **c.pop('skin2', {})); return c
 HEROES = dict(
-    a=dict(style='pony', tie=(.90, .44), tieR=.018, tieL=.050, tail=.44, r=.036, cards=90, stiff=.84, hseed=1, hairtone='140d0a', gain=1.22, skin2=dict(base='86563c', brow=.6, lip='7a4438'), plumes=dict(n=5, L=.21, w=.024, col=('green',), fan=1.1, up=.75, back=.55, bend=.4), flare=.0205, neck=(dict(drop=.055, r=.0062, n=48, kinds=('jade', 'jade', 'jade', 'coral')),), tinkle=26, rosettes=(0.,), kneeplumes='green', macro2=dict(muscle=.97), front=(.37, .165), back=(.38, .17)),
-    b=dict(style='bun', tie=(.42, .90), tieR=.020, tieL=.030, tail=.15, r=.030, stiff=.45, drift=.35, hseed=8, hairtone='100b09', gain=1.20, browk=1.15, height=1.60, skin2=dict(base='754629', brow=.4), macro2=dict(weight=.64, muscle=.98, proportions=.34), targets2={'torso-scale-horiz': .55, 'neck-scale-horiz': .55, 'upperarm-scale-horiz': .3}, band=(.052, .034), bandtail=True, temple=((-.036, .034, .075), (-.028, .030, .088), (-.020, .026, .080)), flare=.0225, flaremat=('bone', 'coral'), neck=(dict(drop=.040, r=.0085, n=34, kinds=('bone', 'dark')),), beltbeads=(46, ('shell', 'dark')), kneeplumes=None, bracelet='', front=(.32, .19), back=(.33, .20), belt=dict(th_=1.10), hide=dict(a0=.60, zb=(.255, .235), seed=3)),
-    c=dict(style='braid', tie=(.62, .78), tieR=.016, tieL=.058, tail=.62, r=.024, turns=13, stiff=.86, hseed=21, hairtone='140e0b', gain=1.12, height=1.69, browk=.85, skin2=dict(base='97633f', brow=.3), macro2=dict(weight=.20, proportions=.85), temple=((-.036, .034, .090), (-.028, .030, .105), (-.020, .024, .085)), plumes=dict(n=5, L=.17, w=.026, col=('red', 'pale'), fan=1.9, up=.45, back=.30), flare=.0185, flaremat=('coral', 'jade'), neck=(dict(drop=.075, r=.0048, n=60, kinds=('coral', 'coral', 'shell')),), tinkle=0, bracelet='lr', kneeplumes='red', front=(.44, .135), back=(.46, .130)),
-    d=dict(style='loose', tie=(.98, -.18), tieR=.022, tieL=.026, tail=.33, r=.045, cards=110, spread=1.5, stiff=.60, hseed=33, gain=1.25, browk=1.2, grey=.80, hairtone='241d18', skin2=dict(base='7f5033', brow=.3), temple=((-.030, .012, .13), (-.022, .008, .15), (-.014, .004, .14), (-.034, .020, .11)), band=(.050, .030), flare=.0245, neck=(dict(drop=.045, r=.0072, n=42, kinds=('jade', 'bone')), dict(drop=.115, r=.0090, n=46, kinds=('jade', 'shell'), pend=.026)), tinkle=34, rosettes=(0., np.pi - .9, np.pi + .9), beltplumes=dict(n=5, L=.20, col=('pale', 'red')), kneeplumes='pale', bracelet='r', macro2=dict(weight=.56), back=(.33, .20), front=(.33, .20)))
+    a=dict(style='pony', tie=(.90, .44), tieR=.018, tieL=.050, tail=.44, r=.036, cards=90, stiff=.84, hseed=1, hairtone='140d0a', gain=1.20, ana=1.55, tone=1.35, hlw=.0080, skin2=dict(dust=.75, base='765340', lip='6b4338'), plumes=dict(n=5, L=.21, w=.024, col=('green',), fan=1.1, up=.75, back=.55, bend=.4), flare=.0205, neck=(dict(drop=.055, r=.0062, n=48, kinds=('jade', 'jade', 'jade', 'coral')),), tinkle=26, rosettes=(0.,), kneeplumes='green', macro2=dict(muscle=.97), hl=-.006, targets2={'head-square': .05, 'head-oval': .15, 'head-scale-horiz': -.12, 'chin-width': .30, 'chin-bones': .55, 'chin-prominent': .1, 'eye-scale': .38, 'eye-height2': .25, 'nose-flaring': .25, 'nose-hump': .85, 'mouth-cupidsbow': .4, 'mouth-lowerlip-volume': -.30, 'mouth-upperlip-volume': -.45, 'mouth-upperlip-height': -.40, 'mouth-lowerlip-height': -.35, 'mouth-scale-horiz': .1, 'eyebrows-angle': -.2, 'cheek-volume': -.25}, front=(.37, .165), back=(.38, .17)),
+    b=dict(style='bun', tie=(.42, .90), tieR=.017, tieL=.020, tail=.12, r=.0215, stiff=.45, drift=.35, hseed=8, hairtone='100b09', gain=1.20, browk=1.15, height=1.60, peak=-.3, ana=1.35, tone=1.05, hlw=.0070, hl=-.010, skin2=dict(base='614231', lip='573830', flush=.45), macro2=dict(weight=.64, muscle=.98, proportions=.34), targets2={'mouth-lowerlip-volume': -0.1, 'mouth-upperlip-volume': -0.25, 'mouth-upperlip-height': -0.35, 'mouth-lowerlip-height': -0.2, 'nose-flaring': .45, 'cheek-volume': .35, 'chin-bones': .35, 'torso-scale-horiz': .55, 'neck-scale-horiz': .55, 'upperarm-scale-horiz': .3}, band=(.050, .027), bandtail=True, temple=((-.036, .034, .075), (-.028, .030, .088), (-.020, .026, .080)), flare=.0225, flaremat=('bone', 'coral'), neck=(dict(drop=.040, r=.0085, n=34, kinds=('bone', 'dark')),), beltbeads=(46, ('shell', 'dark')), kneeplumes=None, bracelet='', front=(.32, .19), back=(.33, .20), belt=dict(th_=1.10), hide=dict(a0=.60, zb=(.255, .235), seed=3)),
+    c=dict(style='braid', tie=(.62, .78), tieR=.016, tieL=.058, tail=.62, r=.024, turns=13, stiff=.86, hseed=21, hairtone='140e0b', gain=1.12, height=1.69, browk=.85, peak=.9, ana=1.35, tone=1.35, hlw=.0085, hl=-.007, skin2=dict(base='85604b', flush=.7, lip='7a4d40', dust=.55), targets2={'mouth-lowerlip-volume': -0.05, 'mouth-upperlip-volume': -0.15, 'mouth-upperlip-height': -0.25, 'mouth-lowerlip-height': -0.25, 'head-oval': .45, 'chin-bones': .45, 'chin-width': .15, 'cheek-volume': -.35, 'nose-hump': .55, 'eye-scale': .20}, macro2=dict(weight=.20, proportions=.85), temple=((-.036, .034, .090), (-.028, .030, .105), (-.020, .024, .085)), plumes=dict(n=5, L=.17, w=.026, col=('red', 'pale'), fan=1.9, up=.45, back=.30), flare=.0185, flaremat=('coral', 'jade'), layers=(56, 48, 70), neck=(dict(drop=.075, r=.0058, n=48, kinds=('coral', 'coral', 'shell')),), tinkle=0, bracelet='lr', kneeplumes='red', front=(.44, .135), back=(.46, .130)),
+    d=dict(style='loose', tie=(.98, -.18), tieR=.0145, tieL=.026, tail=.33, r=.038, cards=100, spread=1.5, stiff=.60, hseed=33, gain=1.25, browk=1.2, grey=.34, hairtone='1a1411', peak=1.6, ana=1.35, tone=.9, hlw=.0090, skin2=dict(base='6c4a39', lip='5a3a32', flush=.7), targets2={'mouth-lowerlip-volume': -0.35, 'mouth-upperlip-volume': -0.45, 'mouth-upperlip-height': -0.3, 'mouth-lowerlip-height': -0.3, 'chin-bones': .6, 'nose-flaring': .3, 'neck-scale-horiz': .4}, temple=((-.030, .012, .13), (-.022, .008, .15), (-.014, .004, .14), (-.034, .020, .11)), band=(.050, .023), flare=.0245, neck=(dict(drop=.045, r=.0084, n=32, kinds=('jade', 'bone')), dict(drop=.115, r=.0108, n=32, kinds=('jade', 'shell'), pend=.026)), tinkle=20, rosettes=(0., np.pi), beltplumes=dict(n=5, L=.20, col=('pale', 'red')), kneeplumes='pale', bracelet='r', macro2=dict(weight=.56), back=(.33, .20), front=(.33, .20)))
 if __name__ == '__main__':
     a = sys.argv[sys.argv.index('--python') + 2:]; k = a[0]; E.reset(); D = build(k, hero(k)); bake(D)
     if 'export' in a:
-        if k == 'a': R_, G_ = D['s'].paint2(); T.image('player_paint', np.stack([R_, G_, D['tint']], -1), True); webp('player_paint', 80)
+        lap('peinture'); mo_ = 'abcd'.index(k); R_, G_ = D['s'].paint2(mo_); T.image(f'player_paint_{k}', np.stack([R_, G_, D['tint']], -1), True); webp(f'player_paint_{k}', 78); R_, G_ = D['sf'].paint2(mo_); T.image(f'player_paint_{k}_face', np.stack([R_, G_, R_ * 0], -1)[::2, ::2], True); webp(f'player_paint_{k}_face', 82)
         ship(D, (82, 72) if k in 'ab' else (76, 66), 'nolod' not in a)

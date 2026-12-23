@@ -109,9 +109,9 @@ class Hair:
         """mèche coupée net qui pend devant l'oreille ou sur le front (départ sur le crâne)."""
         q = []; nr = []; raw = None
         for j in range(n):
-            zz = z - L * j / (n - 1); o = Vector((sg * .25, y + fwd * j / (n - 1), zz)); c = s.bv.ray_cast(o, Vector((-sg, 0, 0)))[0]; x = c[0] if c else q[-1][0]; p_ = raw if flat else q[-1][0] if q else None; x = sg * max(abs(x) if c or not flat else 0, abs(p_) - .004 if q else 0); raw = x; q.append(np.array([x + sg * (off + (.0004 if flat else .0015) * j), o[1], zz])); nr.append(np.array([sg, -.15, .1]))
+            zz = z - L * j / (n - 1); o = Vector((sg * .25, y + fwd * j / (n - 1), zz)); c = s.bv.ray_cast(o, Vector((-sg, 0, 0)))[0]; x = c[0] if c else q[-1][0] if q else s.bv.find_nearest(Vector((sg * .07, y, zz)))[0][0]; p_ = raw if flat else q[-1][0] if q else None; x = sg * max(abs(x) if c or not flat else 0, abs(p_) - .004 if q else 0); raw = x; q.append(np.array([x + sg * (off + (.0004 if flat else .0015) * j), o[1], zz])); nr.append(np.array([sg, -.15, .1]))
         s.ribbon(q, nr, wd, col)
-    def headband(s, dz=.058, wd=.026, tilt=.10, off=.026, nu=28, tail=True):
+    def headband(s, dz=.058, wd=.026, tilt=.10, off=.026, nu=28, tail=True, front=.003):
         """bandeau de coton noué derrière."""
         from chr_gear import uv
         P = []; U = []; f = s.f; th = np.arange(nu) / nu * 2 * np.pi
@@ -120,7 +120,7 @@ class Hair:
             for a in th:
                 d = np.array([np.sin(a), -np.cos(a), 0]); c0 = np.array([0, s.c[1], f['ez'] + dz]); y = 0.
                 for _ in range(2): o = c0 + [0, 0, -tilt * d[1] * -.0 + tilt * (-.09 * d[1]) + wd * (v - .5)]; h = s.bv.ray_cast(Vector(o + d * .3), Vector(-d))[0]
-                b = np.array(h) if h else o + d * .09; q.append(b + d * (e + .003 + (off - .003) * float(sstep(.55, 1.25, min(a, 2 * np.pi - a)) * .72 + sstep(1.5, 2.6, min(a, 2 * np.pi - a)) * .28)))
+                b = np.array(h) if h else o + d * .09; q.append(b + d * (e + front + (off - front) * float(sstep(.55, 1.25, min(a, 2 * np.pi - a)) * .72 + sstep(1.5, 2.6, min(a, 2 * np.pi - a)) * .28)))
             P.append(q); U.append(uv('headb', np.arange(nu + 1) / nu, np.full(nu + 1, .02 + .96 * v)))
         P = np.array(P); k = np.array([1, 2, 1]) / 4; P = sum(w * np.roll(P, i - 1, 1) for i, w in enumerate(k)); s.g.grid(P, U, 'gear', s.hw, closed=True)
         if tail:
