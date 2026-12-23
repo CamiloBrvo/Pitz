@@ -168,16 +168,14 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     const box = h('div', null); const figures = h('div', null);
     const asked = session?.online ? (currentLobby()?.players ?? []).filter((p) => p.ready && !p.bot && !p.you).map((p) => p.name) : [];
     if (asked.length) box.append(h('p', { class: 'pz-asked', attrs: { role: 'status' } }, t('end.asked', { name: asked.join(', ') })));
-    const rival = result && request?.kind === 'local' ? request.rival : undefined;
-    if (rival) box.prepend(h('div', { class: 'pz-seal', attrs: { 'aria-hidden': 'true' } }, portrait(rival) as unknown as Node));
     if (result && request?.kind === 'local' && request.rival) {
-      const r = result;
-      box.append(h('blockquote', null, h('p', null, t(r.line)), h('footer', null, t(`rival.${request.rival}.name`))),
+      const r = result; const { rival } = request;
+      box.append(h('div', { class: 'pz-word' }, h('div', { class: 'pz-seal', attrs: { 'aria-hidden': 'true' } }, portrait(rival) as unknown as Node), h('div', null, h('blockquote', null, h('p', null, t(r.line)), h('footer', null, t(`rival.${rival}.name`))),
         h('ul', { class: 'pz-gains' },
           r.reputation !== 0 ? h('li', null, t('gain.reputation', { n: r.reputation > 0 ? `+${r.reputation}` : `−${-r.reputation}` })) : null,
           r.stake ? h('li', null, t(r.won ? 'gain.stake' : 'loss.stake', { n: r.stake.amount, good: t(`good.${r.stake.good}`) })) : r.won ? h('li', null, t('gain.present')) : null,
           r.gift ? h('li', null, t('gain.gift', { n: r.gift })) : null,
-          r.changed ? h('li', null, t('gain.changed')) : null));
+          r.changed ? h('li', null, t('gain.changed')) : null))));
     }
     box.append(h('p', { class: 'pz-advice' }, t(stats.advice(won))));
     if (n === 0) box.append(h('p', null, t('end.noStrikes')));
@@ -314,6 +312,8 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     },
     showLoading(progress, label) {
       book.hidden = true; loading.set(progress, label);
+      // La scène existe dès la deuxième étape : elle donne ensuite son avancement réel.
+      const { stage } = app as AppApi & { stage?: { onWarm: ((part: number) => void) | null } }; if (stage) stage.onWarm = loading.part;
     },
     // Le décor s'installe sous l'image, puis la caméra semble y entrer : jamais d'écran vide entre les deux.
     hideLoading() { book.hidden = mode === 'hidden'; loading.leave(() => (mode === 'main' && !staging ? 0.3 : 0.1)); },

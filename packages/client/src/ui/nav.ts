@@ -22,8 +22,10 @@ export function createNav(root: HTMLElement, active: () => boolean, back: () => 
     const a = cur.getBoundingClientRect(); const ax = (a.left + a.right) / 2; const ay = (a.top + a.bottom) / 2;
     const horizontal = dir === 'left' || dir === 'right'; const sign = dir === 'left' || dir === 'up' ? -1 : 1;
     let best: HTMLElement | null = null; let bestCost = Infinity;
+    // Haut et bas restent dans la même feuille : en bas d'une page, on la fait défiler au lieu de sauter dans le menu voisin.
+    const leaf = cur.closest('.pz-leaf');
     for (const e of all) {
-      if (e === cur) continue;
+      if (e === cur || (!horizontal && e.closest('.pz-leaf') !== leaf)) continue;
       const b = e.getBoundingClientRect(); const dx = (b.left + b.right) / 2 - ax; const dy = (b.top + b.bottom) / 2 - ay;
       const main = (horizontal ? dx : dy) * sign;
       if (main < 4) continue;

@@ -1,6 +1,7 @@
 // Parcours d'interface par-dessus le vrai jeu, avec vraies touches et vrais clics (serveur 5180).
 // node tests/e2e-ui.ts [dossier de captures]           parcours, moins d'une minute
 // node tests/e2e-ui.ts [dossier de captures | ""] tailles   écrans de 1280x720 à 3840x2160 et scènes, une minute
+// node tests/e2e-ui.ts "" manette                       tout le jeu à la manette seule, et chaque bouton atteignable aux flèches
 // node tests/e2e-ui.ts "" salon                         double appui sur un défi, salon quitté quand on joue ailleurs
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { RULES, msToTicks } from '@pitz/game-core';
@@ -93,15 +94,16 @@ if (mode === 'parcours') {
 // --- Tailles d'écran : rien ne sort, rien ne défile en largeur, le texte grandit avec l'image ; puis les scènes ------
 if (sizes) {
   const { c, p } = await open(1280, 720, { 'pitz.tutorial': { step: 0, done: true } });
-  for (const [w, h] of [[3024, 1964], [3840, 2160], [2560, 1440], [1920, 1080], [1280, 720]]) {
-    await p.setViewportSize({ width: w, height: h });
+  for (const [w, h, scale] of [[3024, 1964, 1], [3840, 2160, 1], [2560, 1440, 1], [1920, 1080, 1], [1512, 860, 1], [1280, 720, 1], [1280, 720, 1.4]]) {
+    await p.setViewportSize({ width: w, height: h }); await js(p, `document.documentElement.style.setProperty('--text-scale','${scale}')`);
     for (const page of ['quick', 'solo', 'online', 'history', 'settings', 'credits']) {
       await p.click(key(`nav.${page}`));
       const out = await js<string[]>(p, `Promise.all(document.querySelector('.pz-book').getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>0))).then(()=>{const P=document.querySelector('.pz-page'),B=document.querySelector('.pz-codex').getBoundingClientRect(),o=[];if(P.scrollWidth>P.clientWidth+1)o.push('défile en largeur');if(B.right>innerWidth||B.bottom>innerHeight||B.top<0)o.push('codex hors écran');
-        for(const e of document.querySelectorAll('.pz-book button')){const r=e.getBoundingClientRect();if(e.offsetParent&&(r.right>innerWidth||r.height<innerHeight*.03))o.push(e.dataset.key)}return o})`);
-      ok(out.length === 0, `${page} ${w}x${h} : ${out.join(', ')}`); await shot(p, `${page}-${w}`);
+        for(const e of document.querySelectorAll('.pz-book button')){const r=e.getBoundingClientRect();if(e.offsetParent&&(r.right>innerWidth||r.height<innerHeight*.03))o.push(e.dataset.key);const g=document.createRange();if(e.offsetParent)for(const x of e.querySelectorAll('.cap,.cap *')){g.selectNodeContents(x);const q=g.getBoundingClientRect();if(q.right>r.right+2||q.left<r.left-2)o.push('texte hors de '+e.dataset.key)}}
+        const last=[...document.querySelectorAll('.pz-items button')].pop().getBoundingClientRect();if(last.bottom>innerHeight)o.push('dernier choix du menu hors écran');return o})`);
+      ok(out.length === 0, `${page} ${w}x${h} texte ${scale} : ${out.join(', ')}`); await shot(p, `${page}-${w}-${scale}`);
     }
-    await p.keyboard.press('Escape'); await p.waitForTimeout(100); await shot(p, `menu-${w}`);
+    await p.keyboard.press('Escape'); await p.waitForTimeout(100); ok(await js(p, `[...document.querySelectorAll('.pz-items button')].pop().getBoundingClientRect().bottom<innerHeight-8`), `menu ${w}x${h} texte ${scale}`); await shot(p, `menu-${w}-${scale}`);
   }
   await js(p, `pitz.parts.ui.cine({kind:'entrance',bars:1,skippable:true,card:{name:'La Tisseuse',line:'Défend sans se presser',team:1}})`); await p.waitForTimeout(700);
   ok(await p.locator('.pz-cine .card').isVisible() && await p.locator('.pz-cine .skip').isVisible(), 'carton de présentation'); await js(p, 'pitz.parts.ui.cine(null)'); await p.waitForTimeout(600); ok(!await p.locator('.pz-cine').isVisible(), 'fin de scène'); await c.close();
@@ -121,6 +123,33 @@ if (mode === 'salon') {
   // Le didacticiel se lance depuis la page du salon, sans ouvrir d'autre page : seul le lancement peut quitter le salon.
   await p.click(key('tutorial')); await playing(p); await p.waitForTimeout(400);
   ok(server.hub.rooms.size === 0, 'salon quitté'); ok(await js(p, 'pitz.session.online===false'), 'didacticiel lancé'); await c.close(); await server.close();
+}
+// --- Manette seule, d'un bout à l'autre ; puis, page par page, tout élément doit pouvoir être atteint et quitté --------
+if (mode === 'manette') {
+  const { c, p } = await open(1280, 720, { 'pitz.tutorial': { step: 0, done: true } });
+  await js(p, `(()=>{const B=Array.from({length:17},()=>({pressed:false,value:0}));window.pad={connected:true,axes:[0,0,0,0],buttons:B};navigator.getGamepads=()=>[window.pad]})()`);
+  // Un appui dure trois images : sur une machine chargée, une durée fixe pourrait tomber entre deux.
+  const images = 'new Promise(ok=>{let n=3;const f=()=>--n?requestAnimationFrame(f):ok();requestAnimationFrame(f)})';
+  const press = async (i: number): Promise<void> => { await js(p, `pad.buttons[${i}].pressed=true;${images}`); await js(p, `pad.buttons[${i}].pressed=false;${images}`); };
+  const focus = (): Promise<string> => js(p, 'document.activeElement?.dataset?.key ?? ""');
+  /** Suit le graphe des flèches depuis l'élément choisi à l'ouverture : renvoie ce qu'aucun chemin n'atteint. */
+  const lost = (): Promise<string[]> => js(p, `(()=>{const B=document.querySelector('.pz-book'),all=[...B.querySelectorAll('button:not([disabled]),input,a[href]')].filter(e=>e.offsetParent),first=document.activeElement,seen=new Set([first]),todo=[first];const P=B.querySelector('.pz-page');
+    while(todo.length){const e=todo.pop();for(const d of ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight']){const slide=e.type==='range'&&/Left|Right/.test(d),type=e instanceof HTMLInputElement&&e.type!=='range'&&/Left|Right/.test(d);if(slide||type)continue;e.focus();e.dispatchEvent(new KeyboardEvent('keydown',{key:d,bubbles:true,cancelable:true}));const n=document.activeElement;if(!seen.has(n)&&n!==document.body){seen.add(n);todo.push(n)}}}
+    first?.focus();P.scrollTop=0;return all.filter(e=>!seen.has(e)).map(e=>e.dataset.key||e.textContent.slice(0,20))})()`);
+  await p.waitForTimeout(300); ok((await lost()).length === 0, `menu : ${await lost()}`);
+  for (const page of ['quick', 'solo', 'online', 'history', 'settings', 'credits']) {
+    for (let i = 0; i < 9 && await focus() !== `nav.${page}`; i++) await press(13); ok(await focus() === `nav.${page}`, `manette : ${page} atteint`);
+    await press(0); await p.waitForTimeout(400); ok(await js(p, `!document.querySelector('.pz-codex').hidden`), `manette : ${page} ouvert`);
+    const miss = await lost(); ok(miss.length === 0, `${page}, hors d'atteinte : ${miss}`); await shot(p, `manette-${page}`);
+    for (let i = 0; i < 3 && !await js(p, `document.querySelector('.pz-codex').hidden`); i++) { await press(1); await p.waitForTimeout(300); } ok(await js(p, `document.querySelector('.pz-codex').hidden`), `manette : ${page} refermé`);
+    for (let i = 0; i < 9 && await focus() !== 'nav.quick'; i++) await press(12);
+  }
+  await press(0); await p.waitForTimeout(400); for (let i = 0; i < 6 && !(await focus()).startsWith('venue'); i++) await press(15); for (let i = 0; i < 6 && await focus() !== 'start'; i++) await press(13); ok(await focus() === 'start', 'manette : départ atteint'); await press(0); await playing(p); await p.waitForTimeout(500);
+  await press(9); await p.waitForTimeout(200); ok(await js(p, 'pitz.session.paused'), 'manette : pause'); ok((await lost()).length === 0, `pause : ${await lost()}`); await press(1); await playing(p); await finish(p, true); await p.waitForTimeout(300);
+  ok((await lost()).length === 0, `fin : ${await lost()}`); for (let i = 0; i < 5 && await focus() !== 'menu'; i++) await press(13); ok(await focus() === 'menu', 'manette : retour choisi'); await press(0); await p.waitForTimeout(500); ok(await js(p, 'pitz.session===null') && await js(p, `document.querySelector('.pz-book').dataset.mode==='main'`), 'manette : menu retrouvé');
+  // Une pause ouverte pendant une scène de match reste utilisable ; un appui qui passe une scène devant le menu ne choisit rien.
+  await js(p, `pitz.parts.ui.cine({kind:'opening',bars:1,skippable:true})`); await p.waitForTimeout(150); await press(0); await p.waitForTimeout(200); ok(await js(p, `pitz.session===null&&document.querySelector('.pz-codex').hidden`), 'appui sans effet derrière une scène'); await js(p, 'pitz.parts.ui.cine(null)');
+  await c.close();
 }
 await b.close();
 console.log(`${steps - bad.length}/${steps} vérifications`, errors.length ? `\n${errors.join('\n')}` : 'console propre'); process.exitCode = bad.length || errors.length ? 1 : 0;
