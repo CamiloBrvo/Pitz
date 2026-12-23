@@ -81,10 +81,10 @@ export class Stage {
   }
 
   /** Réglages momentanés d'une scène filmée : mise au point (mètres), flou 0 à 1, exposition (1 = normale), fondu au noir 0 à 1. Absents : normaux. */
-  look(v: StageLook): void { const l = this.#look; l.focus = v.focus; l.blur = v.blur; l.exposure = v.exposure; l.fade = v.fade; this.#tune(); }
+  look(v: StageLook): void { const l = this.#look; l.focus = v.focus; l.blur = v.blur; l.exposure = v.exposure; l.fade = v.fade; l.portrait = v.portrait; this.#tune(); }
   #tune(): void {
     const m = MOODS[this.#hour ?? 'dawn']; const l = this.#look; const e = m.exposure * (l.exposure ?? 1); const fade = Math.min(1, Math.max(0, l.fade ?? 0)); this.renderer.toneMappingExposure = e * (1 - fade) * 1.25; const p = this.#post; if (!p) return;
-    p.u.exposure.value = e; p.u.fade.value = fade; p.u.blur.value = Math.min(1, Math.max(0, l.blur ?? 0)); p.u.focus.value = Math.max(0.2, l.focus ?? 4); p.u.dusk.value = this.#hour === 'dusk' ? 1 : 0; p.halo(m.bloom, m.bloomAt);
+    p.u.exposure.value = e; p.u.fade.value = fade; p.u.blur.value = Math.min(1, Math.max(0, l.blur ?? 0)); p.u.focus.value = Math.max(0.2, l.focus ?? 4); p.u.portrait.value = l.portrait ? 1 : 0; p.u.dusk.value = this.#hour === 'dusk' ? 1 : 0; p.halo(m.bloom, m.bloomAt);
   }
 
   setAmbience(a: Hour): void {

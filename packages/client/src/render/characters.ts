@@ -5,6 +5,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { loadSettings } from '../app/settings.ts';
 import type { BodyFactory } from './actors.ts';
 import type { CrowdModel } from './crowd.ts';
+import { TORCH } from './fx-shadow.ts';
 import { dress, type Dress } from './skin.ts';
 
 export const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -48,21 +49,33 @@ export interface Bodies extends BodyFactory {
   choose(team: 0 | 1, index: number, id: BodyId | null): Promise<boolean>;
   /** Oublie tous les choix. */
   reset(): void;
+  /** Vrai tant qu'un de ses corps est dans une scène. */
+  used(): boolean;
+  /** Rend toute sa mémoire, y compris ce qui arrive encore du réseau. Définitif : les images sont déjà parties, elles ne peuvent pas repartir. */
+  dispose(): void;
 }
 
 /** Peinture de guerre propre à chaque corps : une planche pour le corps et l'étoffe, une pour la tête. */
-async function masks(id: BodyId, light: boolean): Promise<Pick<Dress, 'mask' | 'faceMask'>> {
+async function masks(id: BodyId | 'hero', light: boolean): Promise<Pick<Dress, 'mask' | 'faceMask'>> {
   const bitmap = new THREE.ImageBitmapLoader().setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const get = (f: string): Promise<THREE.Texture | null> => bitmap.loadAsync(DIR + f).then((i) => { const t = new THREE.Texture(i as unknown as HTMLImageElement); t.needsUpdate = true; release(t); t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; return t; }, () => null);
-  const name = id.startsWith('player') ? id.replace('player_', 'player_paint_') : `${id}_paint`;
+  const name = id === 'hero' ? 'hero_paint' : id.startsWith('player') ? id.replace('player_', 'player_paint_') : `${id}_paint`;
   const [mask, faceMask] = await Promise.all([get(`${name}.webp`), light ? null : get(`${name}_face.webp`)]);
   return { mask, faceMask };
 }
 
+/** Rend un modèle à la carte graphique et à la mémoire centrale. Le relief de mèches commun reste : tous les autres corps le lisent. */
+function free(g: THREE.Object3D, paint?: Pick<Dress, 'mask' | 'faceMask'>): void {
+  const t = new Set<THREE.Texture | null | undefined>([paint?.mask, paint?.faceMask]);
+  g.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.geometry.dispose(); for (const s of SLOTS) t.add((m.material as THREE.MeshStandardMaterial)[s]); });
+  for (const s of strands.values()) t.delete(s); for (const x of t) { x?.dispose(); (x?.image as ImageBitmap | undefined)?.close?.(); }
+}
+
 /** Corps des joueurs. Les modèles légers servent en qualité basse ; planches de 2048 en haute qualité seulement. */
 export async function loadBodies(light: boolean, patterns: () => boolean, cap = !light && loadSettings().quality === 'high' ? 2048 : 1024): Promise<Bodies | null> {
-  const file = (id: BodyId): string => `${id}${light ? '_lod1' : ''}.glb`; const ready = new Map<BodyId, THREE.Group>(); const asked = new Map<BodyId, Promise<boolean>>(); const paint = new Map<BodyId, Pick<Dress, 'mask' | 'faceMask'>>();
-  const get = (id: BodyId): Promise<boolean> => { let p = asked.get(id); if (!p) asked.set(id, (p = load(file(id)).then(async (g) => { if (g) { await slim(g, cap); paint.set(id, await masks(id, light)); ready.set(id, g); } else asked.delete(id); return !!g; }))); return p; };
+  const file = (id: BodyId): string => `${id}${light ? '_lod1' : ''}.glb`; const ready = new Map<BodyId, THREE.Group>(); const asked = new Map<BodyId, Promise<boolean>>(); const paint = new Map<BodyId, Pick<Dress, 'mask' | 'faceMask'>>(); let gone = false; const out = new Set<THREE.Object3D>();
+  const live = (o: THREE.Object3D): boolean => { let p: THREE.Object3D | null = o; while (p?.parent) p = p.parent; return (p as THREE.Scene).isScene === true; };
+  const get = (id: BodyId): Promise<boolean> => { let p = asked.get(id); if (!p) asked.set(id, (p = load(file(id)).then(async (g) => { if (g) { await slim(g, cap); const k = await masks(id, light); if (gone) { free(g, k); return false; } paint.set(id, k); ready.set(id, g); } else asked.delete(id); return !!g; }))); return p; };
   await Promise.all([get('player_a'), get('player_b')]);
   if (!ready.size) return null;
   // Les deux autres arrivent en arrière-plan : un match lancé avant se joue avec les deux premiers.
@@ -70,12 +83,30 @@ export async function loadBodies(light: boolean, patterns: () => boolean, cap = 
   const made = new Map<string, THREE.Material>(); const order: readonly BodyId[] = ['player_a', 'player_b', 'player_c', 'player_d']; const chosen = new Map<number, BodyId>();
   const make = (team: 0 | 1, index: number): THREE.Object3D => {
     const list = order.filter((id) => ready.has(id)); const want = chosen.get(team * 8 + index); const id = want && ready.has(want) ? want : list[(team * 2 + index) % list.length];
-    const c = clone(ready.get(id)!); dress(c, { team, patterns: patterns(), ...paint.get(id) }, made); return c;
+    const c = clone(ready.get(id)!); dress(c, { team, patterns: patterns(), ...paint.get(id) }, made); for (const o of out) if (!live(o)) out.delete(o); out.add(c); return c;
   };
   return Object.assign(make, {
     choose: async (team: 0 | 1, index: number, id: BodyId | null): Promise<boolean> => { const k = team * 8 + index; if (!id) { chosen.delete(k); return true; } const ok = await get(id); if (ok) chosen.set(k, id); return ok; },
     reset: (): void => chosen.clear(),
+    used: (): boolean => { for (const o of out) if (live(o)) return true; return false; },
+    dispose: (): void => { gone = true; for (const m of made.values()) m.dispose(); for (const [id, g] of ready) free(g, paint.get(id)); for (const c of [made, ready, paint, asked, chosen, out]) c.clear(); },
   });
+}
+
+/** Le héros de l'affiche : même squelette que `player_a`, matières de gros plan. */
+export interface Hero { body(patterns: boolean): THREE.Object3D; /** Rend toute sa mémoire graphique. À appeler quand aucun de ses corps n'est plus dans la scène. */ dispose(): void }
+/** Charge le modèle détaillé, planches à leur taille d'origine. `null` sans un mot s'il n'existe pas : l'affiche garde le joueur ordinaire. */
+export async function loadHero(): Promise<Hero | null> {
+  const r = await fetch(`${DIR}hero_hd.glb`).catch(() => null); if (!r?.ok) return null; const b = await r.arrayBuffer().catch(() => null);
+  // Le serveur de développement répond par une page quand un fichier manque.
+  if (!b || b.byteLength < 12 || new DataView(b).getUint32(0, true) !== 0x46546c67) return null;
+  const g = await gltf.parseAsync(b, DIR).then((x) => x.scene, (e: unknown) => { console.warn('Héros illisible', e); return null; }); if (!g) return null;
+  await slim(g, Infinity, false); let paint = await masks('hero', false); if (!paint.mask || !paint.faceMask) { const p = await masks('player_a', false); paint = { mask: paint.mask ?? p.mask, faceMask: paint.faceMask ?? p.faceMask }; }
+  const made = new Map<string, THREE.Material>();
+  return {
+    body: (patterns) => { const c = clone(g); dress(c, { team: 0, patterns, ...paint, hero: true }, made); c.traverse((o) => { o.layers.enable(TORCH); }); return c; },
+    dispose: () => { for (const m of made.values()) m.dispose(); made.clear(); free(g, paint); },
+  };
 }
 
 /** Le roi. Le public animé charge ses propres fichiers (voir crowd.ts) : la liste de modèles reste vide. */

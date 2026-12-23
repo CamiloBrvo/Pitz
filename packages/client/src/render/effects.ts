@@ -3,6 +3,7 @@ import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, no
 import { ALLEY_X, ALLEY_Z, MACAWS, SLOPE_ANGLE, SLOPE_X, slopeHeight } from '@pitz/game-core';
 import { hits, steps } from './actors.ts';
 import { gltf } from './characters.ts';
+import { TORCH } from './fx-shadow.ts';
 import { carry } from './performance.ts';
 import { DT, PHYSICS, Path, halfAt, type GameSessionLike } from './session-like.ts';
 import type { Settings } from '../app/contracts.ts';
@@ -144,7 +145,7 @@ export class Effects {
   constructor() {
     this.ball = new THREE.Group();
     this.ball.name = 'PRP_balle'; this.ball.rotation.set(0.8, 0.8, 0); this.ball.rotateY(1.57);     // au repos, à l'accueil : bandes croisées et stuc face au regard
-    const near: THREE.Mesh = this.#near = new THREE.Mesh(new THREE.SphereGeometry(PHYSICS.ball.radius, 32, 20) as THREE.BufferGeometry, new THREE.MeshStandardNodeMaterial({ color: 0x2a1c14, roughness: 0.6 })); near.castShadow = true; this.ball.add(near);
+    const near: THREE.Mesh = this.#near = new THREE.Mesh(new THREE.SphereGeometry(PHYSICS.ball.radius, 32, 20) as THREE.BufferGeometry, new THREE.MeshStandardNodeMaterial({ color: 0x2a1c14, roughness: 0.6 })); near.castShadow = true; near.layers.enable(TORCH); this.ball.add(near);
     // Balle de bandes enroulées : la sphère simple ne sert que si le fichier manque.
     this.ready = gltf.loadAsync('models/env/ball.glb').then((g) => {
       const get = (n: string): THREE.Mesh => g.scene.getObjectByName(n) as THREE.Mesh; const a = get('PRP_ball_LOD0'); const b = get('PRP_ball_LOD1'); const m = ballSkin(a.material as THREE.MeshStandardMaterial);

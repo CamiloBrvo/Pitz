@@ -7,6 +7,7 @@ import { SLOPE_X, WALL_Y, type MatchEvent } from '@pitz/game-core';
 import type { Ambience, AudioEngine, CineView, ClipName, GameSession, MatchRequest, PerformOptions, Settings, StageLook, Ui, Venue } from '../app/contracts.ts';
 import { Actors, type BodyFactory } from '../render/actors.ts';
 import { Crowd, type CrowdModel, type Spot } from '../render/crowd.ts';
+import { loadHero, type Hero } from '../render/characters.ts';
 import type { FollowCamera } from '../render/follow-camera.ts';
 import { Director, type Scene } from './director.ts';
 import { endingScene } from './ending.ts';
@@ -101,9 +102,29 @@ export class Cinema {
 
   // --- Menu et ouverture ---------------------------------------------------
 
+  /** L'affiche du menu est à l'image, et non l'ouverture qui partage son plateau. */
+  get poster(): boolean { return this.#affiche !== null && this.director.scene === this.#affiche; }
+  #affiche: Scene | null = null;
+  /** Héros détaillé de l'affiche, qualité élevée seulement. `#shelf` le garde hors champ pendant l'ouverture : préparé d'avance, il est là dès la première image du menu. */
+  #hero: Hero | null = null; #asked: Promise<boolean> | null = null; #absent = false; readonly #shelf = new THREE.Group();
+  /** Vrai si l'affiche devrait montrer le héros mais qu'il reste à charger. */
+  get missesHero(): boolean { return this.#host.settings.quality === 'high' && !this.#hero && !this.#absent; }
+  /** Charge le héros. Vrai s'il est prêt. Le menu déjà affiché ne change pas : l'appelant rappelle `menu` sous l'image de chargement. */
+  hero(): Promise<boolean> {
+    if (this.#hero || this.#absent || this.#host.settings.quality !== 'high') return Promise.resolve(this.#hero !== null);
+    if (this.#asked) return this.#asked;
+    const mine: Promise<boolean> = loadHero().catch(() => null).then((h) => { if (this.#asked !== mine) { h?.dispose(); return false; } this.#asked = null; this.#hero = h; this.#absent = !h; return h !== null; }); return this.#asked = mine;
+  }
+  /** Une partie commence, ou la qualité baisse : le héros rend sa mémoire. À appeler quand le menu est démonté. */
+  dropHero(): void { this.stealHero()?.dispose(); }
+  /** Retire le héros sans le détruire : à libérer une fois le menu refait. */
+  stealHero(): Hero | null { const h = this.#hero; this.#asked = null; this.#hero = null; this.#clearShelf(); return h; }
+  #clearShelf(): void { this.#shelf.traverse((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh) s.skeleton.dispose(); }); this.#shelf.clear(); this.#shelf.removeFromParent(); }
+  /** Pose le héros hors champ, pour que la prochaine préparation compte aussi ses matières. */
+  shelve(): void { if (!this.#hero || this.#shelf.children.length) return; this.#shelf.visible = false; this.#shelf.add(this.#hero.body(this.#host.settings.teamPatterns)); this.#host.root.add(this.#shelf); }
   /** Installe le décor vivant du menu. */
   menu(fade = 0.7): void {
-    this.leave(); this.#hour(); const set = this.#menuSet(); if (this.#torch) this.#torch.light(true); else this.#torch = new Torch(this.#host.root); this.#play(menuScene(fade)(set, () => { /* tenu */ }), 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
+    this.leave(); this.#hour(); const set = this.#menuSet(true); this.#clearShelf(); this.#torch ??= new Torch(this.#host.root); this.#torch.light(true, this.#hero !== null); this.#affiche = menuScene(fade)(set, () => { /* tenu */ }); this.#play(this.#affiche, 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
   }
   /** Premier lancement seulement, sauf demande. Renvoie faux si l'ouverture n'a pas lieu. */
   opening(asked: boolean): boolean {
@@ -114,7 +135,7 @@ export class Cinema {
   async #open(): Promise<void> {
     this.leave(); const turn = ++this.#turn; const h = this.#host; await h.gather(); if (turn !== this.#turn) return; this.#hour();
     // Le peuple en marche est construit avant l'écran noir : rien ne se prépare pendant les plans.
-    const set = this.#menuSet(); this.#arrive(true); await new Promise((ok) => { setTimeout(ok, 60); }); await h.warm(false); if (turn !== this.#turn) return;
+    const set = this.#menuSet(); this.#arrive(true); this.shelve(); await new Promise((ok) => { setTimeout(ok, 60); }); await h.warm(false); if (turn !== this.#turn) return;
     if (this.#walkers) this.#walkers.group.visible = false;
     this.#play(openingScene(set, (on) => { if (on && this.#walkers) this.#walkers.group.visible = true; else this.#arrive(false); }, () => { this.menu(); h.parts.ui?.showMenu(); }), 'all');
     // Levé une fois la scène lancée : le menu n'apparaît pas entre les deux.
@@ -130,8 +151,8 @@ export class Cinema {
   /** Les corps ont changé (qualité, motifs) : le menu les montre tout de suite. */
   recast(): void { if (this.#cast && this.director.scene?.kind === 'opening' && this.director.scene.hold) this.menu(); }
 
-  #menuSet(): Set {
-    const h = this.#host; const p = new Puppets(2); p.onPlay = (ev) => { h.played(ev, p); }; const actors = new Actors(p.match, h.bodies); h.root.add(actors.group); this.#cast = { p, actors };
+  #menuSet(poster = false): Set {
+    const h = this.#host; const star = this.#hero; const p = new Puppets(2); p.onPlay = (ev) => { h.played(ev, p); }; const actors = new Actors(p.match, poster && star ? (team, i) => (team === 0 && i === 0 ? star.body(h.settings.teamPatterns) : h.bodies(team, i)) : h.bodies); h.root.add(actors.group); this.#cast = { p, actors };
     return this.#set(p, actors, p.heads, null, 'copan', []);
   }
   /** Peuple en marche vers les gradins, vu depuis la colonne. */
@@ -238,12 +259,12 @@ export class Cinema {
     if (this.#next && (this.#wait -= dt) <= 0) { const n = this.#next; this.#next = null; if (session?.match.state.phase === 'pause') this.#play(n, 'soft'); }
     this.director.calm = this.#calm.matches;
     if (!this.director.update(dt)) return false;
-    this.#host.look(this.director.look); this.#dirty = true; return true;
+    const look = this.director.look; look.portrait = this.poster; this.#host.look(look); this.#dirty = true; return true;
   }
 
   /** Quitte tout : partie, menu ou scène en cours. */
   leave(): void {
-    this.#turn++; this.#torch?.light(false); this.#impact = null; this.director.stop(); this.#next = null; this.#skip.mode = 'off'; this.#slow = false; this.#arrive(false); this.#rest();
+    this.#turn++; this.#torch?.light(false, false); this.#impact = null; this.director.stop(); this.#next = null; this.#skip.mode = 'off'; this.#slow = false; this.#arrive(false); this.#rest();
     if (this.#cast) { this.#cast.actors.dispose(); this.#cast.p.dispose(); this.#cast = null; }
     this.#clearStand(); this.#session = null; this.#request = null; this.#actors = null;
   }

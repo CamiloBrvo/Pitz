@@ -8,14 +8,18 @@ const back = (radius: number): number => Math.max(90, radius * 1.7);
 /** Calques de projection : ce qui bouge ou borde le terrain, puis la vallée. */
 export const LOCAL = 3; export const REMOTE = 4;
 
+/** Calque de l'ombre de torche : le héros de l'affiche et sa balle, rien d'autre. */
+export const TORCH = 5;
+
 /** Neuf lectures filtrées, sans tirage aléatoire : bord doux et régulier, aucun grain. */
-const soft = Fn(({ depthTexture, shadowCoord }: { depthTexture: THREE.DepthTexture; shadowCoord: V3 }) => {
+const soften = (SIZE: number) => Fn(({ depthTexture, shadowCoord }: { depthTexture: THREE.DepthTexture; shadowCoord: V3 }) => {
   const p = shadowCoord.xy.mul(SIZE).add(0.5); const base = p.floor(); const s = p.sub(base); const b = base.sub(0.5);
   const ux = [float(4).sub(s.x.mul(3)), float(7), s.x.mul(3).add(1)]; const x = [float(3).sub(s.x.mul(2)).div(ux[0]).sub(2), s.x.add(3).div(7), s.x.div(ux[2]).add(2)];
   const uy = [float(4).sub(s.y.mul(3)), float(7), s.y.mul(3).add(1)]; const y = [float(3).sub(s.y.mul(2)).div(uy[0]).sub(2), s.y.add(3).div(7), s.y.div(uy[2]).add(2)];
   let sum: F = float(0) as unknown as F; for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) sum = sum.add((texture(depthTexture, b.add(vec2(x[i], y[j])).div(SIZE)).compare(shadowCoord.z) as unknown as F).mul(ux[i].mul(uy[j]))) as unknown as F;
   return sum.div(144);
 });
+const soft = soften(SIZE);
 
 /** Carte d'ombre dont la cible existe dès le départ et n'est jamais détruite : ni changement de qualité, ni rayons ne la perdent. */
 class Held extends THREE.ShadowNode {
@@ -32,6 +36,18 @@ class Held extends THREE.ShadowNode {
     const t = (this.radius * 2) / SIZE; const c = this.centre.set(x, y, z); const a = Math.round(c.dot(right) / t) * t; const b = Math.round(c.dot(up) / t) * t; const d = c.dot(dir);
     c.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(dir, d); const l = this.sunlight; l.target.position.copy(c); l.position.copy(c).addScaledVector(dir, back(this.radius)); l.updateMatrixWorld(); l.target.updateMatrixWorld(); l.shadow.needsUpdate = true;
   }
+}
+
+/** Ombre d'une torche sur le héros de l'affiche. Dessinée seulement quand une de ses matières est à l'écran : rien à payer en match ni ailleurs. */
+export class TorchShadow extends THREE.ShadowNode {
+  readonly lamp: THREE.SpotLight; readonly tex: THREE.DepthTexture; readonly face: THREE.RenderTarget;
+  constructor(size = 1024) {
+    const l = new THREE.SpotLight(); l.castShadow = true; super(l, l.shadow); this.lamp = l; l.angle = 0.5; l.distance = 4; const s = l.shadow; s.camera.near = 0.7; s.camera.layers.set(TORCH); s.camera.userData.sun = true;
+    s.mapSize.set(size, size); s.bias = -0.0012; s.normalBias = 0.005; (s as unknown as { filterNode: unknown }).filterNode = soften(size);
+    this.tex = new THREE.DepthTexture(size, size); this.tex.name = 'Ombre de torche'; this.tex.compareFunction = THREE.LessEqualCompare; this.face = new THREE.RenderTarget(size, size, { count: 0 }); this.face.depthTexture = this.tex;
+  }
+  setupRenderTarget(): { shadowMap: THREE.RenderTarget; depthTexture: THREE.DepthTexture } { return { shadowMap: this.face, depthTexture: this.tex }; }
+  aim(x: number, y: number, z: number, tx: number, ty: number, tz: number): void { const l = this.lamp; l.position.set(x, y, z); l.target.position.set(tx, ty, tz); l.updateMatrixWorld(); l.target.updateMatrixWorld(); }
 }
 
 export class SunShadow extends THREE.ShadowBaseNode {

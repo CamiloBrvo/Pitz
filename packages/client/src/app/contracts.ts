@@ -116,7 +116,7 @@ export interface PerformOptions {
 }
 
 /** Réglages d'image momentanés, lus par `Stage.look`. */
-export interface StageLook { focus?: number; blur?: number; exposure?: number; fade?: number }
+export interface StageLook { focus?: number; blur?: number; exposure?: number; fade?: number; /** Gros plan de l'accueil : contours et flou lissés dans le temps. */ portrait?: boolean }
 
 /** Réalisé par packages/client/src/ui/controls.ts : `export function createControls(canvas: HTMLElement, settings: Settings): Controls` */
 export interface Controls {

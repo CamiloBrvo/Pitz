@@ -12,8 +12,10 @@ interface Pass { isRTTNode?: boolean; renderTarget: THREE.RenderTarget; passNode
 type Build = THREE.NodeBuilder & { renderPipeline?: unknown; context: { renderPipelineState: { viewOffsetOwner?: unknown } }; getSharedContext(): object };
 
 export class Temporal extends TAAUNode {
-  constructor(color: Tex, depth: Tex, move: Tex, cam: THREE.Camera) {
-    super(color, depth, move, cam); const me = this as unknown as Inner; me._reprojection.dispose();
+  /** 1 : gros plan presque immobile. Les contours s'accumulent alors comme le reste, et l'alpha porte le flou voulu en chaque point, lissé avec la couleur. */
+  readonly #portrait: F;
+  constructor(color: Tex, depth: Tex, move: Tex, cam: THREE.Camera, portrait: F) {
+    super(color, depth, move, cam); this.#portrait = portrait; const me = this as unknown as Inner; me._reprojection.dispose();
     // Ce résolveur juge l'historique à la couleur : la copie de profondeur de la version d'origine est inutile.
     me._reprojection = { needsHistoryReset: () => false, update: () => undefined, dispose: () => undefined };
   }
@@ -49,10 +51,11 @@ export class Temporal extends TAAUNode {
       let h = vec4(0) as unknown as V4; let hw = float(0) as unknown as F; const five = at5.map((x) => old.sample(x).toConst()); k.forEach((x, i) => { h = h.add(five[i].mul(x)) as unknown as V4; hw = hw.add(x) as unknown as F; });
       const past = clipAABB(mean, safeHalfFloat(h.div(hw).max(0)), a, z) as unknown as V4;
       const inside = from.greaterThanEqual(0).all().and(from.lessThanEqual(1).all());
-      const share = fw.mul(0.8).clamp(0.3, 1).mul(this.currentFrameWeight).add(speed.mul(0.012).min(0.12)).clamp(0, 1).max(live.mul(0.55));
+      const share = fw.mul(0.8).clamp(0.3, 1).mul(this.currentFrameWeight).add(speed.mul(0.012).min(0.12)).clamp(0, 1).max(live.mul(mix(0.55, 0.12, this.#portrait)));
       // Un corps vient de quitter ce point : son ancienne couleur n'a plus rien à y faire. L'alpha de l'historique retient où étaient les corps, liseré compris.
-      const bared = five[2].w.greaterThan(0.5).and(mv.z.lessThan(0.5));
-      return vec4(inside.and(bared.not()).select(flickerReduction(now, past, share) as unknown as V4, smooth).rgb, mv.z.clamp());
+      // En gros plan ce test serait faux : le décalage d'une fraction de pixel fait entrer et sortir le bord du corps à chaque image, et l'historique jeté laissait des marches.
+      const near1 = this.#portrait.greaterThan(0.5).toConst(); const bared = five[2].w.greaterThan(0.5).and(mv.z.lessThan(0.5)).and(near1.not());
+      const sum = inside.and(bared.not()).select(flickerReduction(now, past, share) as unknown as V4, smooth).toConst(); return vec4(sum.rgb, near1.select(sum.w, mv.z.clamp()));
     });
     const shared = context(builder.getSharedContext()); me._resolveMaterial.contextNode = shared; me._resolveMaterial.fragmentNode = resolve(); me._seedMaterial.contextNode = shared; me._seedMaterial.fragmentNode = (color as unknown as { sample(q: unknown): V4 }).sample(uv());
     return me._textureNode;

@@ -11,9 +11,12 @@ import { SOUTH, setMarks, type SceneMaker } from './set.ts';
 const GAZE: readonly (readonly [number, number, number, number])[] = [[4.6, -1.7, 1.5, 6.4], [1.5, -0.35, 1.2, 5.3], [3.8, -2.4, 1.45, 5.2], [3.4, 0, 0, 0]];
 const LOOP = GAZE.reduce((n, g) => n + g[0], 0);
 
+/** `?plan=proche` : héros coupé à la taille, à comparer avec le plan d'origine. */
+const CLOSE = new URLSearchParams(location.search).get('plan') === 'proche';
+
 export const menuScene = (fade: number): SceneMaker => (s, end) => {
   const eyes = { x: -1.7, y: 1.5, z: 6.4 }; let last = 0;
-  const frame = rail([[-0.2, 0.8, 6.3], [-0.12, 0.84, 6.12]], [[-0.3, 1.17, 4.3], [-0.27, 1.19, 4.3]], { fov: 48, blur: 0.45, focus: [1.72, 1.56], exposure: 1.32 });
+  const frame = CLOSE ? rail([[0.0, 1.0, 5.86], [0.03, 1.02, 5.8]], [[0.04, 1.217, 4.3], [0.06, 1.222, 4.3]], { fov: 33, blur: 0.45, focus: [1.55, 1.5], exposure: 1.14 }) : rail([[-0.2, 0.8, 6.3], [-0.12, 0.84, 6.12]], [[-0.3, 1.17, 4.3], [-0.27, 1.19, 4.3]], { fov: 48, blur: 0.45, focus: [1.72, 1.56], exposure: 1.14 });
   const move: Move = (v, u, t) => {
     frame(v, u, t); v.x += Math.sin(t * 0.17) * 0.05; v.y += Math.sin(t * 0.23 + 1) * 0.02;
     const dt = Math.max(0, Math.min(0.1, t - last)); last = t; let k = (t + 1) % LOOP; let i = 0; while (k > GAZE[i][0]) k -= GAZE[i++][0];

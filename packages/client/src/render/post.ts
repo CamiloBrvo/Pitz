@@ -19,7 +19,7 @@ export const veil = mrt({ velocity: vec4(0) });
 
 export class Post {
   /** Réglages vivants : aucun ne reconstruit la chaîne. */
-  readonly u = { exposure: uniform(1), fade: uniform(0), blur: uniform(0), focus: uniform(4), dusk: uniform(0), steps: uniform(14, 'int'), ao: uniform(1) };
+  readonly u = { exposure: uniform(1), fade: uniform(0), blur: uniform(0), focus: uniform(4), dusk: uniform(0), steps: uniform(14, 'int'), ao: uniform(1), /** 1 à l'accueil : contours et flou lissés ensemble, pour un sujet proche et presque immobile. */ portrait: uniform(0) };
   readonly #pipe: THREE.RenderPipeline; readonly #trash: { dispose(): void }[] = []; readonly #glow: ReturnType<typeof bloom>;
   readonly #cam: THREE.PerspectiveCamera; readonly #world = uniform(new THREE.Matrix4()); readonly #inv = uniform(new THREE.Matrix4()); readonly #eye = uniform(new THREE.Vector3()); readonly #near = uniform(0.1); readonly #far = uniform(2000); readonly #aspect = uniform(16 / 9); readonly #scale = uniform(1); readonly #shadow = uniform(new THREE.Matrix4()); readonly #sun: SunShadow; readonly #shift = uniform(0); readonly #sharp = uniform(0.8); readonly #scaled: [{ setResolutionScale(k: number): unknown }, number][] = []; #frame = 0; readonly #renderer: THREE.WebGPURenderer; readonly #vp = new THREE.Matrix4();
 
@@ -62,6 +62,8 @@ export class Post {
     })(), 0.5, half) as unknown as Tex;
     const soft = smooth(smooth(march as unknown as Tex, 1, 0), 0, 1);
 
+    /** Flou voulu à une distance donnée, 0 net à 1. */
+    const coc = (z: F): F => z.sub(u.focus).abs().sub(u.focus.mul(0.1)).div(z.max(0.1)).clamp(0, 1) as unknown as F;
     // 3. Mélange : creux bleutés, puis lumière dans l'air.
     const raw = own(Fn(() => {
       const p = uv(); const c = col.sample(p).rgb.toVar(); const z = perspectiveDepthToViewZ(depth(p as unknown as V2), near, far).negate(); const h = vec2(0.5).div(vec2(soft.size(int(0)) as unknown as V2)); const acc = vec2(0).toVar(); const w = float(1e-4).toVar();
@@ -70,10 +72,10 @@ export class Post {
       // Une surface en plein soleil garde sa lumière : seule sa part d'ombre se creuse.
       const bright = smoothstep(0.35, 1.5, dot(c, vec3(0.3, 0.6, 0.1))); const occ = mix(acc.y, float(1), bright.mul(0.55)); c.mulAssign(mix(vec3(0.44, 0.43, 0.44), vec3(1), occ));
       const V = this.#world.mul(vec4(getViewPosition(p, float(0.5), this.#inv).normalize(), 0)).xyz; const mu = V.dot(air.sunDir).max(0); const phase = mu.pow(3).mul(0.55).add(mu.pow(14).mul(0.8)).add(0.13);
-      const beam = acc.x.mul(mix(float(0.5), float(1.3), smoothstep(0.08, 0.5, acc.x))); return vec4(c.add(air.shaft.mul(beam).mul(phase).mul(air.shaftI)).min(60), 1);
+      const beam = acc.x.mul(mix(float(0.5), float(1.3), smoothstep(0.08, 0.5, acc.x))); return vec4(c.add(air.shaft.mul(beam).mul(phase).mul(air.shaftI)).min(60), u.portrait.greaterThan(0.5).select(coc(z as unknown as F), float(1)));
     })(), 1, { depthBuffer: false });
     // Anticrénelage et agrandissement temporels : chaque image décale la vue d'une fraction de pixel et complète la précédente.
-    const up = keep(new Temporal(raw as unknown as THREE.TextureNode, dep as unknown as THREE.TextureNode, sc.getTextureNode('velocity') as unknown as THREE.TextureNode, cam)); up.currentFrameWeight = 0.09; const lit = up.getTextureNode();
+    const up = keep(new Temporal(raw as unknown as THREE.TextureNode, dep as unknown as THREE.TextureNode, sc.getTextureNode('velocity') as unknown as THREE.TextureNode, cam, u.portrait as unknown as F)); up.currentFrameWeight = 0.09; const lit = up.getTextureNode();
     this.#glow = keep(bloom(lit as unknown as V4, 0.2, 0.62, 1.5)); this.#scaled.push([this.#glow, 0.5]); const glow = this.#glow;
 
     // 4. Image finale. La netteté se fait ici, sur l'image lumineuse, avant le grain : une passe plein écran de moins.
@@ -85,14 +87,25 @@ export class Post {
       const s = a[0].add(a[1]).add(a[2]).add(a[3]).mul(k).add(e).div(k.mul(4).add(1)).max(0).toConst(); return s.div(float(1).sub(dot(s, vec3(0.3, 0.59, 0.11))).max(0.01)) as unknown as V3;
     };
     const final = Fn(() => {
-      const p = uv(); const c = crisp(p as unknown as V2).toVar(); const coc = (q: V4): F => q.z.sub(u.focus).abs().sub(u.focus.mul(0.1)).div(q.z.max(0.1)).clamp(0, 1).mul(u.blur) as unknown as F;
+      const p = uv(); const c = crisp(p as unknown as V2).toVar(); const loss = (q: V4): F => coc(q.z as unknown as F).mul(u.blur) as unknown as F;
       // Flou d'objectif : absent tant que `blur` est nul, donc gratuit pendant l'échange.
-      If(u.blur.greaterThan(0.01), () => {
+      // Gros plan : le flou de chaque point est déjà lissé dans l'alpha. La profondeur brute, elle, saute d'une image à l'autre au bord du sujet et y laissait un liseré granuleux.
+      const portrait = u.portrait.greaterThan(0.5).toConst();
+      If(u.blur.greaterThan(0.01).and(portrait), () => {
+        const k = lit.sample(p).a.clamp(0, 1).toConst(); const w = float(1).toVar(); const turn = ign.mul(6.283);
+        If(k.greaterThan(0.01), () => { Loop(44, ({ i }: { i: THREE.Node<'int'> }) => {
+          const r = float(i).add(0.5).div(44).sqrt(); const a = turn.add(float(i).mul(2.39996)); const s = lit.sample(p.add(vec2(a.cos(), a.sin().mul(this.#aspect)).mul(r).mul(0.0125).mul(u.blur).mul(k))).toConst();
+          // Le rayon suit déjà le flou du point : seul un voisin plus net compte moins, pour ne pas baver sur le fond.
+          const c0 = s.rgb.min(8); const m = smoothstep(0, 1, s.a.div(k)).mul(dot(c0, vec3(0.25)).add(1)); c.addAssign(c0.mul(m)); w.addAssign(m);
+        }); });
+        c.divAssign(w);
+      });
+      If(u.blur.greaterThan(0.01).and(portrait.not()), () => {
         const range = (q: V2): V4 => vec4(0, 0, perspectiveDepthToViewZ(depth(q), near, far).negate(), 1) as unknown as V4; const here = range(p as unknown as V2).toVar(); const one = vec2(1).div(vec2((raw as unknown as Tex).size(int(0)) as unknown as V2));
         // La profondeur est plus grossière que l'image : on garde la plus proche des voisines, le contour net du sujet reste lissé.
-        for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) here.z.assign(here.z.min(range(p.add(one.mul(vec2(x, y))) as unknown as V2).z)); const k = coc(here as unknown as V4).toVar(); const w = float(1).toVar(); const turn = ign.mul(6.283);
+        for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) here.z.assign(here.z.min(range(p.add(one.mul(vec2(x, y))) as unknown as V2).z)); const k = loss(here as unknown as V4).toVar(); const w = float(1).toVar(); const turn = ign.mul(6.283);
         Loop(36, ({ i }: { i: THREE.Node<'int'> }) => {
-          const r = float(i).add(0.5).div(36).sqrt(); const a = turn.add(float(i).mul(2.39996)); const q = p.add(vec2(a.cos(), a.sin().mul(this.#aspect)).mul(r).mul(0.0125).mul(u.blur)); const g = range(q as unknown as V2); const kk = coc(g as unknown as V4);
+          const r = float(i).add(0.5).div(36).sqrt(); const a = turn.add(float(i).mul(2.39996)); const q = p.add(vec2(a.cos(), a.sin().mul(this.#aspect)).mul(r).mul(0.0125).mul(u.blur)); const g = range(q as unknown as V2); const kk = loss(g as unknown as V4);
           const m0 = g.z.lessThan(here.z.mul(0.97)).select(kk, kk.min(k)); const s = lit.sample(q).rgb.min(8); const m = smoothstep(r.sub(0.3), r.add(0.05), m0.div(u.blur.max(0.01))).mul(dot(s, vec3(0.25)).add(1)); c.addAssign(s.mul(m)); w.addAssign(m);
         });
         c.divAssign(w);

@@ -1,12 +1,19 @@
 // Matières des personnages : peau à diffusion douce, yeux humides, cheveux à reflet allongé, étoffes et plumes traversées par la lumière.
 // Une seule écriture TSL pour WebGPU et WebGL 2.
 import * as THREE from 'three/webgpu';
-import { bitangentView, color, diffuseColor, float, mix, modelWorldMatrix, modelWorldMatrixInverse, normalMap, normalView, normalViewGeometry, positionLocal, positionViewDirection, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { bitangentView, cameraViewMatrix, color, dFdx, dFdy, diffuseColor, float, fwidth, mix, modelWorldMatrix, modelWorldMatrixInverse, normalMap, normalView, normalViewGeometry, positionLocal, positionView, positionViewDirection, positionWorld, roughness, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { TorchShadow } from './fx-shadow.ts';
 import { swayNode } from './wind.ts';
 
 type V3 = THREE.Node<'vec3'>; type F = THREE.Node<'float'>;
-interface Look { kind: 'skin' | 'cloth' | 'hair'; /** Part de lumière qui traverse, 0 à 1. */ thin: F; /** Occlusion : pas de liseré dans les creux. */ ao: F; /** Force des reflets de mèche. */ gloss: F }
+interface Look { kind: 'skin' | 'cloth' | 'hair' | 'eye'; /** Part de lumière qui traverse, 0 à 1. */ thin: F; /** Occlusion : pas de liseré dans les creux. */ ao: F; /** Force des reflets de mèche. */ gloss: F; /** Héros de l'affiche : matières de gros plan, éclairées aussi par `studio`. */ hero?: boolean }
 const INV_PI = 0.3183;
+/** Projecteurs de l'affiche : la torche, chaude, et le ciel froid du côté opposé. Seules les matières du héros les lisent : rien à payer ailleurs. Positions en mètres dans le monde ; `flick` fait vaciller. */
+export const studio = [0, 1].map((i) => ({ at: uniform(new THREE.Vector3(0, 3, 0)), tint: uniform(new THREE.Color(0, 0, 0)), flick: i === 0 }));
+/** Volet de la torche : bas et haut du dégradé, en mètres, et part de lumière gardée sous lui. Le visage reçoit tout, le torse moins. */
+export const flag = uniform(new THREE.Vector3(1.14, 1.48, 0.34));
+/** Ombre portée de la torche, lue par le héros seul. */
+export const cast = new TorchShadow();
 
 /** Lumière directe complétée : le passage à l'ombre rougit sur la peau, la lumière traverse étoffes et plumes. */
 class BodyLighting extends THREE.PhysicalLightingModel {
@@ -14,9 +21,10 @@ class BodyLighting extends THREE.PhysicalLightingModel {
   constructor(k: Look) { super(); this.#k = k; }
   override direct(given: THREE.LightingModelDirectInput, builder: THREE.NodeBuilder): void {
     // Un soleil bas colore la peau, il ne la rend pas orange : l'oeil s'habitue à la lumière du moment.
-    const raw = given.lightColor as unknown as V3; const input = this.#k.kind === 'skin' ? { ...given, lightColor: mix(raw, vec3(raw.dot(vec3(0.2126, 0.7152, 0.0722))), 0.34) as unknown as typeof given.lightColor } : given;
+    const raw = given.lightColor as unknown as V3; const input = this.#k.kind === 'skin' ? { ...given, lightColor: mix(raw, vec3(raw.dot(vec3(0.2126, 0.7152, 0.0722))), this.#k.hero ? 0.30 : 0.34) as unknown as typeof given.lightColor } : given;
     const { lightDirection: L0, lightColor: C0, reflectedLight: out } = input; const L = L0 as unknown as V3; const C = C0 as unknown as V3; const { kind, thin, ao, gloss } = this.#k; const V = positionViewDirection as unknown as V3; const N = normalView as unknown as V3; const alb = diffuseColor.rgb as unknown as V3;
-    if (kind !== 'hair') super.direct(input, builder);
+    if (kind === 'skin' && this.#k.hero) { this.#close(L, C, out as unknown as Light); return; }
+    if (kind !== 'hair') super.direct(input, builder); if (kind === 'eye') return;
     const nl = N.dot(L); const add = (v: V3): void => { (out.directDiffuse as unknown as { addAssign(n: V3): void }).addAssign(v); };
     const through = V.dot(L.add(N.mul(0.3)).normalize().negate()).saturate();
     if (kind === 'skin') {
@@ -38,14 +46,45 @@ class BodyLighting extends THREE.PhysicalLightingModel {
       add(vec3(0.020).add(strand.mul(0.006)).mul(s(j.add(-0.09)).pow(150)).add(strand.mul(vec3(0.0175, 0.0125, 0.0088)).mul(s(j.add(0.15)).pow(30))).mul(open).mul(C)); add(through.pow(5).mul(vec3(0.42, 0.24, 0.13)).mul(C).mul(ao).mul(0.075));
     }
   }
+  /** Peau vue de près. La lumière s'enfonce d'autant plus que la forme est fine : nez, lèvres et oreilles s'adoucissent, front et joues gardent leur modelé. */
+  #close(L: V3, C: V3, out: Light): void {
+    const { thin, ao } = this.#k; const V = positionViewDirection as unknown as V3; const N = normalView as unknown as V3; const G = normalViewGeometry as unknown as V3; const alb = diffuseColor.rgb as unknown as V3;
+    // Courbure en 1/m : une joue vaut environ 12, une aile de nez plus de 60.
+    const bend = fwidth(G).length().div(fwidth(positionView).length().max(1e-5)).clamp(0, 90); const k = smoothstep(8, 75, bend).mul(1.3).add(0.75);
+    // Chaque couleur lit sa propre normale : le rouge ignore les pores, le bleu les suit.
+    const n3 = vec3(mix(N, G, 0.82).normalize().dot(L), mix(N, G, 0.5).normalize().dot(L), mix(N, G, 0.3).normalize().dot(L)); const w = vec3(0.17, 0.085, 0.05).mul(k); const lit = n3.add(w).div(w.add(1)).saturate(); const soft = lit.mul(lit).mul(w.div(w.add(0.6))).add(lit.mul(float(1).sub(w.div(w.add(0.6)))));
+    out.directDiffuse.addAssign(soft.mul(alb).mul(C).mul(INV_PI));
+    // Deux reflets : le film gras, large, et l'eau de surface, étroite. Même quantité de lumière au total.
+    const H = L.add(V).normalize(); const nh = N.dot(H).saturate(); const nl = N.dot(L).saturate(); const nv = N.dot(V).abs().max(0.05); const r = roughness as unknown as F;
+    const lobe = (q: F): F => { const a = q.mul(q).max(0.02).toConst(); const a2 = a.mul(a); const d = nh.mul(nh).mul(a2.sub(1)).add(1); return a2.div(d.mul(d)).mul(INV_PI).mul(0.5).div(mix(nl.mul(nv).mul(2), nl.add(nv), a).max(0.02)) as unknown as F; };
+    const fres = float(1).sub(V.dot(H).saturate()).pow(5).mul(0.972).add(0.028); out.directSpecular.addAssign(C.mul(lobe(r.mul(1.15).min(1) as unknown as F).mul(0.86).add(lobe(r.mul(0.66) as unknown as F).mul(0.14)).mul(fres).mul(nl).mul(ao.mul(0.7).add(0.3))));
+    // Oreilles et ailes du nez : la lumière venue de derrière ressort rouge, sans passer par les pores.
+    const through = V.dot(L.add(G.mul(0.35)).normalize().negate()).saturate(); const back = G.dot(L).negate().mul(0.6).add(0.4).saturate();
+    out.directDiffuse.addAssign(through.pow(2.5).mul(0.75).add(back.mul(0.25)).mul(thin.mul(thin)).mul(vec3(1.0, 0.24, 0.11)).mul(alb.sqrt()).mul(C).mul(ao).mul(0.26));
+    const rim = float(1).sub(G.dot(V).saturate()).pow(4); out.directDiffuse.addAssign(rim.mul(ao.mul(ao)).mul(nl.mul(0.85).add(0.15)).mul(C).mul(alb.add(0.05)).mul(0.2));
+  }
+  /** Torche et ciel de l'affiche, calculés comme de vraies lumières. */
+  #lamps(builder: THREE.NodeBuilder): void {
+    const out = (builder.context as unknown as { reflectedLight: THREE.LightingModelDirectInput['reflectedLight'] }).reflectedLight;
+    // Au bord de l'ombre, la peau laisse filer un peu de rouge.
+    const dark = cast as unknown as F; const veil = (this.#k.kind === 'skin' ? vec3(dark.pow(0.72), dark, dark.pow(1.12)) : vec3(dark)).mul(mix(flag.z, float(1), smoothstep(flag.x, flag.y, positionWorld.y))).toConst() as unknown as V3;
+    for (const s of studio) {
+      const to = s.at.sub(positionWorld).toConst(); const d2 = to.dot(to); const beat = s.flick ? time.mul(9.1).sin().mul(0.045).add(time.mul(5.3).add(1.7).sin().mul(0.05)).add(time.mul(21).sin().mul(0.02)).add(1) : float(1);
+      const C = (s.tint as unknown as V3).mul(beat).div(d2.add(0.2)).mul(this.#k.kind === 'eye' ? this.#k.ao : this.#k.ao.mul(this.#k.ao).mul(0.94).add(0.06)).mul(this.#k.kind === 'hair' ? 0.5 : 1).mul(s.flick ? veil : vec3(1)).toConst();
+      this.direct({ lightDirection: cameraViewMatrix.mul(vec4(to.normalize(), 0)).xyz.normalize().toConst(), lightColor: C, reflectedLight: out } as unknown as THREE.LightingModelDirectInput, builder);
+    }
+  }
   override indirect(builder: THREE.NodeBuilder): void {
-    super.indirect(builder); const { kind } = this.#k; const r = (builder.context as { reflectedLight: { indirectDiffuse: { mulAssign(n: V3): void }; indirectSpecular: { mulAssign(n: F): void } } }).reflectedLight; const f = float(1).sub((normalView as unknown as V3).dot(positionViewDirection as unknown as V3).saturate()).pow(3);
+    if (this.#k.hero) this.#lamps(builder);
+    super.indirect(builder); const { kind } = this.#k; if (kind === 'eye') return; const r = (builder.context as { reflectedLight: { indirectDiffuse: { mulAssign(n: V3): void }; indirectSpecular: { mulAssign(n: F): void } } }).reflectedLight; const f = float(1).sub((normalView as unknown as V3).dot(positionViewDirection as unknown as V3).saturate()).pow(3);
     // Une chevelure n'est pas un miroir : le sol clair ne doit pas la griser.
     if (kind === 'hair') r.indirectSpecular.mulAssign(this.#k.ao.mul(this.#k.ao).mul(0.42) as unknown as F);
     // À contre-jour, seul le ciel éclaire : on garde la peau chaude et lisible.
+    if (this.#k.hero && kind === 'skin') { r.indirectDiffuse.mulAssign(vec3(0.60, 0.565, 0.52).add(f.mul(0.35))); return; }
     r.indirectDiffuse.mulAssign(kind === 'skin' ? vec3(1.24, 1.21, 1.18).add(f.mul(0.9)) : kind === 'cloth' ? vec3(1.22).add(f.mul(0.55)) : vec3(1.25, 1.06, 0.90).add(f.mul(1.0)).mul(this.#k.ao.mul(0.75).add(0.25)));
   }
 }
+interface Light { directDiffuse: { addAssign(n: unknown): void }; directSpecular: { addAssign(n: unknown): void } }
 /** Direction de la fibre : perpendiculaire à la tangente du dépliage. */
 function fibre(): V3 { return (bitangentView as unknown as V3).normalize() as unknown as V3; }
 /** Tangentes par sommet, pour que le reflet des mèches soit continu. */
@@ -110,16 +149,16 @@ function grid(face: boolean): THREE.Node<'vec2'> { return (face ? uv().mul(vec2(
 /** Sueur de tous les corps, 0 sec à 1 ruisselant. */
 export const sweat = uniform(0.45);
 const TEAM = [0xa32c1b, 0x2a7f98] as const;
-export interface Dress { team?: 0 | 1; /** Rayures et points pour daltoniens ; sinon rayures pour tous. */ patterns?: boolean; mask?: THREE.Texture | null; /** Même peinture, sur la planche de la tête. */ faceMask?: THREE.Texture | null }
+export interface Dress { team?: 0 | 1; /** Rayures et points pour daltoniens ; sinon rayures pour tous. */ patterns?: boolean; mask?: THREE.Texture | null; /** Même peinture, sur la planche de la tête. */ faceMask?: THREE.Texture | null; /** Matières de gros plan, pour le héros de l'affiche. */ hero?: boolean }
 
 /** Matière du moteur pour un matériau de personnage exporté (`…_skin`, `…_gear`, `…_hair`, `…_eye`). */
 export function bodyMaterial(src: THREE.MeshStandardMaterial, d: Dress = {}): THREE.Material {
-  const n = src.name; if (/eye/i.test(n)) return eye(src);
+  const n = src.name; const hero = d.hero === true; if (hero && /tear/i.test(n)) return tear(src); if (hero && /lash/i.test(n)) return lash(src); if (/eye/i.test(n)) return hero ? closeEye(src) : eye(src);
   const face = /face/i.test(n); const kind: Look['kind'] = /skin|face/i.test(n) ? 'skin' : /hair/i.test(n) ? 'hair' : 'cloth';
   const m = new BodyMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, src); m.name = n; m.metalness = 0; m.metalnessMap = null;
   // La face éclairée porte l'ombre : sinon la diffusion ferait apparaître le grain de la carte d'ombre sur le côté sombre.
-  if (kind !== 'cloth' || src.side === THREE.FrontSide) m.shadowSide = THREE.FrontSide; if (!src.map) { m.look = { ...m.look, kind }; return m; }
-  src.map.anisotropy = 8; const base = texture(src.map, uv()); const orm = src.roughnessMap ? texture(src.roughnessMap, uv()) : null; const thin = (orm ? orm.b : float(0)) as unknown as F; m.look = { kind, thin, ao: (orm ? orm.r : float(1)) as unknown as F, gloss: smoothstep(0.805, 0.795, uv().x).mul(0.9).add(0.1) as unknown as F };
+  if (kind !== 'cloth' || src.side === THREE.FrontSide) m.shadowSide = THREE.FrontSide; if (!src.map) { m.look = { ...m.look, kind, hero }; return m; }
+  src.map.anisotropy = 8; const base = texture(src.map, uv()); const orm = src.roughnessMap ? texture(src.roughnessMap, uv()) : null; const thin = (orm ? orm.b : float(0)) as unknown as F; m.look = { kind, hero, thin, ao: (orm ? orm.r : float(1)) as unknown as F, gloss: smoothstep(0.805, 0.795, uv().x).mul(0.9).add(0.1) as unknown as F };
   let rgb = base.rgb as unknown as V3; let rough = (orm ? orm.g.mul(src.roughness) : float(src.roughness)) as unknown as F; let amount: F | null = null;
   const paint = face ? d.faceMask : d.mask; if (paint && d.team !== undefined && kind !== 'hair') {
     const k = texture(paint, uv()); const tint = color(TEAM[d.team]) as unknown as V3; const lum = rgb.dot(vec3(0.35, 0.5, 0.15));
@@ -134,8 +173,12 @@ export function bodyMaterial(src: THREE.MeshStandardMaterial, d: Dress = {}): TH
     m.normalMap = null;     // La sueur brille par plaques : front, épaules, poitrine, là où la peau est déjà lisse.
     const wet = smoothstep(0.62, 0.36, rough).mul(sweat).mul(flat); rough = mix(rough, rough.mul(face ? 0.80 : 0.62), wet).add(g.a.sub(0.43).mul(-0.10)).clamp(0.2, 1) as unknown as F; rgb = rgb.mul(g.a.sub(0.43).mul(0.22).add(1)) as unknown as V3;
     // Le film de sueur comble le relief moyen du visage : il reste les pores, pas des bosses.
-    const calm = face ? wet.mul(0.9).saturate().oneMinus().mul(0.55).add(0.25) : float(1);
-    m.normalNode = normalMap(vec3(base0.xy.sub(0.5).mul(calm).add(0.5).add(g.xy.sub(0.5).mul(flat).mul(face ? 0.44 : 0.36)), base0.z));
+    const calm = hero ? float(1) : face ? wet.mul(0.9).saturate().oneMinus().mul(0.55).add(0.25) : float(1);
+    if (hero) {
+      // Deux tailles de grain. Là où l'écran ne peut plus montrer un pore, son relief devient un reflet plus large : ni scintillement, ni plastique.
+      const fine = texture(pores(), px.mul(2.63).add(0.37)); const len = g.xyz.mul(2).sub(1).length().clamp(0.3, 1); rough = rough.mul(rough).add(len.oneMinus().mul(0.9)).add(0.02).sqrt().clamp(0.32, 1) as unknown as F;
+      m.normalNode = normalMap(vec3(base0.xy.add(g.xy.sub(0.5).mul(flat).mul(0.85)).add(fine.xy.sub(0.5).mul(flat).mul(0.55)), base0.z));
+    } else m.normalNode = normalMap(vec3(base0.xy.sub(0.5).mul(calm).add(0.5).add(g.xy.sub(0.5).mul(flat).mul(face ? 0.44 : 0.36)), base0.z));
   }
   if (kind === 'cloth' && orm) {
     // Trame du coton : le canal de finesse désigne les étoffes tissées (0,2 à 0,85) ; cuir, jade et plumes n'en ont pas.
@@ -163,13 +206,44 @@ function eye(src: THREE.MeshStandardMaterial): THREE.Material {
   return m;
 }
 
+/** Centre et rayon de l'iris sur la planche des yeux, commune à tous les personnages. */
+const IRIS = vec2(0.5, 0.34); const IRIS_R = 0.146;
+/** Oeil de près : cornée bombée, iris en retrait vu à travers elle, blanc jamais blanc, ombre de la paupière. */
+function closeEye(src: THREE.MeshStandardMaterial): THREE.Material {
+  const m = new BodyMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, src); m.name = src.name; m.metalness = 0; m.metalnessMap = m.roughnessMap = m.normalMap = null; m.envMapIntensity = 0.9;
+  const at = uv(); const ball = smoothstep(0.72, 0.69, at.y); const N = normalViewGeometry as unknown as V3; const V = positionViewDirection as unknown as V3;
+  // Repère de la planche à la surface de l'oeil, tiré de l'image.
+  const px = dFdx(positionView) as unknown as V3; const py = dFdy(positionView) as unknown as V3; const ux = dFdx(at); const uy = dFdy(at); const side = ux.x.mul(uy.y).sub(uy.x.mul(ux.y)).sign(); const T = px.mul(uy.y).sub(py.mul(ux.y)).mul(side).normalize().toConst() as unknown as V3; const B = py.mul(ux.x).sub(px.mul(uy.x)).mul(side).normalize().toConst() as unknown as V3;
+  const d = at.sub(IRIS); const dome = smoothstep(1.08, 0.55, d.length().div(IRIS_R)).mul(ball); const cornea = N.add(T.mul(d.x).add(B.mul(d.y)).div(IRIS_R).mul(0.24).mul(dome)).normalize() as unknown as V3;
+  // L'iris est un disque plat au fond de la cornée : il glisse sous le regard.
+  const deep = vec2(V.dot(T), V.dot(B)).div(V.dot(N).max(0.45)).mul(-0.034).mul(dome); const q = d.add(deep); const r = q.length().div(IRIS_R).toConst();
+  const raw = (src.map ? texture(src.map, IRIS.add(q)).rgb : vec3(0.05)) as unknown as V3; const inIris = smoothstep(1.02, 0.94, r).mul(ball);
+  const L = cameraViewMatrix.mul(vec4(studio[0].at.sub(positionWorld).normalize(), 0)).xyz; const pool = q.div(IRIS_R).dot(vec2(L.dot(T), L.dot(B))).negate().mul(0.9).add(0.95).max(0.35);
+  const lum = raw.dot(vec3(0.3, 0.5, 0.2)); const iris = mix(raw, vec3(lum), 0.22).mul(vec3(0.92, 0.86, 0.84)).mul(pool).mul(smoothstep(1.02, 0.72, r).mul(0.75).add(0.25)); const white = mix(raw, vec3(lum), 0.25).mul(vec3(0.90, 0.83, 0.785)).mul(smoothstep(0.98, 1.3, r).mul(0.4).add(0.6));
+  // Ombre de la paupière et des cils sur le haut de l'oeil.
+  const lid = smoothstep(-0.20, -0.02, d.y).mul(0.58).add(0.42); const wide = smoothstep(0.30, 0.16, d.x.abs()).mul(0.5).add(0.5);
+  m.colorNode = mix(raw.mul(0.22), mix(white, iris, inIris).mul(lid).mul(wide), ball); m.normalNode = mix(N, cornea, ball).normalize(); m.roughnessNode = mix(float(0.8), mix(float(0.16), float(0.055), dome), ball); m.aoNode = mix(float(0.22), lid.mul(wide), ball);
+  // Tête penchée, le vrai reflet passe sous la paupière : un éclat discret reste attaché à l'iris.
+  const front = smoothstep(0.35, 0.75, N.dot(V)); const spot = smoothstep(0.024, 0.010, d.sub(vec2(0.050, -0.030)).length()).mul(0.75).add(smoothstep(0.040, 0.012, d.sub(vec2(-0.055, 0.045)).length()).mul(0.022));
+  m.emissiveNode = vec3(1, 0.93, 0.82).mul(spot).mul(front).add(iris.mul(inIris).mul(0.16)).mul(ball); m.look = { ...m.look, kind: 'eye', hero: true, ao: mix(float(0), lid.mul(wide), ball) as unknown as F }; return m;
+}
+/** Cils : bruns presque noirs, découpés par la planche. */
+function lash(src: THREE.MeshStandardMaterial): THREE.Material {
+  const m = new THREE.MeshStandardNodeMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, src); m.name = src.name; m.metalness = 0; m.metalnessMap = m.roughnessMap = null; m.roughness = 0.62; m.side = THREE.DoubleSide; m.transparent = false; m.alphaTest = src.alphaTest || 0.35; m.envMapIntensity = 0.25; m.color.multiplyScalar(src.map ? 0.55 : 1); if (!src.map) m.color.setRGB(0.012, 0.008, 0.006); return m;
+}
+/** Film humide au bord des paupières : on n'en voit que les reflets. */
+function tear(src: THREE.MeshStandardMaterial): THREE.Material {
+  const m = new THREE.MeshStandardNodeMaterial(); m.name = src.name; m.color.setRGB(0.30, 0.20, 0.17); m.roughness = 0.05; m.metalness = 0; m.envMapIntensity = 2.2; m.transparent = true; m.depthWrite = false;
+  m.opacityNode = float(1).sub((normalView as unknown as V3).dot(positionViewDirection as unknown as V3).saturate()).pow(2).mul(0.55).add(0.16); return m;
+}
+
 /** Habille un personnage entier. `cache` évite de recompiler la même matière pour deux copies. */
 export function dress(root: THREE.Object3D, d: Dress = {}, cache = new Map<string, THREE.Material>()): void {
   root.traverse((o) => {
     const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
-    const src = m.material as THREE.MeshStandardMaterial; const team = /skin|face|gear/i.test(src.name) ? d.team : undefined; const key = `${src.uuid}${team ?? ''}${d.patterns ?? true}`; let p = cache.get(key); if (!p) cache.set(key, (p = bodyMaterial(src, { ...d, team }))); m.material = p;
+    const src = m.material as THREE.MeshStandardMaterial; const team = /skin|face|gear/i.test(src.name) ? d.team : undefined; const key = `${src.uuid}${team ?? ''}${d.patterns ?? true}${d.hero ? 'h' : ''}`; let p = cache.get(key); if (!p) cache.set(key, (p = bodyMaterial(src, { ...d, team }))); m.material = p;
     if (/hair/i.test(src.name)) tangents(m.geometry);
     if (/hair|gear/i.test(src.name) && m.geometry.getAttribute('uv1') && (m as THREE.SkinnedMesh).isSkinnedMesh) (p as THREE.MeshStandardNodeMaterial).positionNode ??= flutter();
-    if (/eye|hair/i.test(src.name)) m.castShadow = /hair/i.test(src.name);
+    if (/eye|hair|lash|tear/i.test(src.name)) m.castShadow = /hair/i.test(src.name);
   });
 }

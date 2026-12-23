@@ -78,7 +78,22 @@ export class App implements AppApi, Host {
   #dress(): Promise<void> {
     const key = this.settings.quality; if (this.#bodyKey === key) return this.#dressing; this.#bodyKey = key;
     // Gardée : un match lancé pendant le chargement attend ces corps-là au lieu de choisir dans les anciens.
-    return this.#dressing = loadBodies(key === 'low', () => this.settings.teamPatterns).then((made) => { if (this.#bodyKey === key) this.bodies = made ?? greyBodies; else return this.#dressing; });
+    // Encore en jeu : repris tel quel, rien à recharger.
+    const i = this.#old.findIndex((o) => o.key === key); const back = i < 0 ? null : this.#old.splice(i, 1)[0].b;
+    return this.#dressing = (back ? Promise.resolve(back) : loadBodies(key === 'low', () => this.settings.teamPatterns)).then((made) => {
+      if (this.#bodyKey !== key) { this.#retire(key, made); return this.#dressing; }
+      const was = this.bodies as Partial<Bodies>; this.bodies = made ?? greyBodies; this.#retire(this.#worn, was.dispose ? was as Bodies : null); this.#worn = key;
+    });
+  }
+  /** Anciens corps : ils rendent leur mémoire dès que plus aucun n'est dans la scène. Une partie en cours garde les siens jusqu'au bout. */
+  readonly #old: { key: string; b: Bodies; idle: boolean }[] = []; #worn = ''; #broom = 0;
+  #retire(key: string, b: Bodies | null): void {
+    if (!b) return; this.#old.push({ key, b, idle: false }); if (this.#broom) return;
+    // Deux passages à vide de suite : une préparation de programmes encore en cours a le temps de finir.
+    this.#broom = window.setInterval(() => {
+      for (let i = this.#old.length; i--;) { const o = this.#old[i]; if (o.b.used()) o.idle = false; else if (!o.idle) o.idle = true; else { this.#old.splice(i, 1); o.b.dispose(); } }
+      if (!this.#old.length) { clearInterval(this.#broom); this.#broom = 0; }
+    }, 1200);
   }
   #dressing: Promise<void> = Promise.resolve();
 
@@ -87,7 +102,7 @@ export class App implements AppApi, Host {
   /** Avant l'ouverture : tout ce qu'elle montre doit être là, sous l'écran de chargement. */
   async gather(): Promise<void> {
     this.parts.ui?.showLoading(0.9); const b = this.bodies as Partial<Bodies>; b.reset?.();
-    await Promise.all([this.#rest, b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); await this.#gathered(8000);
+    await Promise.all([this.#rest, this.cinema.hero(), b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); await this.#gathered(8000);
   }
   /** Public et ville se construisent en arrière-plan : on les attend un peu, jamais plus de `most` millisecondes. */
   async #gathered(most: number): Promise<void> { const end = performance.now() + most; const f = this.scenery.far; while (((this.crowd && !this.crowd.society) || (f.visible && !f.children.length)) && performance.now() < end) await new Promise((ok) => { setTimeout(ok, 40); }); }
@@ -123,7 +138,7 @@ export class App implements AppApi, Host {
   }
 
   async start(request: MatchRequest): Promise<void> {
-    this.#clear(); this.request = request; this.#ended = false; this.#ready = false;
+    this.#clear(); this.cinema.dropHero(); this.request = request; this.#ended = false; this.#ready = false;
     const session = request.kind === 'online' ? request.session : request.kind === 'tutorial' ? this.#tutorial() : new LocalSession({
       config: { mode: request.mode, ...request.config, assistScale: [this.settings.placementAssist, 1] },
       seed: (Date.now() ^ (Math.random() * 1e9)) | 0, names: request.names,
@@ -173,13 +188,13 @@ export class App implements AppApi, Host {
   }
 
   quit(): void {
-    this.#clear(); const away = this.#venue !== 'copan'; this.#want = 'copan';
-    this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); if (away) void this.#home();
+    this.#clear(); const away = this.#venue !== 'copan'; this.#want = 'copan'; const bare = this.cinema.missesHero;
+    this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); if (away || bare) void this.#home(away);
   }
-  /** Retour du village : l'image de chargement couvre le changement de décor. */
-  async #home(): Promise<void> {
+  /** Retour au menu : l'image de chargement couvre le changement de décor et l'arrivée du héros détaillé. */
+  async #home(away: boolean): Promise<void> {
     const ui = this.parts.ui; ui?.showLoading(0.5); await this.#shown(); if (this.session) return;
-    try { await this.scenery.loadNear('copan', this.settings.quality); if (this.#want === 'copan') { this.#seat('copan'); await this.#gathered(4000); await this.stage.warm(); } } catch { /* préparés à l'affichage */ } finally { if (!this.session) ui?.hideLoading(); }
+    try { const [star] = await Promise.all([this.cinema.hero(), away ? this.scenery.loadNear('copan', this.settings.quality) : null]); if (this.session) return; if (star && this.cinema.poster) this.cinema.menu(0); if (this.#want === 'copan') { if (away) { this.#seat('copan'); await this.#gathered(4000); } await this.stage.warm(); } } catch { /* préparés à l'affichage */ } finally { if (!this.session) ui?.hideLoading(); }
   }
   /** Laisse l'image de chargement s'afficher avant que le travail n'occupe la page ; onglet caché, on n'attend pas. */
   #shown(): Promise<void> { return Promise.race([new Promise<void>((ok) => { requestAnimationFrame(() => requestAnimationFrame(() => ok())); }), new Promise<void>((ok) => { setTimeout(ok, 120); })]); }
@@ -195,7 +210,9 @@ export class App implements AppApi, Host {
     const look = `${this.settings.quality}${this.settings.teamPatterns}`; const changed = look !== this.#lookKey; this.#lookKey = look;
     void this.scenery.loadNear(this.#want, this.settings.quality).then(() => { this.#seat(this.#want); });
     // Les adversaires arrivent après les deux premiers corps : sans les attendre, ils prendraient le visage du joueur.
-    if (changed) void this.#dress().then(async () => { if (this.session) return; const b = this.bodies as Partial<Bodies>; await Promise.all([b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); if (!this.session && b === this.bodies) this.cinema.recast(); });
+    if (changed) void this.#dress().then(async () => { if (this.session) return; const b = this.bodies as Partial<Bodies>; await Promise.all([b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); if (this.session || b !== this.bodies) return;
+      // Le héros détaillé n'existe qu'en qualité élevée : préparé hors champ avant de prendre sa place, démonté avant de rendre sa mémoire.
+      if (this.settings.quality === 'high') { if (await this.cinema.hero() && !this.session) { this.cinema.shelve(); await this.stage.warm().catch(() => undefined); } if (!this.session) this.cinema.recast(); } else { const h = this.cinema.stealHero(); this.cinema.recast(); h?.dispose(); } });
   }
   #lookKey = '';
 
