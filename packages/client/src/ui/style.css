@@ -22,8 +22,9 @@ html { font-size: calc((4px + min(.9375vw, 1.6667vh)) * var(--text-scale, 1)); }
 
 /* --- Menus sur la scène -------------------------------------------------- */
 .pz-book { position: absolute; inset: 0; display: flex; pointer-events: none; transition: opacity .35s; }
-.pz-shade { position: absolute; inset: 0; animation: appear .7s both;
-  background: radial-gradient(ellipse 62% 125% at 0 52%, rgb(var(--deep) / .9), rgb(var(--deep) / .68) 44%, rgb(var(--deep) / 0)); }
+.pz-shade { position: absolute; inset: 0; transition: opacity .7s;
+  background: radial-gradient(ellipse 44% 40% at 16% 9%, rgb(var(--deep) / .5), rgb(var(--deep) / 0)), radial-gradient(ellipse 62% 125% at 0 52%, rgb(var(--deep) / .9), rgb(var(--deep) / .68) 44%, rgb(var(--deep) / 0)); }
+@starting-style { .pz-shade { opacity: 0; } }
 .pz-book:is([data-mode='pause'], [data-mode='end'], .open) .pz-shade { background: linear-gradient(90deg, rgb(var(--deep) / .93), rgb(var(--deep) / .74) 34%, rgb(var(--deep) / .5) 100%); }
 .pz-leaf { pointer-events: auto; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--red) transparent; scrollbar-width: thin; outline: none; }
 .pz-nav { position: relative; flex: none; width: 33rem; height: 100%; padding: 2.6rem 1rem 2.2rem 3.4rem; display: flex; flex-direction: column; gap: 1.4rem; color: var(--cream); text-shadow: 0 1px 3px rgb(var(--deep) / .9), 0 0 1.1em rgb(var(--deep) / .6); }
@@ -326,6 +327,8 @@ html { font-size: calc((4px + min(.9375vw, 1.6667vh)) * var(--text-scale, 1)); }
 .pz-loading .fill { overflow-x: clip; overflow-y: visible; transform: translateX(-100%); will-change: transform; } .pz-loading .fill > svg { will-change: transform; } .pz-loading .trail { stroke: #f3c878; stroke-width: 3; }
 .pz-loading .ball { will-change: transform; } .pz-loading .at { position: absolute; width: 5.4%; aspect-ratio: 1; margin: -2.7% 0 0 -2.7%; } .pz-loading .at > * { position: absolute; inset: 0; }
 .pz-loading .spin circle { stroke: rgb(255 214 150 / .75); stroke-width: 1; } .pz-loading .spin path { stroke: #c79a78; stroke-width: 1.3; opacity: .6; }
+/* Au passage vers le menu, son voile remplace d'un coup celui de l'image, identique : la gauche ne s'éclaircit jamais. */
+.pz:has(> .pz-loading.ready) .pz-shade { transition: none; } body:has(.pz-loading.ready):has(.pz-book:not([hidden]) .pz-shade) #boot::before { opacity: 0; transition: none !important; }
 #boot[hidden] { display: none; } #boot::before { transition: opacity .6s; } #boot.ready::before { opacity: 0; } #boot { transition: opacity .8s ease-in-out; } #boot.leave { opacity: 0; } #boot.again { background: none; }
 #boot .air { position: absolute; inset: 0; } #boot .air > i { position: absolute; }
 #boot .mist { left: -30%; top: 30%; width: 130%; height: 34%; background: radial-gradient(closest-side, rgb(255 238 208 / .34), rgb(255 238 208 / 0)); animation: mist 26s ease-in-out infinite alternate; } #boot .mist.low { left: 0; top: 48%; height: 30%; opacity: .7; animation-duration: 34s; animation-direction: alternate-reverse; }
