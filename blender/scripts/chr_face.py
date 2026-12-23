@@ -78,8 +78,22 @@ def flesh(s, c):
             px, pz = X[j] - x, Z[j] - z; t = np.clip(px * dx + pz * dz, 0, L_); dd = np.hypot(px - t * dx, pz - t * dz); m = gs(dd, .00016 * (1.2 - .6 * t / L_)) * .62 * np.interp(u, [0, .12, .8, 1], [.55, 1, 1, .7]); col[j] = mix(col[j], lin('2e1d14'), m)
     # racines : le cuir chevelu se devine entre les poils, sans bord
     if s.hl is not None:
-        st = vnoise(np.stack([X * 900, Z * 260 + Y * 260, Y * 500], 1), 1, 31); k = sstep(-.0075, .0085, s.hl + (st - .5) * .012); col = mix(col, lin(c.get('scalp', '20130d')), k * .82 * (.55 + .6 * st) * head * (1 - .70 * sstep(ez + .018, ez - .004, Z) * (Y < HR.frame(h)['eay'] - .006))); s.rough = mix(s.rough, .7, k * head)
+        st = vnoise(np.stack([X * 900, Z * 260 + Y * 260, Y * 500], 1), 1, 31); k = sstep(-.0075, .0085, s.hl + (st - .5) * .012); col = mix(col, lin(c.get('scalp', '20130d')), k * .82 * (.55 + .6 * st) * head * (1 - s.fav * .92)); s.rough = mix(s.rough, .7, k * head * (1 - s.fav)); col = strokes(s, col, c, head)
     s.col = np.clip(col, .002, 1); return s
+def strokes(s, col, c, head, n=5200):
+    """lisière dessinée poil par poil dans la peau : dense sous les mèches, duvet rare et clair vers le front, favoris couchés vers le bas."""
+    tie = c.get('tie3')
+    if tie is None: return col
+    P = s.P; ez = s.eyec[2]; hl = s.hl; r = np.random.default_rng(c.get('seed', 0) + 811); near = np.nonzero((head > .5) & (hl > -.016) & (hl < .016))[0]
+    if len(near) < 500: return col
+    G = .008; key = lambda q: (np.floor(q / G).astype(np.int64) + 4096) @ np.array([1 << 28, 1 << 14, 1]); kk = key(P[near]); od = np.argsort(kk); near, kk = near[od], kk[od]; nb = np.array([[i, j, k] for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)]); hz = hl[near]; fv = s.fav[near]
+    w = np.where(hz < 0, np.exp(hz / .0042), 1.) * (1 - .62 * fv) * np.where((fv > .5) & (hz < 0), .5, 1); dark, down = lin('17100b'), lin(c.get('duvet', '3a271b'))
+    for i in r.choice(len(near), n, p=w / w.sum()):
+        p = P[near[i]]; N_ = s.Nn[near[i]]; f = fv[i]; out = np.clip(-hz[i] / .010, 0, 1); v = tie - p; v = v / np.linalg.norm(v) * (1 - f) + np.array([0, .45, -1.]) * f + r.normal(0, .16 + .22 * out, 3); v -= N_ * (v @ N_); v /= np.linalg.norm(v) + 1e-9; L = r.uniform(.006, .013) * (1 - .45 * f) * (1 - .35 * out); m0 = p + v * L * .5
+        j = np.concatenate([near[a:b] for a, b in zip(*(np.searchsorted(kk, key(np.floor(m0 / G)[None] * G + nb * G + G * .5), side=q) for q in ('left', 'right')))]) 
+        if not len(j): continue
+        q = P[j] - p; t = np.clip(q @ v, 0, L); bow = r.normal(0, .06) * t * (1 - t / L); d = np.linalg.norm(q - v * t[:, None], axis=1) + np.abs(bow) * .3; m = sstep(1.35, .45, d / (.00013 * (1.15 - .75 * t / L))) * (.80 - .42 * out) * (1 - .30 * f); m[m < .02] = 0; col[j] = mix(col[j], mix(dark, down, out)[None] if np.ndim(out) else dark * (1 - out) + down * out, m)
+    return col
 def brow_z(u, ez, er): u = np.clip(u, -.1, 1.1); return ez + er * 1.36 - .0042 + .0044 * np.sin(np.clip(u, 0, 1) * 2.2) - .0042 * u ** 2
 def brow_w(u): return .0036 * np.interp(u, [-.1, 0, .18, .55, 1, 1.1], [.3, .85, 1., .85, .25, .1])
 # ---------- poils ----------
@@ -153,15 +167,15 @@ def hairline_cards(H, n=300, L=.20, baby=150, seed=5):
     """racines une à une, chaque mèche file de la lisière à l'attache et s'affine : pas de bout coupé au milieu du crâne."""
     r = np.random.default_rng(seed); g = H.g; g.sw = None; F = np.array((0, .05, .16, .36, .60, .82, 1.))
     for i in range(n):
-        p = (i + r.random()) / n * 2 * np.pi; x1 = 1.0 + r.normal(.004, .011); l = (x1 - .03) * (1. if i % 3 else r.uniform(.55, .9)); dp = r.normal(0, .022); q = []; nr = []; hi = r.uniform(.0004, .0040); w0 = r.random() * 6
+        p = (i + r.random()) / n * 2 * np.pi; x1 = 1.0 + r.normal(.000, .017); l = (x1 - .03) * (1. if i % 3 else r.uniform(.55, .9)); dp = r.normal(0, .034); q = []; nr = []; hi = r.uniform(.0004, .0052); w0 = r.random() * 6
         for j, f in enumerate(F): x = x1 - l * f; pp = p + dp * f + .010 * np.sin(f * 5 + w0) * f; t = .05 + (H.tmax(pp) - .05) * x; d = H.dir(pp, t); q.append(H.hit(pp, t) + d * (-.0003 if j == 0 else H.lift(pp, min(x, 1)) + .0010 + hi * np.sin(np.pi * min(f + .15, 1)) - (.0035 if j == 6 else 0))); nr.append(d)
-        H.ribbon(q, nr, r.uniform(.0045, .0085) * np.interp(F, [0, .10, .6, 1], [.30, 1., .9, .45]), (1, 2, 1, 0)[i % 4], v0=r.uniform(.51, .55), v1=.96)
+        H.ribbon(q, nr, r.uniform(.0035, .0080) * np.interp(F, [0, .06, .16, .6, 1], [.10, .45, 1., .9, .45]), (1, 2, 2, 1)[i % 4], v0=r.uniform(.51, .55), v1=.96, roll=r.normal(0, .28) * np.sin(np.pi * F))
     fy = H.f['ey']; ea = H.f['eay']
     for i in range(baby):
         p = r.random() * 2 * np.pi; o = H.hit(p, H.tmax(p)); sideb = ea - .046 < o[1] < ea - .010
-        nape = o[1] > ea; x = 1.0 + (r.normal(-.004, .004) if nape or sideb else abs(r.normal(.004, .016))); t = .05 + (H.tmax(p) - .05) * x; d = H.dir(p, t); o = H.hit(p, t)
-        if abs(H.hl(o[None])[0]) > .012: continue
-        v = H.dir(p + r.normal(0, .16), t - .15) - d; v /= np.linalg.norm(v) + 1e-9; nn = np.array(H.bv.find_nearest(Vector(o))[1]); nn = nn if nn @ d > 0 else -nn; v -= nn * (v @ nn); v /= np.linalg.norm(v); card(g, o, v, nn, r.uniform(.006, .013), .00042, .912 + r.random() * .060, H.hw, .018, lift=.0016, curl=r.normal(0, .35))
+        nape = o[1] > ea; x = 1.0 + (r.normal(-.004, .004) if nape or sideb else r.normal(.004, .013)); t = .05 + (H.tmax(p) - .05) * x; d = H.dir(p, t); o = H.hit(p, t)
+        if abs(H.hl(o[None])[0]) > .014: continue
+        v = H.dir(p + r.normal(0, .16), t - .15) - d; v /= np.linalg.norm(v) + 1e-9; nn = np.array(H.bv.find_nearest(Vector(o))[1]); nn = nn if nn @ d > 0 else -nn; v -= nn * (v @ nn); v /= np.linalg.norm(v); card(g, o, v, nn, r.uniform(.008, .019), .00030, .912 + r.random() * .066, H.hw, .012, lift=.0011, curl=r.normal(0, .22))
 # ---------- peinture au doigt ----------
 def finger(s, pts, w, key, end=.55, mask=1.):
     """trait d'un doigt trempé : bout rond et chargé, puis la peau reparaît en filets."""

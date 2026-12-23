@@ -23,10 +23,11 @@ def hair_maps(N=1024, tone='0e0a08', seed=0, grey=0.):
     st2 = np.where(ci == 4, (np.sin(U * 5 * 2 * np.pi * 26 + (1 - V_) * 6) * .5 + .5), st); al = np.where(lo, al, (st2 < d * 1.35 - .12).astype(np.float32)); al = np.clip(T.blur(al, .6) * 1.15, 0, 1); al[(U * 5 % 1 < .02) & ~lo] = 0
     nm = T.normal_from(H * .00016, 1900, 260); O = np.stack([.68 - np.clip(-H * .22, 0, .45), np.clip(.62 - H * .06, .45, .8), H * 0], -1); return C, nm, O, al
 class Hair:
+    nape = ()                                                                       # os ajoutés au crâne pour que les mèches trouvent la nuque
     def __init__(s, h, geo, hl, tie, thick=.012, seed=1):
         """tie : direction (y, z) du point d'attache depuis le centre du crâne."""
         s.h, s.g, s.hl = h, geo, hl; s.f = f = frame(h); s.c = np.array([0, f['eay'] - .012, f['ez'] + .028]); s.a = np.array([0, *tie], float); s.a /= np.linalg.norm(s.a); s.rg = np.random.default_rng(seed); s.th = thick
-        hw = h.w('head') > .5; ear = h.G['ears'][:NB] > .3; k = hw[h.tri].all(1) & ~ear[h.tri].any(1); s.bv = BVHTree.FromPolygons(h.V[:NB].tolist(), h.tri[k].tolist()); s.e1 = np.array([1., 0, 0]); s.e2 = np.cross(s.a, s.e1); s.hw = h.bone(('head', 1))
+        hw = h.w('head', *s.nape) > .5; ear = h.G['ears'][:NB] > .3; k = hw[h.tri].all(1) & ~ear[h.tri].any(1); s.bv = BVHTree.FromPolygons(h.V[:NB].tolist(), h.tri[k].tolist()); s.e1 = np.array([1., 0, 0]); s.e2 = np.cross(s.a, s.e1); s.hw = h.bone(('head', 1))
         s.n = 48; ph = np.arange(s.n) / s.n * 2 * np.pi; s.tm = np.zeros(s.n)
         for i, p in enumerate(ph):
             t = np.radians(np.arange(4, 172, 2.)); q = np.array([s.hit(p, x) for x in t]); o = s.hl(q) < 0; s.tm[i] = t[o.argmax()] if o.any() else t[-1]
@@ -45,9 +46,11 @@ class Hair:
                 p = j / nu * 2 * np.pi; U[i, j] = (j / nu, .5 - .492 * x)
                 if j < nu: t = .06 + (s.tmax(p) - .06 + .02) * x; P[i, j] = s.hit(p, t) + s.dir(p, t) * s.lift(p, x)
         s.g.grid(P, U, 'hair', s.hw, closed=True, flip=False)
-    def ribbon(s, pts, nrm, wd, col, W=None, v0=.995, v1=.505, taper=.0):
+    def ribbon(s, pts, nrm, wd, col, W=None, v0=.995, v1=.505, taper=.0, roll=None):
         """mèche plate : pts (n,3), nrm (n,3), largeur wd."""
-        pts = np.asarray(pts, float); nrm = np.asarray(nrm, float); n = len(pts); tg = np.gradient(pts, axis=0); sd = np.cross(tg, nrm); sd /= np.linalg.norm(sd, axis=1, keepdims=True) + 1e-9; t = np.linspace(0, 1, n); w = wd * (1 - taper * t) * .5; P = np.stack([pts - sd * w[:, None], pts + sd * w[:, None]], 1)
+        pts = np.asarray(pts, float); nrm = np.asarray(nrm, float); n = len(pts); tg = np.gradient(pts, axis=0); sd = np.cross(tg, nrm); sd /= np.linalg.norm(sd, axis=1, keepdims=True) + 1e-9; t = np.linspace(0, 1, n); w = wd * (1 - taper * t) * .5
+        if roll is not None: r_ = np.clip(roll, -.6, .6)[:, None]; sd = sd * np.cos(r_) + nrm * np.sin(r_)
+        P = np.stack([pts - sd * w[:, None], pts + sd * w[:, None]], 1)
         U = np.zeros((n, 2, 2)); U[:, 0, 0] = col / 5 + .008; U[:, 1, 0] = (col + 1) / 5 - .008; U[:, :, 1] = (v0 + (v1 - v0) * t)[:, None]; s.g.grid(P, U, 'hair', s.hw if W is None else np.repeat(W[:, None], 2, 1), flip=True, out=nrm)
     def strands(s, n=26, wd=.026, rise=.0045, seg=6):
         for i in range(n):

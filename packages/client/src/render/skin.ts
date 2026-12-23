@@ -35,7 +35,7 @@ class BodyLighting extends THREE.PhysicalLightingModel {
       const lit = nl.mul(0.78).add(0.22).saturate(); add(lit.mul(lit).mul(alb).mul(C).mul(INV_PI * 1.15));
       // Chaque cheveu décale un peu son reflet ; au fond de la chevelure, plus rien ne brille.
       const strand = alb.div(vec3(0.010, 0.008, 0.006)).clamp(0.15, 2.6); const j = strand.x.sub(1).mul(0.028); const open = ao.mul(ao).mul(gloss).mul(lit);
-      add(vec3(0.020).add(strand.mul(0.006)).mul(s(j.add(-0.09)).pow(150)).add(strand.mul(vec3(0.020, 0.012, 0.007)).mul(s(j.add(0.15)).pow(30))).mul(open).mul(C)); add(through.pow(5).mul(vec3(0.42, 0.24, 0.13)).mul(C).mul(ao).mul(0.075));
+      add(vec3(0.020).add(strand.mul(0.006)).mul(s(j.add(-0.09)).pow(150)).add(strand.mul(vec3(0.0175, 0.0125, 0.0088)).mul(s(j.add(0.15)).pow(30))).mul(open).mul(C)); add(through.pow(5).mul(vec3(0.42, 0.24, 0.13)).mul(C).mul(ao).mul(0.075));
     }
   }
   override indirect(builder: THREE.NodeBuilder): void {
@@ -158,8 +158,8 @@ function eye(src: THREE.MeshStandardMaterial): THREE.Material {
   const ball = smoothstep(0.72, 0.69, uv().y); m.roughnessNode = mix(float(0.62), float(0.09), ball); m.aoNode = ball.mul(0.78).add(0.22);
   // Tête penchée, tout reflet vrai passe sous la paupière : un éclat reste donc attaché à l'iris, du même côté pour les deux yeux.
   const spot = (x: number, y: number, a: number): F => smoothstep(a, a * 0.45, uv().sub(vec2(0.5 + x, 0.34 - y)).length()) as unknown as F; const front = smoothstep(0.35, 0.75, (normalView as unknown as V3).dot(positionViewDirection as unknown as V3));
-  const glint = vec3(1, 0.96, 0.88).mul(spot(0.052, 0.020, 0.026).mul(0.62).mul(front).max(smoothstep(0.984, 0.994, at(0.29, 0.17, 0.94)).mul(0.7))).add(vec3(0.70, 0.82, 0.95).mul(spot(-0.055, -0.045, 0.045).mul(0.05).mul(front)));
-  m.emissiveNode = glint.add(vec3(0.70, 0.82, 0.95).mul(smoothstep(0.86, 0.985, at(-0.34, 0.12, 0.93))).mul(0.05)).add(alb.mul(0.05)).mul(ball);
+  const glint = vec3(1, 0.96, 0.88).mul(spot(0.052, 0.020, 0.026).mul(0.62).mul(front).max(smoothstep(0.984, 0.994, at(0.29, 0.17, 0.94)).mul(0.7))).add(vec3(0.90, 0.86, 0.80).mul(spot(-0.055, -0.045, 0.045).mul(0.016).mul(front)));
+  m.emissiveNode = glint.add(vec3(0.85, 0.86, 0.88).mul(smoothstep(0.86, 0.985, at(-0.34, 0.12, 0.93))).mul(0.014)).add(alb.mul(0.05)).mul(ball);
   return m;
 }
 

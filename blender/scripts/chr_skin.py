@@ -51,7 +51,8 @@ class Skin:
             b = m * sstep(.62 - m * .42, .80 - m * .3, hair) * brow; col = mix(col, lin('17100c'), np.clip(m * .55 * brow + b * .6, 0, .94)); H += b * .0002
         # naissance des cheveux et cuir chevelu
         if hairline is not None:
-            hl = R.at(np.clip(hairline(h.V[:NB]), -.05, .05)); s.hl = hl; k = sstep(-.004, .008, hl + (vnoise(P * [3, 3, 1], 700, 8) - .5) * .008); col = mix(col, lin('1a120d'), k * .9); rough = mix(rough, .7, k)
+            hl = R.at(np.clip(hairline(h.V[:NB]), -.05, .05)); s.hl = hl; k = sstep(-.004, .008, hl + (vnoise(P * [3, 3, 1], 700, 8) - .5) * .008); ea = h.V[:NB][h.G['ears'][:NB] > .5][:, 1].mean(); s.fav = sstep(ez + .036, ez + .008, Z) * sstep(ea + .012, ea - .004, Y) * head; k *= 1 - s.fav;     # favoris : poils épars, jamais un aplat
+            col = mix(col, lin('1a120d'), k * .9); rough = mix(rough, .7, k)
         else: s.hl = None
         # rides et plis
         H += front * age * (-.0006 * gs(((Z - ez - .045 + .004 * np.cos(X * 60)) % .012) - .006, .0012) * (Z > ez + .028) * (A < .05))

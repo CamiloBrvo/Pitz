@@ -8,9 +8,9 @@ g_ = lambda d, r: np.exp(-(d / r) ** 2)
 pos = lambda x: np.clip(x, 0, 1)
 MORPHS = dict(
     blink={'eye-left-closure': 1, 'eye-right-closure': 1},
-    smile={'mouth-corner-puller': .95, 'mouth-part-later': .16, 'eye-left-slit': .45, 'eye-right-slit': .45, 'mouth-elevation': .15, 'nose-left-dilatation': .3, 'nose-right-dilatation': .3},
+    smile={'mouth-corner-puller': .95, 'eye-left-slit': .45, 'eye-right-slit': .45, 'mouth-elevation': .15, 'nose-left-dilatation': .3, 'nose-right-dilatation': .3},
     shout={'mouth-open': .85, 'mouth-part-later': .30, 'eyebrows-left-down': .5, 'eyebrows-right-down': .5, 'nose-left-elevation': .6, 'nose-right-elevation': .6, 'neck-platysma': .7, 'eye-left-slit': .35, 'eye-right-slit': .35},
-    strain={'mouth-retraction': .9, 'mouth-parling': .8, 'mouth-part-later': .28, 'eyebrows-left-down': 1, 'eyebrows-right-down': 1, 'eye-left-slit': 1, 'eye-right-slit': 1, 'nose-left-elevation': 1, 'nose-right-elevation': 1, 'neck-platysma': 1},
+    strain={'mouth-retraction': .55, 'mouth-compression': .35, 'eyebrows-left-down': 1, 'eyebrows-right-down': 1, 'eye-left-slit': 1, 'eye-right-slit': 1, 'nose-left-elevation': 1, 'nose-right-elevation': 1, 'neck-platysma': 1},
     sad={'eyebrows-left-inner-up': 1, 'eyebrows-right-inner-up': 1, 'mouth-depression': .85, 'eye-left-slit': .5, 'eye-right-slit': .5, 'mouth-pursing': .15})
 def morphs(h, names=MORPHS):
     """écarts de chaque expression pour tous les sommets, aides comprises (cils)."""
@@ -333,6 +333,7 @@ def hair_maps(N=1024, tone='100b08', grey=0., seed=0, deep=False):
         C[h:, :int(3 * w5)] *= (1 + .09 * np.clip(tt[:, :int(3 * w5)], -1.5, 2))[..., None]
     C = np.clip(C, .0025, 1); al = np.clip(al, 0, 1); nm = T.normal_from(H * .00020, 1900, 220); O = np.stack([np.clip((.82 + H * .16) * ao, .16, 1), np.clip(.52 - H * .05, .36, .7), H * 0], -1); return C, nm, O, al
 class Mane(Hair):
+    nape = ('neck_01',)
     """chevelure en mèches fines posées sur une calotte peignée."""
     def cap2(s, nu=84, nv=12, back=.030):
         """calotte dont le bord reste sous les racines : la lisière est faite poil par poil."""
@@ -348,13 +349,13 @@ class Mane(Hair):
                 p = (i + s.rg.random() * .9) / n * 2 * np.pi; x1 = (.965 if l == 0 else .55 + .38 * s.rg.random()); xs = np.linspace(x1, x0, seg); dp = (s.rg.random() - .5) * .20; q = []; nr = []; hh = rise * (.35 + s.rg.random() * .9) * (1 + .5 * l); w0 = s.rg.random() * 6
                 for x in xs: pp = p + dp * (x - .5) + .012 * np.sin(x * 7 + w0); t = .05 + (s.tmax(pp) - .05) * x; d = s.dir(pp, t); q.append(s.hit(pp, t) + d * (s.lift(pp, x) + .0012 + .0008 * l + hh * np.sin(np.pi * np.clip((x1 - x) / (x1 - x0), 0, 1)) ** .8)); nr.append(d)
                 s.ribbon(q, nr, wd * (.7 + s.rg.random() * .6) * np.clip(np.sin(max(s.tmax(p) * .6, .6)), .5, 1), int(s.rg.integers(0, 3)), v0=.515, v1=.995)
-    def layers(s, n=(64, 60, 84), wd=(.016, .0115, .0068), seg=(7, 7, 6), rise=.0050):
+    def layers(s, n=(64, 60, 84), wd=(.016, .0115, .0068), seg=(7, 7, 6), rise=.0072):
         """trois étages de mèches : fond sombre, corps, dessus clairsemé. L'oeil voit entre elles."""
         for l in range(3):
             for i in range(n[l]):
                 p = (i + s.rg.random()) / n[l] * 2 * np.pi; nape = sstep(1.55, 1.9, s.tmax(p)); x1 = (.97, .96, .92)[l] - (0, .10, .62)[l] * s.rg.random() ** 1.6 - .05 * nape; x0 = .02 if l < 2 else .02 + .30 * s.rg.random() ** 2; xs = np.linspace(x1, x0, seg[l]); dp = s.rg.normal(0, .05); q = []; nr = []; clump = .5 + .5 * np.sin(p * 9 + 2 * np.sin(p * 4)); sink = (0, .0012, .0030)[l]; hh = (.0002, .0014, .0026)[l] + sink + rise * (0, .35, .75)[l] * s.rg.random() * clump * (1 - .7 * nape); w0 = s.rg.random() * 6
                 for x in xs: pp = p + dp * (x - .5) + .014 * np.sin(x * 6 + w0); t = .05 + (s.tmax(pp) - .05) * x; d = s.dir(pp, t); q.append(s.hit(pp, t) + d * (s.lift(pp, x) + .0008 - sink + hh * np.sin(np.pi * np.clip((x1 - x) / (x1 - x0), 0, 1)) ** .7)); nr.append(d)
-                s.ribbon(q, nr, np.interp(np.linspace(0, 1, seg[l]), [0, .3, .8, 1], [(.8, .45, .12)[l], 1, 1, .6]) * wd[l] * s.rg.uniform(.75, 1.3) * np.clip(np.sin(max(s.tmax(p) * .6, .6)), .5, 1), l, v0=.515, v1=.995)
+                s.ribbon(q, nr, np.interp(np.linspace(0, 1, seg[l]), [0, .3, .8, 1], [(.8, .45, .12)[l] * (1 - .80 * nape), 1 - .25 * nape, 1, .6]) * wd[l] * s.rg.uniform(.75, 1.3) * np.clip(np.sin(max(s.tmax(p) * .6, .6)), .5, 1), l, v0=.515, v1=.995, roll=(0, .30, .42)[l] * (1 - .75 * nape) * s.rg.normal() * np.sin(np.linspace(.35, 2.9, seg[l])))      # mèches vrillées : chacune prend la lumière à sa façon
     def wisps(s, n=26, L=.035):
         """cheveux fous autour de la lisière et du sommet."""
         for i in range(n):

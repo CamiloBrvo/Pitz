@@ -85,7 +85,7 @@ def returned_x(c, h, b, H, lod=0):
             v = d * (.26 + .22 * hi) + np.array([0, .30 + .25 * hi, .10 * hi - .55]) + rg.normal(0, .17, 3); v /= np.linalg.norm(v); q = [o]; m = 7
             for j in range(1, m): v = v + np.array([0, .02, -.42 - .30 * (1 - hi)]) * (j / m) * 1.4; v /= np.linalg.norm(v); q.append(q[-1] + v * L / (m - 1))
             q = np.array(q); c_ = np.array([0, d[1] * 0 + q[0][1] * 0 + h.J['head'][1] + .02, 0]); rad = np.hypot(q[:, 0] - c_[0], q[:, 1] - c_[1]); lim = .086; push_ = np.maximum(lim / np.maximum(rad, 1e-3), 1) * (q[:, 2] < top - .06) + (q[:, 2] >= top - .06); q[:, 0] = c_[0] + (q[:, 0] - c_[0]) * push_; q[:, 1] = c_[1] + (q[:, 1] - c_[1]) * push_
-            H.ribbon(q, [d] * m, rg.uniform(.006, .012), int(rg.integers(0, 3)), v0=.52, v1=.03, taper=.70)
+            H.ribbon(q, [d] * m, rg.uniform(.009, .017), int(rg.integers(0, 3)), v0=.985, v1=.51, taper=.35)
 def returned_scar(s):
     """balafre refermée : de la pommette à la mâchoire gauche, reprises de couture ; une autre sur l'épaule. Peau claire, lisse, en relief."""
     ex, ey, ez, er = s.eyec; mx, mz, my = s.mouth; P = s.P; X, Y, Z = P.T; w = (vnoise(P, 90, 5) - .5) * .0016; head = s.w('head') * (Y < ey + .055) * (X > 0)
