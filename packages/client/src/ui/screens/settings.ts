@@ -32,9 +32,10 @@ export function settingsPage(ctx: Ctx): HTMLElement {
       }, waitingFor === a ? t('set.press') : s.keys[a].map(keyLabel).join('  /  ') || t('set.unbound')))));
   }
 
-  return h('div', null,
+  return h('div', { class: 'pz-settings' },
     h('h2', null, t('menu.settings')),
     choice(t('set.language'), 'lang', [{ value: 'fr', label: 'Français' }, { value: 'en', label: 'English' }], s.language, (v) => { s.language = v; save(); ctx.refreshAll(); }),
+    h('div', { class: 'cols' }, h('div', null,
     h('section', null, h('h3', null, t('set.sec.reading')),
       choice(t('set.textScale'), 'text', [0.9, 1, 1.2, 1.4].map((v) => ({ value: v, label: percent(v) })), s.textScale, (v) => { s.textScale = v; save(); ctx.refreshAll(); }),
       flag('subtitles', true), flag('teamPatterns', true), flag('ballOutline'),
@@ -42,13 +43,15 @@ export function settingsPage(ctx: Ctx): HTMLElement {
     h('section', null, h('h3', null, t('set.sec.comfort')),
       choice(t('set.cinematics'), 'cine', (['full', 'short', 'off'] as const).map((v) => ({ value: v, label: t(`set.cinematics.${v}`), note: t(`set.cinematics.${v}.note`) })), s.cinematics, (v) => { s.cinematics = v; save(); }),
       flag('wideCamera', true), range('cameraShake', 0, 1, 0.1), range('gameSpeed', 0.5, 1, 0.05), h('p', { class: 'pz-hint' }, t('set.gameSpeed.note')), range('placementAssist', 0, 1, 0.1)),
-    h('section', null, h('h3', null, t('set.sec.sound')), vol('master'), vol('effects'), vol('crowd'), vol('music')),
-    h('section', null, h('h3', null, t('set.sec.controls')), range('mouseSensitivity', 0.3, 2.5, 0.1), keys, h('p', { class: 'pz-hint' }, t('set.pad')),
-      button(t('set.resetKeys'), () => { Object.assign(s.keys, structuredClone(DEFAULT_SETTINGS.keys)); save(); ctx.refresh(); }, { key: 'resetKeys' })),
     h('section', null, h('h3', null, t('set.sec.image')),
       choice(t('set.quality'), 'quality', (['low', 'medium', 'high'] as const).map((v) => ({ value: v, label: t(`set.quality.${v}`) })), s.quality, (v) => { s.quality = v; save(); }),
       flag('dynamicResolution', true),
-      choice(t('set.renderer'), 'renderer', [{ value: 'auto', label: t('set.renderer.auto'), note: t('set.renderer.note') }, { value: 'webgl', label: 'WebGL 2', note: t('set.renderer.note') }], s.renderer, (v) => { s.renderer = v; save(); })),
+      choice(t('set.renderer'), 'renderer', [{ value: 'auto', label: t('set.renderer.auto'), note: t('set.renderer.note') }, { value: 'webgl', label: 'WebGL 2', note: t('set.renderer.note') }], s.renderer, (v) => { s.renderer = v; save(); }))),
+    h('div', null,
+    h('section', null, h('h3', null, t('set.sec.sound')), vol('master'), vol('effects'), vol('crowd'), vol('music')),
+    h('section', null, h('h3', null, t('set.sec.controls')), range('mouseSensitivity', 0.3, 2.5, 0.1), keys, h('p', { class: 'pz-hint' }, t('set.pad')),
+      button(t('set.resetKeys'), () => { Object.assign(s.keys, structuredClone(DEFAULT_SETTINGS.keys)); save(); ctx.refresh(); }, { key: 'resetKeys' })),
+)),
   );
 }
 

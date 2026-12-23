@@ -111,7 +111,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     nav.replaceChildren();
     if (mode === 'main') {
       const p = tutorialProgress();
-      nav.append(h('header', null, h('h1', null, title() as unknown as Node, h('span', null, t('game.subtitle')))), items);
+      nav.append(h('header', null, h('h1', null, title(), h('span', null, t('game.subtitle')))), items);
       const learn = item(t(p.done ? 'menu.tutorial' : p.step > 0 ? 'menu.tutorial.resume' : 'menu.tutorial.first'), () => { void play({ kind: 'tutorial' }); }, 'tutorial', t('menu.tutorial.note'));
       if (!p.done) items.append(learn);
       items.append(link('quick', t('menu.quick'), t('menu.quick.note')), link('solo', t('menu.solo'), t('menu.solo.note')), link('online', t('menu.online'), t('menu.online.note')));
@@ -135,7 +135,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
       if (l) nav.append(messages(l));
     } else if (mode === 'end') {
       const again = request; const next = won && again?.kind === 'local' && !again.rival ? BOT_LEVELS[BOT_LEVELS.indexOf(again.foeLevel) + 1] : undefined;
-      nav.append(h('header', null, h('h2', null, t(again?.kind === 'tutorial' ? 'end.tutorial' : won ? 'end.won' : 'end.lost')), endScore()), items);
+      nav.append(h('header', null, h('h2', { class: `pz-verdict ${won || again?.kind === 'tutorial' ? 'won' : 'lost'}` }, t(again?.kind === 'tutorial' ? 'end.tutorial' : won ? 'end.won' : 'end.lost'), stroke() as unknown as Node), endScore()), items);
       if (again?.kind === 'tutorial') items.append(item(t('end.toQuick'), () => { suggestLevel('villager'); toMenu('quick'); }, 'quick'), item(t('menu.tutorial'), () => { resetTutorial(); void play({ kind: 'tutorial' }); }, 'again'));
       else if (again?.kind === 'local' && again.rival) items.append(
         item(t('end.rematch'), () => { void play(() => career.begin(again.rival!, null, again.names)); }, 'again', t('end.rematch.note')),
@@ -155,7 +155,8 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
   function endScore(): HTMLElement | null {
     if (!session || request?.kind === 'tutorial') return null;
     const s = session.match.state; const team = s.players[session.localId].team;
-    return h('p', { class: 'pz-final' }, String(s.score[team]), h('span', null, t('end.to')), String(s.score[team === 0 ? 1 : 0]));
+    const side = (n: 0 | 1, name: string): HTMLElement => h('span', { class: `side${s.winner === n ? ' top' : ''}`, attrs: { 'data-team': String(n) } }, h('b', null, String(s.score[n])), h('small', null, h('i', { class: 'swatch' }), name));
+    return h('p', { class: `pz-final${app.settings.teamPatterns ? ' patterns' : ''}` }, side(team, t('hud.us')), h('span', { class: 'to' }, t('end.to')), side(team === 0 ? 1 : 0, t('hud.them')));
   }
 
   function statsPage(): HTMLElement {
@@ -191,24 +192,41 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     return h('div', { class: 'pz-end', attrs: { role: 'group', 'aria-label': t('end.stats') } }, box, figures);
   }
 
+  let folding = 0; let closing = false; const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  /** Le titre et la liste glissent de leur ancienne place à la nouvelle quand une page s'ouvre ou se ferme. */
+  const places = (): (DOMRect | undefined)[] => ['.pz-title', '.pz-items'].map((q) => nav.querySelector(q)?.getBoundingClientRect());
+  function glide(from: (DOMRect | undefined)[]): void {
+    if (calm.matches) return;
+    ['.pz-title', '.pz-items'].forEach((q, i) => {
+      const el = nav.querySelector(q); const a = from[i]; const b = el?.getBoundingClientRect(); if (!el || !a || !b || !a.width || !b.width) return;
+      const k = i ? a.height / b.height : a.width / b.width; if (Math.abs(a.left - b.left) + Math.abs(a.top - b.top) < 2 && Math.abs(k - 1) < 0.01) return;
+      el.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${k})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2, .75, .2, 1)' });
+    });
+  }
+
   function renderPage(fresh: boolean): void {
-    codex.hidden = current === null;
+    clearTimeout(folding); codex.classList.remove('fold'); codex.inert = false; const was = !codex.hidden && book.classList.contains('open');
+    codex.hidden = current === null && !(closing && was);
     book.classList.toggle('open', current !== null); book.classList.toggle('strip', current === 'stats' && request?.kind !== 'tutorial');
+    // Le codex se replie avant de disparaître ; son contenu reste jusque-là.
+    if (!current && !codex.hidden) { codex.classList.remove('unfold', 'turn'); codex.classList.add('fold'); codex.inert = true; folding = window.setTimeout(() => { codex.hidden = true; codex.classList.remove('fold'); page.replaceChildren(); }, 200); return; }
     if (!current) { page.replaceChildren(); return; }
     const key = keepFocus(page); const scroll = page.scrollTop;
     const body = current === 'quick' ? quickPage(ctx) : current === 'solo' ? soloPage(ctx) : current === 'online' ? onlinePage(ctx, toast)
       : current === 'settings' ? settingsPage(ctx) : current === 'history' ? historyPage(ctx, mode === 'main') : current === 'credits' ? creditsPage() : statsPage();
     page.replaceChildren(body);
     page.scrollTop = fresh ? 0 : scroll;
-    if (fresh) { codex.classList.remove('unfold'); void codex.offsetWidth; codex.classList.add('unfold'); }
+    if (fresh) { codex.classList.remove('unfold', 'turn'); void codex.offsetWidth; codex.classList.add(was ? 'turn' : 'unfold'); }
+    else codex.classList.remove('unfold', 'turn');
     if (key) focus(page, key);
   }
 
+  let shown = '';
   function render(fresh: boolean): void {
     book.hidden = mode === 'hidden'; book.dataset.mode = mode;
-    if (mode === 'hidden') return;
-    const key = keepFocus(nav);
-    renderNav(); renderPage(fresh);
+    if (mode === 'hidden') { shown = ''; return; }
+    const key = keepFocus(nav); const from = shown === mode ? places() : []; shown = mode;
+    renderNav(); renderPage(fresh); if (from.length) book.classList.remove('arrive'); glide(from);
     if (key) focus(nav, key);
   }
   function keepFocus(within: HTMLElement): string | null {
@@ -216,7 +234,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
   }
   function focus(within: HTMLElement, key: string): void { within.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }); }
   const focusFirst = (within: HTMLElement): void => {
-    const target = within.querySelector<HTMLElement>('[aria-checked="true"], .pz-item') ?? within.querySelector<HTMLElement>('button, input');
+    const target = within.querySelector<HTMLElement>('[data-first]') ?? within.querySelector<HTMLElement>('[aria-checked="true"], .pz-item') ?? within.querySelector<HTMLElement>('button, input');
     // Une page de texte prend elle-même le focus : flèches et manette la font défiler.
     (target ?? (within === page ? within : null))?.focus({ preventScroll: true });
   };
@@ -233,7 +251,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     if (current && current !== 'stats') {
       const from = current;
       if (from === 'online') leaveLobby();
-      current = mode === 'end' ? 'stats' : null; render(false); focus(nav, `nav.${from}`);
+      current = mode === 'end' ? 'stats' : null; closing = true; render(false); closing = false; focus(nav, `nav.${from}`);
     } else if (mode === 'pause') resume();
     else if (mode === 'end') toMenu(null);
   }
@@ -273,12 +291,14 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
   const skipEnd = (e: Event): void => { if (!staging && endIn > 0 && endIn < END_DELAY - 0.6) { e.preventDefault(); e.stopImmediatePropagation(); showEnd(); } };
   window.addEventListener('keydown', skipEnd, true); window.addEventListener('mousedown', skipEnd, true);
 
-  const menuNav = createNav(book, () => mode !== 'hidden' && !capturing, goBack, () => sound('hover'));
+  // Une scène devant le menu : l'appui qui la passe ne doit rien choisir derrière. La pause, elle, reste utilisable.
+  const menuNav = createNav(book, () => mode !== 'hidden' && !capturing && !(staging && mode === 'main'), goBack, () => sound('hover'));
   let alertTimer = 0;
   const device = (): Controls['device'] => activeControls()?.device ?? 'keyboard';
 
   const ui: PitzUi = {
     frame(dt, s, hints) {
+      loading.frame(dt);
       menuNav.frame(dt);
       if (!s || !session) return;
       if (s.paused && mode === 'hidden') ui.showPause();
@@ -295,7 +315,8 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     showLoading(progress, label) {
       book.hidden = true; loading.set(progress, label);
     },
-    hideLoading() { loading.el.hidden = true; book.hidden = mode === 'hidden'; },
+    // Le décor s'installe sous l'image, puis la caméra semble y entrer : jamais d'écran vide entre les deux.
+    hideLoading() { book.hidden = mode === 'hidden'; loading.leave(() => (mode === 'main' && !staging ? 0.3 : 0.1)); },
     showMenu() {
       session = null; request = null; result = null; endIn = 0; hud.stop();
       mode = 'main'; current = null; render(false); focusFirst(nav);

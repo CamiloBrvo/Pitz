@@ -54,6 +54,9 @@ if (mode === 'parcours') {
   // Le premier match peut figer l'image le temps de préparer les matériaux : on compte en pas de jeu, pas en secondes.
   const hint = await js<number[]>(p, `new Promise(done=>{const s=pitz.session.match.state,start=s.phaseTick=s.tick;s.server=0;let early=0,first=0;const end=performance.now()+12000;const look=()=>{const on=document.querySelector('.pz-prompt').classList.contains('on'),n=s.tick-start;if(on&&n<${hold})early++;if(on&&n>=${hold})first=n;if(first||performance.now()>end)done([early,first]);else requestAnimationFrame(look)};requestAnimationFrame(()=>requestAnimationFrame(look))})`);
   ok(hint[0] === 0, 'consigne muette tant que le jeu ignore l’appui'); ok(hint[1] > 0, 'consigne de service'); await p.waitForTimeout(600); await layout(p, 'service 1280'); await shot(p, 'service-1280');
+  // Point marqué : l'annonce est lisible dans les 100 ms, et rien ne couvre le joueur ni le score.
+  const said = await js<[string, number]>(p, `new Promise(done=>{const m=pitz.session.match;m.setRally({x:0,y:1,z:-17,vy:1,vz:-9},0);let at=0;const look=()=>{const b=document.querySelector('.pz-banner');if(!at&&m.state.phase!=='rally')at=performance.now();if(at&&b.classList.contains('good')&&getComputedStyle(b.querySelector('strong')).opacity==='1')done([b.querySelector('strong').textContent,performance.now()-at]);else requestAnimationFrame(look)};look()})`);
+  ok(/^Point/.test(said[0]) && said[1] < 100, `annonce du point : ${said}`); await p.waitForTimeout(700); await layout(p, 'point marqué'); await js(p, 'pitz.session.match.state.server=0'); await p.waitForTimeout(300);
   await k.press('Escape'); await p.waitForTimeout(150); ok(await js(p, 'pitz.session.paused'), 'pause au clavier');
   await p.click(key('nav.settings')); ok((await small(p)).length === 0, `réglages, trop petit : ${await small(p)}`);
   await p.click(key('lang.en')); ok(await p.locator(key('nav.settings')).innerText() === 'Settings', 'anglais immédiat');

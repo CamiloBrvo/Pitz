@@ -9,7 +9,7 @@ export interface CineLayer { readonly el: HTMLElement; show(view: CineView | nul
 export function createCine(): CineLayer {
   const top = h('i', { class: 'bar top' }); const bottom = h('i', { class: 'bar bottom' });
   const title = h('strong', null); const subtitle = h('span', null);
-  const words = h('div', { class: 'words', attrs: { role: 'status' } }, logo() as unknown as Node, macaw() as unknown as Node, title, stroke() as unknown as Node, subtitle);
+  const words = h('div', { class: 'words', attrs: { role: 'status' } }, logo(), macaw() as unknown as Node, title, stroke() as unknown as Node, subtitle);
   const name = h('strong', null); const role = h('span', null);
   const card = h('div', { class: 'card', attrs: { role: 'status' } }, h('i', { class: 'swatch' }), name, role);
   const skip = h('div', { class: 'skip' });

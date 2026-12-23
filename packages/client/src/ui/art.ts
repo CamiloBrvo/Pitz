@@ -16,13 +16,6 @@ const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="t
 <feTurbulence type="fractalNoise" baseFrequency=".5" numOctaves="2" seed="2" result="f"/><feColorMatrix in="f" values="0 0 0 0 .95 0 0 0 0 .89 0 0 0 0 .74 0 0 0 2.2 -1.42" result="chip"/>
 <feComposite in="dark" in2="d" operator="in" result="d1"/><feComposite in="light" in2="d" operator="in" result="d2"/><feComposite in="chip" in2="d" operator="in" result="d3"/><feMerge><feMergeNode in="d"/><feMergeNode in="d1"/><feMergeNode in="d2"/><feMergeNode in="d3"/></feMerge></filter>
 <filter id="pz-brush" x="-4%" y="-40%" width="108%" height="180%"><feTurbulence type="fractalNoise" baseFrequency=".012 .22" numOctaves="3" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="16"/></filter>
-<filter id="pz-stone" x="-6%" y="-10%" width="112%" height="125%" color-interpolation-filters="sRGB">
-<feTurbulence type="fractalNoise" baseFrequency=".016" numOctaves="2" seed="12" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="7" result="d"/>
-<feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="4" seed="3" result="g"/>
-<feGaussianBlur in="d" stdDeviation="6" result="b"/><feColorMatrix in="b" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .1 .1 .1 .75 0" result="h1"/><feColorMatrix in="g" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .5 0" result="h2"/><feComposite in="h1" in2="h2" operator="arithmetic" k2="1" k3="1.1" result="h"/>
-<feDiffuseLighting in="h" surfaceScale="9" diffuseConstant="1.12" lighting-color="#fff6e6" result="l"><feDistantLight azimuth="236" elevation="52"/></feDiffuseLighting>
-<feComposite in="l" in2="d" operator="arithmetic" k1="1.12" k3=".06" result="c"/><feComposite in="c" in2="d" operator="in" result="face"/>
-<feDropShadow in="d" dx="5" dy="9" stdDeviation="7" flood-color="#04110f" flood-opacity=".75" result="sh"/><feMerge><feMergeNode in="sh"/><feMergeNode in="face"/></feMerge></filter>
 </defs></svg>`;
 export function installArt(root: HTMLElement): void {
   const box = document.createElement('div'); box.className = 'pz-defs'; box.innerHTML = DEFS; root.append(box);
@@ -40,16 +33,11 @@ const hand = (s: string): string => `<g filter="url(#pz-hand)">${s}</g>`;
 
 // --- Titre ------------------------------------------------------------------------
 
-const P = 'M6 8C40 17 88 10 122 10C188 10 220 44 220 97C220 151 182 184 124 184C113 184 105 183 98 182C97 216 100 252 112 291C80 284 38 284 4 291C19 230 20 80 6 8Z';
-const HOLE = 'M88 46C100 41 114 40 128 40C160 40 176 64 176 97C176 130 159 153 126 153C112 153 100 152 88 148Z';
-const REST = 'M250 8C285 17 319 17 354 8C341 80 341 216 354 291C320 284 284 284 250 291C263 216 263 80 250 8ZM384 10C460 19 550 19 627 10C621 32 621 58 628 82C602 69 576 65 549 66C545 132 548 220 561 291C526 284 486 284 451 291C464 220 467 132 463 66C436 65 410 69 383 82C390 58 390 32 384 10ZM660 10C731 19 806 18 879 8C874 42 852 78 823 120L753 223C797 228 846 223 887 204C879 234 879 262 887 291C806 282 731 283 652 292C656 262 673 231 701 189L777 75C736 70 696 74 659 92C666 64 666 36 660 10Z';
-/** Titre sculpté dans le stuc : bords évasés, sillon rouge, et la balle de caoutchouc dans la boucle du P. */
-let titles = 0;
-export function title(): SVGElement {
-  const n = ++titles;
-  const d = `${P}${HOLE}${REST}`;
-  return make('-20 -14 934 334', `<defs><clipPath id="pz-tl${n}"><path clip-rule="evenodd" d="${d}"/></clipPath><linearGradient id="pz-tg${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6eedc"/><stop offset=".55" stop-color="#e9dcc2"/><stop offset=".84" stop-color="#d3a78e"/><stop offset="1" stop-color="#a8503f"/></linearGradient></defs>
-<g filter="url(#pz-stone)"><path fill-rule="evenodd" fill="url(#pz-tg${n})" stroke="url(#pz-tg${n})" stroke-width="17" stroke-linejoin="round" d="${d}"/><path clip-path="url(#pz-tl${n})" d="${d}" fill="none" stroke="#86200f" stroke-width="9" stroke-linejoin="round"/><circle cx="131" cy="97" r="25" fill="#3a2a24"/><path d="M116 88C121 79 131 76 141 80" fill="none" stroke="#8a6a58" stroke-width="5" stroke-linecap="round"/></g>`, 'pz-title', 'Pitz');
+/** Image du dossier public, valable aussi quand le jeu est servi dans un sous-dossier. */
+export const asset = (name: string): string => `${import.meta.env.BASE_URL}ui/${name}`;
+/** Titre taillé dans le calcaire. Les lettres sont dessinées et éclairées par `tools/title.ts`. */
+export function title(): HTMLImageElement {
+  const e = document.createElement('img'); e.className = 'pz-title'; e.src = asset('titre.webp'); e.alt = 'Pitz'; e.decoding = 'sync'; e.draggable = false; return e;
 }
 
 // --- Portraits --------------------------------------------------------------------

@@ -15,6 +15,15 @@ const GEMS = ['M-62-76-54-66-62-56-70-66Z', 'M62-76 70-66 62-56 54-66Z'] as cons
 /** Avant ce délai, le jeu ignore l'appui : la consigne attend donc qu'il compte. */
 const HOLD = msToTicks(RULES.serve.minHoldMs);
 
+/** Traits de pinceau qui jaillissent derrière l'annonce d'un point marqué : fuseaux en ellipse, de longueurs inégales. */
+const RAYS = Array.from({ length: 34 }, (_, i) => {
+  const a = (i / 34) * Math.PI * 2 + ((i * 7) % 5) * 0.03; const c = Math.cos(a); const s = Math.sin(a); const long = 0.8 + ((i * 11) % 7) / 28; const w = 2.6 + (i % 3) * 1.3;
+  const at = (r: number, side: number): string => `${(c * 300 * r - s * side).toFixed(1)} ${(s * 128 * r + c * side).toFixed(1)}`;
+  // Rien vers le haut : le score et le temps y restent lisibles.
+  if (s < -0.3) return '';
+  return `M${at(0.56, 0)}L${at(long - 0.1, w)}L${at(long, 0)}L${at(long - 0.1, -w)}Z`;
+}).join('');
+
 export interface Hud {
   readonly el: HTMLElement;
   start(request: MatchRequest, session: GameSession): void;
@@ -43,7 +52,7 @@ export function createHud(app: AppApi): Hud {
   const time = h('div', { class: 'time' }); const setTime = text(time);
   const board = h('div', { class: 'pz-board' }, mine.el, time, theirs.el);
   const big = h('strong', null); const small = h('span', null);
-  const banner = h('div', { class: 'pz-banner', attrs: { role: 'status' } }, macaw() as unknown as Node, h('div', { class: 'in' }, big, small));
+  const banner = h('div', { class: 'pz-banner', attrs: { role: 'status' } }, h('i', { class: 'burst' }, svg('svg', { viewBox: '-300 -128 600 256', 'aria-hidden': 'true' }, svg('path', { d: RAYS }))), macaw() as unknown as Node, h('div', { class: 'in' }, big, small));
   const prompt = h('div', { class: 'pz-prompt', attrs: { role: 'status' } }); let lastPrompt = '';
   /** La touche à presser est dessinée comme une touche. */
   const setPrompt = (line: string, key = ''): void => {
@@ -66,7 +75,9 @@ export function createHud(app: AppApi): Hud {
   arc.append(svg('svg', { viewBox: '-100 -80 200 160', 'aria-hidden': 'true' },
     ...BRACKETS.map((d) => svg('path', { class: 'rail', d })), ...fills, ...GEMS.map((d) => svg('path', { class: 'gem', d }))));
   const feel = h('div', { class: 'pz-feel', attrs: { role: 'status' } });
-  const el = h('div', { class: 'pz-hud', hidden: true }, board, net, lesson, banner, prompt, subtitle, staminaBar, arrow, arc, feel);
+  /** Lueur au bord de l'image à l'instant du point : elle se voit sans quitter la balle des yeux. */
+  const flash = h('div', { class: 'pz-flash', attrs: { 'aria-hidden': 'true' } });
+  const el = h('div', { class: 'pz-hud', hidden: true }, flash, board, net, lesson, banner, prompt, subtitle, staminaBar, arrow, arc, feel);
 
   let feelLeft = 0; let lastReason = '';
   let bannerLeft = 0; let subLeft = 0; let dotState = -1; let golden = false; let lastStamina = -1; let lastArc = -1; let lessonState = -1;
@@ -76,6 +87,7 @@ export function createHud(app: AppApi): Hud {
   function show(a: string, b = '', seconds = 2.2, tone = ''): void {
     big.textContent = a; small.textContent = b; banner.className = 'pz-banner'; void banner.offsetWidth; banner.className = `pz-banner on ${tone}`; bannerLeft = seconds; matchPoint = false;
   }
+  function strike(won: boolean, big = false): void { flash.className = 'pz-flash'; void flash.offsetWidth; flash.className = `pz-flash on ${won ? 'good' : 'bad'}${big ? ' big' : ''}`; }
   function sub(key: Key, vars?: Record<string, string>): void {
     if (!app.settings.subtitles) return;
     subtitle.textContent = t(key, vars); subtitle.classList.add('on'); subLeft = 2.4;
@@ -88,7 +100,7 @@ export function createHud(app: AppApi): Hud {
 
   function relabel(): void {
     if (!current) return;
-    subtitle.classList.remove('on');
+    subtitle.classList.remove('on'); flash.className = 'pz-flash';
     const { request, session } = current; const me = session.match.state.players[session.localId]; const n = session.match.playersPerTeam;
     mine.name.textContent = t('hud.us');
     const foe = session.names[(me.team === 0 ? 1 : 0) * n] ?? '';
@@ -176,11 +188,11 @@ export function createHud(app: AppApi): Hud {
         if (f) { feel.textContent = t(`feel.${f}`); feel.className = 'pz-feel'; void feel.offsetWidth; feel.className = `pz-feel on ${f}`; feelLeft = 1.1; }
         if (e.type === 'point' && (!tuto || tuto.stepId === 'match')) {
           const won = e.team === me.team; lastReason = t(`reason.${e.reason}`);
-          show(t(won ? 'hud.point.us' : 'hud.point.them', { n: e.points }), t(`reason.${e.reason}`), e.reason === 'macaw' ? 3.2 : 2.4, `team${e.team} ${won ? 'good' : 'bad'}${e.reason === 'macaw' ? ' macaw' : ''}`);
+          strike(won, e.reason === 'macaw');
+          show(t(e.points > 1 ? (won ? 'hud.points.us' : 'hud.points.them') : won ? 'hud.point.us' : 'hud.point.them', { n: e.points }), t(`reason.${e.reason}`), e.reason === 'macaw' ? 3.2 : 2.4, `team${e.team} ${won ? 'good' : 'bad'}${e.reason === 'macaw' ? ' macaw' : ''}`);
           sub(e.reason === 'macaw' ? 'sub.explode' : won ? 'sub.cheer' : 'sub.groan');
         } else if (e.type === 'replay' && !tuto) show(t('hud.replay'));
-        else if (e.type === 'over') show(t(e.winner === me.team ? 'end.won' : 'end.lost'), lastReason, 9, `team${e.winner} ${e.winner === me.team ? 'good' : 'bad'}`);
-        else if (e.type === 'call' && e.player !== me.id && m.state.players[e.player].team === me.team) sub('sub.call', { name: session.names[e.player] ?? '' });
+        else if (e.type === 'over') { strike(e.winner === me.team, true); show(t(e.winner === me.team ? 'end.won' : 'end.lost'), lastReason, 9, `team${e.winner} ${e.winner === me.team ? 'good' : 'bad'}`); } else if (e.type === 'call' && e.player !== me.id && m.state.players[e.player].team === me.team) sub('sub.call', { name: session.names[e.player] ?? '' });
         else if (e.type === 'serve' && !tuto) {
           const s = m.state.score; const us = s[me.team] === pointsToWin - 1; const them = s[me.team === 0 ? 1 : 0] === pointsToWin - 1;
           if (us || them) { show(t('hud.matchPoint'), t(us && them ? 'hud.matchPoint.both' : us ? 'hud.matchPoint.us' : 'hud.matchPoint.them'), 2.6); matchPoint = true; sub('sub.hush'); }

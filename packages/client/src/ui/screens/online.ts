@@ -70,7 +70,7 @@ export function onlinePage(ctx: Ctx, toast: (from: string, m: QuickMessage) => v
   const l = lobby;
   if (l && failure === null && l.status === 'waiting') return waiting(ctx, l);
   if (loading || (l && failure === null && l.status === 'connecting')) {
-    return h('div', null, h('h2', null, t('menu.online')), h('p', { attrs: { role: 'status' } }, t('online.connecting')),
+    return h('div', null, h('h2', null, t('menu.online')), h('p', { class: 'pz-wait', attrs: { role: 'status' } }, h('i', null), t('online.connecting')),
       h('div', { class: 'pz-actions' }, button(t('online.cancel'), () => { leaveLobby(); ctx.refresh(); })));
   }
   if (l && failure === null && l.status === 'playing') {
@@ -87,13 +87,14 @@ export function onlinePage(ctx: Ctx, toast: (from: string, m: QuickMessage) => v
   const joinBtn = button(t('online.join'), () => { const n = store(); void open(ctx, toast, (x) => x.join(code, n)); }, { key: 'join', disabled: code.length < 3 });
   room.addEventListener('input', () => { code = room.value = room.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); joinBtn.toggleAttribute('disabled', code.length < 3); });
   room.addEventListener('keydown', (e) => { if (e.key === 'Enter' && code.length >= 3) joinBtn.click(); });
-  return h('div', null,
+  const go = button(t('online.quick.go'), () => { const n = store(); void open(ctx, toast, (x) => x.quick(n)); }, { class: 'pz-btn main', key: 'quick' }); go.dataset.first = '';
+  return h('div', { class: 'pz-online' },
     h('h2', null, t('menu.online')),
     failure !== null ? h('p', { class: 'pz-error', attrs: { role: 'alert' } }, errorText(failure)) : null,
     h('div', { class: 'pz-field' }, h('label', { class: 'pz-label', attrs: { for: 'pz-nick' } }, t('online.name')),
       h('div', { class: 'pz-row' }, nick, button(t('online.reroll'), () => { nick.value = randomName(); store(); }, { key: 'reroll' }))),
     h('div', { class: 'pz-two' }, h('section', null, h('div', { class: 'pz-versus', attrs: { 'aria-hidden': 'true' } }, portrait('warrior') as unknown as Node, portrait('champion') as unknown as Node), h('h3', null, t('online.quick')), h('p', { class: 'pz-hint' }, t('online.quick.note')),
-      button(t('online.quick.go'), () => { const n = store(); void open(ctx, toast, (x) => x.quick(n)); }, { class: 'pz-btn main', key: 'quick' })),
+      go),
     h('section', null, h('h3', null, t('online.private')),
       h('div', { class: 'pz-field' }, h('label', { class: 'pz-label', attrs: { for: 'pz-code' } }, t('online.code')), h('div', { class: 'pz-row' }, room, joinBtn)),
       choice(t('quick.mode'), 'mode', (['quick', 'normal', 'duel'] as const).map((v) => ({ value: v, label: t(`mode.${v}`), note: t(`mode.${v}.note`) })), mode, (v) => { mode = v; }),
@@ -109,7 +110,7 @@ function waiting(ctx: Ctx, l: Lobby): HTMLElement {
       h('small', null, p.bot ? t('online.bot') : p.ready ? t('online.ready') : t('online.notReady')))))));
   return h('div', null,
     h('h2', null, t('online.room')),
-    l.code ? h('p', { class: 'pz-code' }, h('span', null, t('online.share')), h('output', null, l.code)) : h('p', { attrs: { role: 'status' } }, t('online.searching')),
+    l.code ? h('p', { class: 'pz-code' }, h('span', null, t('online.share')), h('output', null, l.code)) : h('p', { class: 'pz-wait', attrs: { role: 'status' } }, h('i', null), t('online.searching')),
     h('div', { class: 'pz-teams' }, team(0), team(1)),
     h('p', { class: 'pz-hint' }, t('online.ping', { ms: Math.round(l.ping) }), unread ? h('span', { class: 'pz-unread', attrs: { role: 'status' } }, unread) : null),
     h('div', { class: 'pz-actions' },

@@ -6,10 +6,22 @@
   <meta name="theme-color" content="#0c2624" />
   <title>Pitz : Les Seigneurs de Copán</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%238c1c1c'/%3E%3Ccircle cx='8' cy='8' r='4.5' fill='%231a1412'/%3E%3C/svg%3E">
-  <style>html, body { background: #0c2624; }</style>
+  <link rel="preload" as="image" href="/ui/accueil.webp" fetchpriority="high" />
+  <link rel="preload" as="image" href="/ui/titre.webp" />
+  <style>
+    html, body { background: #2b2a22; }
+    /* L'image d'accueil s'affiche avant tout code. En attendant son arrivée, une vignette de quelques octets. */
+    #boot { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; background: url("data:image/webp;base64,UklGRtAAAABXRUJQVlA4IMQAAADwBQCdASogABQAPu1krE+ppSQiMBgIATAdiUATpmHg1cIVXmb38g8dz3L1lTHnC+fuaz8MNiGQ4AD+wiMMy5uoq1yJKsq8N2QSLNNw+gQug6TKIIJCZbq18o47pg8598VQHcq12l1bW/4leA3p3B+un9ihv/0WblBpShVkgPejqfX048qB1qnsvUNVi7Ks9B7RyFv4qqyhA4+MOTBi34cTQDqGbSWAjjiKdstvZeerrsTMOhQB17zi3Xsjq571qAegm6gA") center / cover; }
+    #boot > img:first-child { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 46% 50%; opacity: 0; transition: opacity .35s; animation: boot 28s cubic-bezier(.3, .3, .6, 1) both; transform-origin: 48% 58%; }
+    /* Même place et même taille que dans le chargement et le menu : le titre ne bouge jamais. */
+    #boot > .title { position: absolute; --u: calc(4px + min(.9375vw, 1.6667vh)); left: calc(var(--u) * 2.4); top: calc(var(--u) * 2.6); width: calc(var(--u) * 27); height: auto; }
+    #boot::before { content: ""; position: absolute; z-index: 1; inset: 0; background: radial-gradient(ellipse 52% 62% at 8% 8%, rgb(8 27 26 / .74), rgb(8 27 26 / .38) 52%, rgb(8 27 26 / 0)); } #boot > .title { z-index: 2; }
+    @keyframes boot { to { transform: scale(1.09); } }
+  </style>
 </head>
 <body>
   <canvas id="view"></canvas>
+  <div id="boot"><img src="/ui/accueil.webp" alt="" onload="this.style.opacity = 1" /><img class="title" src="/ui/titre.webp" alt="Pitz" /></div>
   <div id="ui"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
