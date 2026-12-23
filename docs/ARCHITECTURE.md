@@ -26,13 +26,16 @@ match.snapshot() / match.restore(snapshot)         // réseau et tests
 `state` contient toute la vérité : restaurer un instantané puis rejouer les mêmes commandes redonne les mêmes pas au bit près, contacts compris. Rapier repart donc de `state` à chaque pas (`physics.ts`) ; rien ne doit dépendre du passé du monde. Un champ ajouté à `MatchState` doit l'être aussi dans `protocol.ts` : un test échoue sinon.
 Les commandes non finies ou absentes valent neutre.
 
-`PlayerInput` est celui de la section 12 du prompt.
+`PlayerInput` est celui de la section 12 du prompt, plus `shot: 'flat' | 'high' | 'soft'` (`types.ts`).
 
 ## Frappe
 1. L'appui est daté par le tick. L'écart avec le moment idéal donne parfait (±50 ms), bon (±110 ms) ou raté.
 2. Placement, moment et orientation des hanches donnent une vitesse cible et une erreur.
 3. La balle prend la vitesse cible, ce qui équivaut à l'impulsion masse × (vitesse cible − vitesse actuelle). La collision du corps n'intervient pas.
 4. À 60 Hz un tick vaut 16,7 ms : la fenêtre parfaite fait 6 ticks.
+5. La vitesse et la hauteur de départ viennent de `shots` dans `players.json`, lus par `shotLaunch` pour les joueurs comme pour les bots.
+6. La hauteur de la balle choisit la partie du corps. Coude et épaule (`upper`) sont moins forts et mettent `direct` à faux : pas de point sur un ara.
+7. `MatchState.setUp` retient une passe propre ; la frappe suivante d'un partenaire en profite.
 
 En ligne, le serveur juge la frappe au tick déclaré par le client, dans une limite bornée. Sinon 100 ms de latence mangeraient toute la fenêtre parfaite.
 

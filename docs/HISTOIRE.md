@@ -52,6 +52,7 @@ Celles du prompt : allée 28 × 7 m, zones de fond 14 × 6 m, bordure 0,5 m, pen
 
 ## Joueurs et balle
 - Vase Kimbell (700-800) : ceinture lourde en bois et cuir, genouillère, coiffe de cerf, gradins en fond. **Un joueur y a la main sur la balle.** La faute de main vient de l'*ulama* moderne, pas de l'image maya (JAUNE pour l'image, ROUGE pour la règle).
+- **Frappe du coude et de l'épaule : ROUGE.** Des protections de coude apparaissent sur des images mésoaméricaines ([Met](https://www.metmuseum.org/toah/hd/mball/hd_mball.htm), [World History](https://www.worldhistory.org/article/604/the-ball-game-of-mesoamerica/)), mais aucune source consultée n'atteste une frappe. L'*ulama* de hanche actuel les compte comme fautes ; une autre forme se joue à l'avant-bras ([Wikipédia](https://en.wikipedia.org/wiki/Ulama_(game))). Le jeu en fait des frappes de secours, moins fortes que la hanche.
 - Vase Cleveland 1990.180 (600-1000) : joueur qui plonge, protection épaisse. Bonne base pour l'animation de plongeon.
 - Balle : 3 à 4 kg dans l'*ulama* de hanche actuel (Wikipédia). 3,5 kg pour 20 cm est cohérent avec du caoutchouc plein, environ 3,9 kg calculés. Les vases montrent parfois des balles bien plus grosses.
 - Balle en bandes de caoutchouc enroulées sur un noyau plein : **ROUGE** pour Copán en 755. Technique décrite pour la Mésoamérique, d'après Wikipédia (ouvrages d'origine non consultés). Couleur, bandes apparentes, craquelures et stuc : `SOURCE MANQUANTE`.

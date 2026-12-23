@@ -34,7 +34,11 @@ Les valeurs sont dans [`rules.json`](../packages/game-core/config/rules.json). C
 | Balle immobile ou coincée 3 s ? | Point rejoué, même serveur | |
 | Pied ou tête ? | Faute, jugée à la hauteur de la balle au contact du corps : au ras du sol, le pied ; au-dessus de l'épaule, la tête | |
 | Main ou avant-bras ? | Pas de faute : le jeu ne distingue pas les bras du torse. Le prompt la demandait, voir D-26 | Si les bras entrent un jour dans la simulation |
-| Genou, tibia, fesses, dos, épaule ? | Tolérés, sans frappe puissante : le prompt ne les classe pas, et la frappe basse et le plongeon les exposent | Étape 2 |
+| Coude ou épaule ? | Frappes de secours, sur une balle entre 1,2 et 1,6 m : 14 % moins fortes, moins précises, sans point sur un ara. ROUGE, voir D-31 | |
+| Balle au-dessus de 1,6 m ? | Frappe de hanche sautée, jusqu'à 2,05 m. Elle peut marquer sur un ara | |
+| Quelles frappes ? | Tendue pour attaquer, haute pour passer ou se replacer, amortie pour surprendre. Seule la tendue vise un ara. Au service, l'amortie devient une tendue. ROUGE, voir D-30 | |
+| Une passe propre ? | La frappe suivante du partenaire est plus précise et, tendue, plus rapide. ROUGE, voir D-30 | |
+| Genou, tibia, fesses, dos, épaule touchés sans frapper ? | Tolérés : le prompt ne les classe pas, et la frappe basse et le plongeon les exposent | Étape 2 |
 | Balle reprise au-dessus de la ligne médiane, dans l'autre camp (60 cm au plus) ? | Nouvelle possession : touches et rebonds repartent | |
 | Le corps en 1 contre 1 ? | N'use pas la touche unique, mais la balle vient alors de ce joueur : si elle sort, il perd le point | |
 | Balle qui sort par le côté après un rebond valable en face ? | Point pour le frappeur : le défenseur n'a pas renvoyé | |

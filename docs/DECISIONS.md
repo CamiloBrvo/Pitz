@@ -35,6 +35,9 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-27 | Ni vidéo de démonstration ni adresse pour iPhone | Demande de Camilo. L'outil de tournage reste dans `tools/`, sans être utilisé |  |
 | D-28 | Essai d'un héros très détaillé, réservé à l'accueil en qualité Élevée ; aucun modèle téléchargé, 15 Mo au plus, compté à part du premier chargement | Demande de Camilo, qui a refusé le téléchargement d'une base de visage. Les autres personnages suivront seulement s'il le décide |  |
 | D-29 | Accueil cadré à la taille du héros | Choix de Camilo après comparaison : le détail du visage et de la parure se voit |  |
+| D-30 | Trois frappes (tendue, haute, amortie) et bonus sur une passe propre | Demande de Camilo : adapter un peu pour le plaisir de jeu, l'histoire restant prioritaire pour les règles |  |
+| D-31 | Coude et épaule permis sur balle haute : 14 % moins forts, moins précis, sans point sur un ara | Demande de Camilo. Plausible, pas attesté comme frappe : voir HISTOIRE. La main et l'avant-bras ne frappent pas et ne sont pas sifflés : voir D-26 |  |
+| D-32 | Le partenaire de l'humain lui laisse les balles partagées et lui passe la balle | Un joueur attendait plus de 8 s entre deux frappes |  |
 
 ## Contradictions et risques du prompt
 

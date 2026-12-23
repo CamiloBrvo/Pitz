@@ -16,7 +16,8 @@ La cité se relève de la mort de son roi. Sur le grand terrain, on frappe une l
 
 ## Le jeu
 
-- **Tout se joue à la hanche** : bien se placer, armer, frapper au bon moment
+- **La hanche avant tout** : bien se placer, armer, frapper au bon moment. Le coude et l'épaule dépannent sur une balle haute, sans marquer sur un ara
+- **Trois frappes** : tendue pour attaquer, haute pour passer, amortie pour surprendre. Une belle passe rend la frappe suivante plus forte
 - **Deux contre deux ou duel**, contre des bots de quatre niveaux, du villageois au champion
 - **Trois rivaux** à défier en misant du cacao, du tissu ou du jade : le Fils du Conseil, la Tisseuse et le Revenant de Quiriguá
 - **Deux terrains** : le grand terrain de Copán et celui d'un village, à l'aube, à midi ou au crépuscule
@@ -24,7 +25,7 @@ La cité se relève de la mort de son roi. Sur le grand terrain, on frappe une l
 - **Un roi qui juge** : il suit la balle des yeux et réagit aux points
 - **Des cinématiques** jouées dans le décor : l'ouverture explique les règles, puis viennent l'entrée des joueurs, les aras touchés, la victoire et la défaite
 - **Un son fabriqué en direct** : les tambours montent avec la tension du match
-- **Un didacticiel** en six leçons, avec un ancien champion
+- **Un didacticiel** en sept leçons, avec un ancien champion
 - **En ligne** : partie rapide ou salon privé, sur une machine ou un réseau local
 - **En français et en anglais**, au clavier et à la souris ou à la manette
 
@@ -70,6 +71,8 @@ Ouvre ensuite http://localhost:5185. Pour jouer entre machines d'un même résea
 | Souris | Viser |
 | `Z` `Q` `S` `D` / `W` `A` `S` `D` / flèches | Se déplacer |
 | Clic gauche | Maintenir pour armer, relâcher pour frapper. Au service : un clic lance, le suivant frappe |
+| Clic droit | La même chose, mais la balle part haut : passer, ou te replacer |
+| F | La même chose, mais la balle retombe tout près |
 | `Espace` | Plonger |
 | `Maj` | Courir |
 | `E` | Demander la balle |

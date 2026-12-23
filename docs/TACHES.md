@@ -5,7 +5,7 @@
 - [x] **0. Préparation**
 - [x] **1. Prototype gris** : règles, physique, frappe, caméra, mesures WebGPU et WebGL 2
 - [x] **2. Match complet** : 2 contre 2, quatre niveaux de bots équilibrés par simulation, menus
-- [x] **3. Didacticiel et commandes** : six leçons, clavier, souris, manette, tactile
+- [x] **3. Didacticiel et commandes** : sept leçons, clavier, souris, manette, tactile
 - [x] **4. Qualité finale** : terrain, temples, aras, lumière et quatre joueurs réalistes
 - [x] **5. Public et solo** : foule réactive (19 modèles), roi sous son dais, rivaux et paris
 - [x] **6. Cité** : Grande Place, escalier, acropole, quartiers, vallée, terrain de village
