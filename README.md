@@ -1,4 +1,4 @@
-![Le menu de Pitz : un joueur tient la balle de caoutchouc devant le grand terrain de Copán](docs/captures/menu.jpg)
+![Le menu de Pitz : un joueur tient la balle de caoutchouc, à contre-jour sur le grand terrain de Copán](docs/captures/menu.jpg)
 
 # Pitz : Les Seigneurs de Copán
 
@@ -8,9 +8,10 @@ La cité se relève de la mort de son roi. Sur le grand terrain, on frappe une l
 
 | | |
 |---|---|
-| ![Un match à l'aube sur le grand terrain de Copán](docs/captures/match.jpg) | ![Une frappe parfaite sur le terrain du village](docs/captures/village.jpg) |
+| ![Un match à midi sur le grand terrain de Copán](docs/captures/match.jpg) | ![Une frappe parfaite sur le terrain du village](docs/captures/village.jpg) |
 | ![Ton joueur entre sur le terrain, peint en rouge](docs/captures/joueur.jpg) | ![Le Benjamin, adversaire de l'équipe bleue](docs/captures/benjamin.jpg) |
-| ![La balle touche une tête d'ara](docs/captures/ara.jpg) | ![Le roi lève la main sous son dais](docs/captures/roi.jpg) |
+| ![La balle file vers une tête d'ara](docs/captures/ara.jpg) | ![Le roi lève la main sous son dais](docs/captures/roi.jpg) |
+| ![Les deux équipes face à face avant le match](docs/captures/face-a-face.jpg) | ![Les joueurs saluent le roi](docs/captures/salut-au-roi.jpg) |
 | ![Le public se lève et acclame](docs/captures/public.jpg) | ![Un joueur célèbre la victoire](docs/captures/victoire.jpg) |
 
 ## Le jeu
