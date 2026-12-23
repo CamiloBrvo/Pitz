@@ -31,6 +31,7 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-23 | PC seulement ; le mobile est retiré du programme jusqu'à nouvel ordre | Demande de Camilo : voir ce que donne le jeu sur ordinateur et l'améliorer avant d'adapter au téléphone |  |
 | D-24 | Budgets PC relevés : 3 M triangles et 400 appels en Élevé, 30 Mo au premier chargement ; 60 images/s inchangées | Demande de Camilo : qualité de Sylvaile. Une image ne coûte que 4,5 ms sur 16,7, la marge existe |  |
 | D-25 | Priorité aux personnages, aux PNJ, au vent et à une image nette en 4K ; code tactile et mobile retiré | Demande de Camilo ; le mobile reviendra plus tard dans des commits à part |  |
+| D-26 | Pas de faute de main ni d'avant-bras ; le jeu et ses textes n'annoncent que le pied et la tête | Le prompt (§2) la demande, mais la simulation n'a pas de bras : elle déduit la partie touchée de la hauteur de la balle, et `partAt` ne renvoie jamais la main. Mieux vaut une règle annoncée et tenue qu'une règle jamais sifflée. `hand` et `forearm` restent dans `rules.json`, sans effet | Si les bras entrent dans la simulation |
 
 ## Contradictions et risques du prompt
 

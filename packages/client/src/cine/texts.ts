@@ -9,7 +9,7 @@ const T = {
   'open.king': ['K’ahk’ Yipyaj Chan K’awiil', 'K’ahk’ Yipyaj Chan K’awiil'],
   'open.king.sub': ['Quinzième roi de Copán, depuis 749.', 'Fifteenth king of Copán, since 749.'],
   'open.ball': ['Une balle de caoutchouc plein. Trois kilos et demi.', 'A ball of solid rubber. Three and a half kilos.'],
-  'open.hip': ['On la frappe à la hanche. Jamais avec la main, jamais avec le pied.', 'It is struck with the hip. Never with the hand, never with the foot.'],
+  'open.hip': ['On la frappe à la hanche. Jamais avec le pied, jamais avec la tête.', 'It is struck with the hip. Never with the foot, never with the head.'],
   'open.slope': ['Les talus la renvoient. Au sol, un seul rebond dans ton camp.', 'The slopes send it back. On the ground, one bounce only on your side.'],
   'open.touches': ['Trois touches par équipe, jamais deux de suite par le même joueur.', 'Three touches per team, never two in a row by the same player.'],
   'open.point': ['Deux rebonds chez l’adversaire : un point.', 'Two bounces on the other side: one point.'],

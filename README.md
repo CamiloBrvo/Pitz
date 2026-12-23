@@ -32,7 +32,7 @@ La cité se relève de la mort de son roi. Sur le grand terrain, on frappe une l
 | Situation | Effet |
 |---|---|
 | La balle rebondit deux fois dans ton camp | 1 point pour eux |
-| Tu touches la balle de la main, du pied ou de la tête (sauf pour la lancer au service) | 1 point pour eux |
+| Tu touches la balle du pied ou de la tête | 1 point pour eux |
 | Ta balle atteint leur ligne de fond | 1 point pour toi |
 | Ta frappe à la hanche touche directement une tête d'ara centrale ou adverse | **2 points pour toi** |
 

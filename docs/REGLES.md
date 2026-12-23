@@ -6,7 +6,7 @@ Les valeurs sont dans [`rules.json`](../packages/game-core/config/rules.json). C
 
 ## Déroulement
 1. L'équipe qui vient de perdre le point sert. Premier service : tirage au sort.
-2. Le serveur lance la balle à la main, puis la frappe à la hanche. Ce lancer est le seul contact de main permis et ne compte pas comme une touche. La frappe de service compte comme la première touche. Lancer et frapper demandent deux appuis : celui du lancer doit être relâché avant d'armer la frappe. Tant que la balle n'est pas frappée, seul le serveur peut la toucher, et la balle qui monte devant lui ne compte pas comme un contact.
+2. Le serveur lance la balle à la main, puis la frappe à la hanche. Ce lancer ne compte pas comme une touche. La frappe de service compte comme la première touche. Lancer et frapper demandent deux appuis : celui du lancer doit être relâché avant d'armer la frappe. Tant que la balle n'est pas frappée, seul le serveur peut la toucher, et la balle qui monte devant lui ne compte pas comme un contact.
 3. L'équipe a 3 touches au plus pour renvoyer. Un joueur ne touche pas deux fois de suite.
 4. La balle peut rebondir une fois au sol dans le camp de l'équipe. Pentes, murs et têtes d'ara ne comptent pas comme le sol.
 
@@ -32,6 +32,8 @@ Les valeurs sont dans [`rules.json`](../packages/game-core/config/rules.json). C
 | « Directement » pour un ara ? | Aucun contact entre la hanche et l'ara, ni sol, ni pente, ni joueur | Étape 2 |
 | Un ara à 7 points ? | Le match est gagné, score affiché 9 | |
 | Balle immobile ou coincée 3 s ? | Point rejoué, même serveur | |
+| Pied ou tête ? | Faute, jugée à la hauteur de la balle au contact du corps : au ras du sol, le pied ; au-dessus de l'épaule, la tête | |
+| Main ou avant-bras ? | Pas de faute : le jeu ne distingue pas les bras du torse. Le prompt la demandait, voir D-26 | Si les bras entrent un jour dans la simulation |
 | Genou, tibia, fesses, dos, épaule ? | Tolérés, sans frappe puissante : le prompt ne les classe pas, et la frappe basse et le plongeon les exposent | Étape 2 |
 | Balle reprise au-dessus de la ligne médiane, dans l'autre camp (60 cm au plus) ? | Nouvelle possession : touches et rebonds repartent | |
 | Le corps en 1 contre 1 ? | N'use pas la touche unique, mais la balle vient alors de ce joueur : si elle sort, il perd le point | |
