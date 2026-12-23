@@ -191,7 +191,7 @@ def export(name, obs, size=2048, quality=84):
     import subprocess
     raw = f'{TMP}/{name}_raw.glb'; select(*obs)
     bpy.ops.export_scene.gltf(filepath=raw, export_format='GLB', use_selection=True, export_apply=False, export_yup=True, export_texcoords=True, export_normals=True, export_tangents=False, export_materials='EXPORT', export_vertex_color='NONE', export_animations=False, export_image_format='AUTO', export_cameras=False, export_lights=False, export_extras=False, export_skins=True, export_influence_nb=4, export_def_bones=False)
-    r = subprocess.run(['zsh', '-c', f'source ~/.nvm/nvm.sh >/dev/null; cd "{ROOT}"; nvm use >/dev/null; node blender/scripts/chr_pack.mjs "{raw}" "{OUT}/{name}.glb" {size} {quality}'], capture_output=True, text=True); print(r.stdout[-3000:], r.stderr[-1500:]); assert r.returncode == 0; os.remove(raw)
+    r = subprocess.run(['zsh', '-c', f'source ~/.nvm/nvm.sh >/dev/null; cd "{ROOT}"; nvm use >/dev/null; node blender/scripts/chr_pack.mjs "{raw}" "{OUT}/{name}.glb" {size} {quality}'], capture_output=True, text=True); print(r.stdout[-3000:], r.stderr[-1500:]); assert r.returncode == 0; os.environ.get('CHR_RAW') or os.remove(raw)
 
 def webp(name, q=85):
     import subprocess

@@ -13,7 +13,8 @@ for (const m of doc.getRoot().listMaterials()) { m.setMetallicFactor(0); if (/ha
 const tc = (pattern, max, quality) => textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [Math.min(S, max), Math.min(S, max)], pattern, quality, effort: 6 });
 await doc.transform(
   dedup({ propertyTypes: ['Accessor', 'Texture', 'Material'] }), prune({ keepAttributes: true, keepLeaves: true }), weld(),
-  tc(/(skin|face)_col$/, 2048, +q + 8), tc(/(?<!skin|face)_col$/, 2048, +q), tc(/(skin|face)_nrm$/, 2048, +q + 6), tc(/(?<!skin|face)_nrm$/, 2048, +q - 8), tc(/_orm$/, 1024, +q - 10),
+  // La couleur porte le détail ; relief d'équipement à 1536 et relief de peau du corps à 1024 : invisible à distance de jeu, un Mo de moins.
+  tc(/(skin|face)_col$/, 2048, +q + 6), tc(/gear_col$/, 2048, +q - 4), tc(/(?<!skin|face|gear)_col$/, 1024, +q), tc(/face_nrm$/, 1536, +q), tc(/skin_nrm$/, 1024, +q + 6), tc(/(?<!skin|face)_nrm$/, 1536, +q - 14), tc(/_orm$/, 1024, +q - 12),
   reorder({ encoder: MeshoptEncoder, target: 'size' }), quantize({ quantizePosition: 14, quantizeNormal: 10, quantizeTexcoord: 13, quantizeWeight: 8 }),
 );
 doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
