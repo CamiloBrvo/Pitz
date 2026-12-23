@@ -47,6 +47,7 @@ def bake_ao(D, size=1024, dist=.35, samples=64):
     for k, (i, n) in im.items():
         A = T.blur(T.pixels(i)[..., 0], .8); D['M'][k].node_tree.nodes.remove(n); bpy.data.images.remove(i)
         if k == 'hair': A = A * 0 + 1
+        if k == 'skin': t_ = np.clip((A - .04) / .16, 0, 1); A = .93 * (1 - t_) + A * t_      # peau jamais cuite (tête, dessous) : la version légère s'en sert
         if k == 'gear':
             for q in ('rope', 'cord'): (x, y, w_, h_), _ = GR.R[q]; A[y * size // 2048:(y + h_) * size // 2048 + 1, x * size // 2048:(x + w_) * size // 2048 + 1] = .9
         for t, q in (('c', 2), ('o', 1)):

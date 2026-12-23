@@ -94,7 +94,7 @@ class Royal(W_.Wear):
         G_ = [P[::4] - N[::4] * .0045 for P, N in R_]; s.on('near').grid(G_, 'red', closed=True)
         for i in range(rows):
             (A, NA), (B, NB_) = R_[i], R_[i + 1]; Lg = np.linalg.norm(np.diff(np.vstack([(A + B) / 2, ((A + B) / 2)[:1]]), axis=0), axis=1); cum = np.append(0, np.cumsum(Lg)); r = .0054 + .0010 * i; n = int(cum[-1] / (r * 2.06)); q = np.arange(n) / n * cum[-1]; ip = lambda Q: np.stack([np.interp(q, cum, np.append(Q[:, j], Q[0, j])) for j in range(3)], 1); a_, b_ = ip(A), ip(B); mid = (a_ + b_) / 2; W = h.near(mid); kd = ('jade', 'jade', 'coral', 'jade', 'jade', 'shell')[i % 6]
-            for p, x, y, w in zip(mid, a_, b_, W): L = np.linalg.norm(y - x); s.r.bead(p, r, kd, w, y - x, L * .48 / r, 6 if p[1] < 0 else 4, 4 if p[1] < 0 else 2)
+            for p, x, y, w in zip(mid, a_, b_, W): L = np.linalg.norm(y - x); s.r.bead(p, r, kd, w, y - x, L * .48 / r, 6 if p[1] < 0 else 4, 3 if p[1] < 0 else 2)
         P, N = R_[-1]; W = h.near(P); m = 46
         for i in range(m): j = int(i / m * 240); s.r.bead(P[j] + N[j] * .001 + [0, 0, -.006], .0068, 'shell' if i % 2 else 'jade', W[j], N[j], .55, 7, 4)
         return R_
@@ -212,7 +212,7 @@ def headdress(h, w, ez, hy):
     w.headring([.068, .078, .125, .165, .172], [.012, .028, .036, .030, .012], 'plait', 40, cap=True, tilt=.012)
     # crocodile : museau long, crête, naseaux, dents d'os, yeux sous arcade
     sec = ((0, .058, .048, .012), (.02, .084, .074, .013), (.06, .098, .090, .015), (.10, .100, .093, .016), (.145, .094, .083, .016), (.175, .077, .062, .012), (.205, .062, .048, .010), (.245, .054, .042, .010), (.285, .050, .039, .013), (.315, .053, .046, .019), (.340, .052, .050, .024), (.358, .040, .042, .026), (.368, .018, .020, .026)); q = np.arange(28) / 28 * 2 * np.pi; Sx = lambda t, j: np.interp(t, [x[0] for x in sec], [x[j] for x in sec]); S = []
-    for t in np.linspace(0, .368, 26): wd, ht, li = Sx(t, 1), Sx(t, 2), Sx(t, 3); S.append(b0 + f * t + up * li + np.outer(np.cos(q) * wd, e3) + np.outer(np.where(np.sin(q) > 0, np.sin(q) * ht * (1 + .10 * np.exp(-((q - np.pi / 2) / .25) ** 2)), np.sin(q) * .016), up))
+    for t in np.linspace(0, .368, 20): wd, ht, li = Sx(t, 1), Sx(t, 2), Sx(t, 3); S.append(b0 + f * t + up * li + np.outer(np.cos(q) * wd, e3) + np.outer(np.where(np.sin(q) > 0, np.sin(q) * ht * (1 + .10 * np.exp(-((q - np.pi / 2) / .25) ** 2)), np.sin(q) * .016), up))
     w.grid(S, 'croc', closed=True); w.lathe(S[0].mean(0), [(.0005, 0), (.03, .002), (.045, 0)], 'croc', 14, axis=-f); w.lathe(S[-1].mean(0), [(.017, -.002), (.0005, .006)], 'croc', 12, axis=f)
     for i in range(9): t = .02 + i * .034; p = b0 + f * t + up * (Sx(t, 3) + Sx(t, 2) * 1.08); w.lathe(p, [(.010, -.004), (.007, .006), (.0004, .016 - .0010 * i)], 'croc', 7, axis=up - f * .5, sx=.6, sy=1.2)
     for sg in (-1, 1):
@@ -223,9 +223,9 @@ def headdress(h, w, ez, hy):
         for j, (key, L) in enumerate((('fred', .17), ('fred', .15), ('fblue', .13))): w.quetzal(c + [0, .01, -.015 - .004 * j], (sg * (.45 - .12 * j), .10 + .14 * j, -1), L, .040, 0., key, 0, (0, 0, -.4), 7, j + 7, chain=False)
     # panaches : deux rangs de quetzal, un rang bleu, un rang rouge ; ils retombent en arc
     c = b0 + np.array([0, .035, .035]); g = np.random.default_rng(8); lim = np.radians(74)
-    for q_, (key, n, L, tl, wd, nn) in enumerate((('quetz', 31, .86, .62, .034, 14), ('quetz', 27, .68, .44, .034, 12), ('fblue', 17, .34, .26, .040, 8), ('fred', 15, .21, .12, .038, 6))):
+    for q_, (key, n, L, tl, wd, nn) in enumerate((('quetz', 31, .86, .62, .034, 10), ('quetz', 27, .68, .44, .034, 9), ('fblue', 17, .34, .26, .040, 8), ('fred', 15, .21, .12, .038, 6))):
         for i in range(n): a = (i / (n - 1) - .5) * 2 * lim + g.normal(0, .02); a = float(np.clip(a, -lim * .97, lim * .97)); d = np.array([np.sin(a), tl, np.cos(a) * .95 + .1]); w.quetzal(c + [np.sin(a) * .075, .035 - .014 * q_, np.cos(a) * .035], d, L * g.uniform(.88, 1.08) * (.86 + .14 * np.cos(a)), wd * g.uniform(.85, 1.1), a, key, i, (d[0] * .8, .55 - .12 * q_, -1.05 + .20 * q_), nn, q_ * 40 + i)
-    for i in range(11): x = (i - 5) * .020; w.quetzal(c + [x, .07, -.03], (x * 3, .8, -.25), 0.64 - .02 * abs(i - 5), .036, x * 3, 'quetz', i, (0, -.25, -1.3), 14, 200 + i)
+    for i in range(11): x = (i - 5) * .020; w.quetzal(c + [x, .07, -.03], (x * 3, .8, -.25), 0.64 - .02 * abs(i - 5), .036, x * 3, 'quetz', i, (0, -.25, -1.3), 10, 200 + i)
     a = np.arange(30) / 30 * 2 * np.pi; q = b0 + up * .012 - f * .002 + np.outer(np.cos(a) * .070, e3) + np.outer(np.sin(a) * .056 + .02, up); r.twist(q, .0095, hb, 'headb', 3, .05, 5, scale=2)
 
 KING = dict(macro=M_(.60, .56, .52), targets=ft(**dict(ELITE, nose_hump=.7), mouth_scale_horiz=.12, chin_width=.25, chin_bones=.35, eye_scale=.18), height=1.65, tone=.55, ana=.85, style='loose', tie=(.98, -.18), tieR=.016, tieL=.026, tail=.36, r=.034, cards=60, spread=1.3, stiff=.6, hseed=52, gain=1.05, browk=1.05, grey=.10, hairtone='150e0a', peak=.2, hlw=.005,
@@ -285,4 +285,4 @@ if __name__ == '__main__':
             q = T.pixels(D['I'][k])
             for x, y, w_, h_ in big: q[y:y + h_, x:x + w_] = p[y:y + h_, x:x + w_]; q[y:y + h_, x:x + w_, 0] *= .82 if k == 'go' else 1
             D['I'][k].pixels.foreach_set(q.astype(np.float32).ravel()); D['I'][k].update()
-        ship(D, (74, 66), False)
+        ship(D, (72, 66), False, 1024)

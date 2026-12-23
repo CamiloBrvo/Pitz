@@ -279,7 +279,7 @@ class Rich(Body):
         if jade:
             P, W = s.band(None, bn, bn[0], bn[1], t1 + .025, .0045, .0012, 'cord', 28, .012)
             for i in range(0, 28, 2): s.bead(P[i], .0052, ('jade', 'jade', 'coral')[(i // 2) % 3], W[i], P[(i + 1) % 28] - P[i - 1], 1.2, 6, 4)
-    def necklace(s, drop=.10, r=.0065, n=44, kinds=('jade',), wide=.072, pend=None, back=.02):
+    def necklace(s, drop=.10, r=.0065, n=44, kinds=('jade',), wide=.072, pend=None, back=.02, simple=0):
         """collier de perles posé sur la peau."""
         h = s.h; J = h.J; c = np.array([0, J['neck_01'][1] + .004, J['clavicle_l'][2]]); a = np.linspace(0, 2 * np.pi, 240, endpoint=False); f = .5 + .5 * np.cos(a); P = np.stack([np.sin(a) * wide, c[1] - np.cos(a) * .085, c[2] + .034 - drop * f ** 1.8 - back * (1 - f)], 1)
         snap = lambda P: np.array([np.array(h.bvh.find_nearest(Vector(p))[0]) for p in P])
@@ -288,6 +288,11 @@ class Rich(Body):
         q = np.vstack([P, P[:1]]); L = np.append(0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))); t = np.arange(n) / n * L[-1]; P = np.stack([np.interp(t, L, q[:, j]) for j in range(3)], 1); N_ = []
         for i, p in enumerate(P): e = h.bvh.find_nearest(Vector(p)); nn = np.array(e[1]); sd = (p - np.array(e[0])) @ nn; P[i] = p + nn * max(0., r * .8 - sd); N_.append(nn)
         W = h.near(P)
+        if simple:      # version légère : cordon à facettes, une couleur par perle
+            a = np.arange(4) / 4 * 2 * np.pi + .785; R_ = []
+            for i in range(n): tg = P[(i + 1) % n] - P[i - 1]; tg /= np.linalg.norm(tg); e1 = N_[i] - tg * (N_[i] @ tg); e1 /= np.linalg.norm(e1); R_.append(P[i] + (np.outer(np.cos(a), e1) + np.outer(np.sin(a), np.cross(tg, e1))) * r * 1.5)
+            for i in range(n): j = (i + 1) % n; x = np.linspace(.3, .7, 5); s.g.grid([R_[i], R_[j]], [uv(kinds[i % len(kinds)], x, np.full(5, y)) for y in (.3, .7)], 'gear', np.repeat(np.stack([W[i], W[j]]), 4, 0), closed=True)
+            return
         for i in range(n): tg = P[(i + 1) % n] - P[i - 1]; g1 = np.linalg.norm(P[(i + 1) % n] - P[i]); s.bead(P[i], r * (1 + .35 * (.5 + .5 * np.cos(i / n * 2 * np.pi)) ** 3), kinds[i % len(kinds)], W[i], tg, min(1.5, g1 / r / 1.9), *((11, 7) if np.cos(i / n * 2 * np.pi) > .45 else (7, 4)))
         if pend: s.rosette(P[0] + [0, -.006, -.018], N_[0] + np.array([0, -.4, .1]), pend, W[0])
     def flares(s, r=.0175, mat='jade', core='coral', tube=True):
