@@ -23,11 +23,13 @@ async function shrink(t: THREE.Texture, cap: number): Promise<void> {
 }
 /** Tous les joueurs ont le même relief de mèches : une seule copie en mémoire. */
 const strands = new Map<string, THREE.Texture>();
-async function slim(root: THREE.Object3D, cap: number): Promise<void> {
+async function slim(root: THREE.Object3D, cap: number, share = true): Promise<void> {
   const seen = new Set<THREE.Texture>(); const wait: Promise<void>[] = [];
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (!m) return;
-    if (m.normalMap && /player_hair/.test(m.name)) { const i = m.normalMap.image as ImageBitmap; const k = `${Math.min(i.width, cap)}`; const one = strands.get(k); if (!one) strands.set(k, m.normalMap); else if (one !== m.normalMap) { i.close?.(); m.normalMap = one; } }
+    if (share && m.normalMap && /player_hair/.test(m.name)) { const i = m.normalMap.image as ImageBitmap; const k = `${Math.min(i.width, cap)}`; const one = strands.get(k); if (!one) strands.set(k, m.normalMap); else if (one !== m.normalMap) { i.close?.(); m.normalMap = one; } }
+    // Netteté réglée avant l'envoi : ensuite l'image est libérée et ne peut plus repartir.
+    for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 6;
     for (const s of SLOTS) { const t = m[s]; if (t && !seen.has(t)) { seen.add(t); if (![...strands.values()].includes(t) || !t.userData.slim) { t.userData.slim = true; release(t); wait.push(shrink(t, cap)); } } }
   });
   await Promise.all(wait);
@@ -78,5 +80,5 @@ export async function loadBodies(light: boolean, patterns: () => boolean, cap = 
 
 /** Le roi. Le public animé charge ses propres fichiers (voir crowd.ts) : la liste de modèles reste vide. */
 export async function loadCrowd(): Promise<{ models: CrowdModel[]; king: THREE.Object3D | null }> {
-  const king = await load('king.glb'); if (king) { await slim(king, 1024); dress(king); } return { models: [], king };
+  const king = await load('king.glb'); if (king) { await slim(king, 1024, false); dress(king); } return { models: [], king };
 }

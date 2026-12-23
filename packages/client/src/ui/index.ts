@@ -306,12 +306,14 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     root.dataset.cine = v ? (v.title || v.card || v.subtitle ? 'words' : 'bare') : ''; root.dataset.cineKind = v?.kind ?? ''; root.toggleAttribute('data-paused', mode === 'pause');
   }
   /** Règle le match dès le dernier point : une page fermée pendant la scène de fin ne change plus rien. */
-  function conclude(r: MatchRequest, s: GameSession): void {
-    over = true; won = s.match.state.winner === s.match.state.players[s.localId].team;
+  function conclude(r: MatchRequest, s: GameSession, winner = s.match.state.winner): void {
+    over = true; if (winner !== null) won = winner === s.match.state.players[s.localId].team;
     if (r.kind === 'local' && r.rival) result ??= career.settle(won);
   }
   const device = (): Controls['device'] => activeControls()?.device ?? 'keyboard';
 
+  /** Choix surligné avant l'image de chargement : une page masquée perd le focus. */
+  let held: HTMLElement | null = null;
   const ui: PitzUi = {
     frame(dt, s, hints) {
       loading.frame(dt);
@@ -327,17 +329,18 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     events(events: readonly MatchEvent[], s) {
       for (const e of events) stats.add(e, s.localId, s.match.state);
       hud.events(events, s);
-      if (request && events.some((e) => e.type === 'over')) conclude(request, s);
+      if (request) for (const e of events) if (e.type === 'over') conclude(request, s, e.winner);
       // Le dernier point peut arriver après `matchEnded` : les chiffres affichés suivent.
       if (mode === 'end' && current === 'stats') ctx.refresh();
     },
     showLoading(progress, label) {
+      const on = document.activeElement; if (on instanceof HTMLElement && book.contains(on)) held = on;
       book.hidden = true; loading.set(progress, label);
       // La scène existe dès la deuxième étape : elle donne ensuite son avancement réel.
       const { stage } = app as AppApi & { stage?: { onWarm: ((part: number) => void) | null } }; if (stage) stage.onWarm = loading.part;
     },
     // Le décor s'installe sous l'image, puis la caméra semble y entrer : jamais d'écran vide entre les deux.
-    hideLoading() { book.hidden = mode === 'hidden'; loading.leave(() => (mode === 'main' && !staging ? 0.3 : 0.1)); },
+    hideLoading() { book.hidden = mode === 'hidden'; if (!book.hidden && held?.isConnected) held.focus({ preventScroll: true }); held = null; loading.leave(() => (mode === 'main' && !staging ? 0.3 : 0.1)); },
     showMenu() {
       session = null; request = null; result = null; endIn = 0; over = false; hud.stop();
       mode = 'main'; current = null; render(false); focusFirst(nav);

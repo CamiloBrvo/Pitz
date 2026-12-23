@@ -11,6 +11,7 @@ import { Sight } from './fx-sight.ts';
 import { loadModel } from './scenery.ts';
 import { air, cloudShade, wisps } from './sky.ts';
 import { setWind, windClock } from './wind.ts';
+import { lamps } from './fx-light.ts';
 
 /** Emprise des bâtiments modélisés : la vallée commence autour. */
 const CITY = { x0: -118, x1: 106, z0: -230, z1: 290 };
@@ -268,7 +269,7 @@ export class Landscape {
 
   /** Retire tout de suite, libère plus tard : un programme supprimé pendant sa préparation est une erreur en WebGL 2. */
   dispose(): void {
-    this.#gone = true; this.#flora?.dispose(); this.group.removeFromParent();
+    this.#gone = true; this.#flora?.dispose(); this.group.removeFromParent(); lamps(this.#fire, null);
     setTimeout(() => { this.group.traverse((o) => { const m = o as THREE.InstancedMesh; if (m.isMesh) { m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); } }); for (const m of this.#own) m.dispose(); this.#fire.dispose(); this.#life.dispose(); }, 20000);
   }
 }

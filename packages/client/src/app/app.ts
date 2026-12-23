@@ -75,10 +75,12 @@ export class App implements AppApi, Host {
   }
 
   /** Corps du niveau de qualité courant. Les motifs d'équipe, eux, sont lus à la création de chaque corps. */
-  async #dress(): Promise<void> {
-    const light = this.settings.quality === 'low'; const key = this.settings.quality; if (this.#bodyKey === key) return; this.#bodyKey = key;
-    const made = await loadBodies(light, () => this.settings.teamPatterns); if (this.#bodyKey === key) this.bodies = made ?? greyBodies;
+  #dress(): Promise<void> {
+    const key = this.settings.quality; if (this.#bodyKey === key) return this.#dressing; this.#bodyKey = key;
+    // Gardée : un match lancé pendant le chargement attend ces corps-là au lieu de choisir dans les anciens.
+    return this.#dressing = loadBodies(key === 'low', () => this.settings.teamPatterns).then((made) => { if (this.#bodyKey === key) this.bodies = made ?? greyBodies; else return this.#dressing; });
   }
+  #dressing: Promise<void> = Promise.resolve();
 
   /** Ville, vallée et public, chargés après l'écran d'accueil. */
   #rest: Promise<unknown> = Promise.resolve();
@@ -133,8 +135,7 @@ export class App implements AppApi, Host {
     const venue = venueOf(request); this.#want = venue; this.crowd?.hush(false);
     // Autre terrain : l'image passe devant tout de suite, le décor à moitié posé ne se voit pas.
     const ui = this.parts.ui; const late = setTimeout(() => { if (this.session === session) ui?.showLoading(0.5); }, 120); let shown = false;
-    // Deux images d'avance pour qu'elle s'affiche avant que le chargement n'occupe la page ; onglet caché, on n'attend pas.
-    if (venue !== this.#venue && ui) { ui.showLoading(0.5); await Promise.race([new Promise<void>((ok) => { requestAnimationFrame(() => requestAnimationFrame(() => ok())); }), new Promise<void>((ok) => { setTimeout(ok, 120); })]); if (this.session !== session) { clearTimeout(late); return; } }
+    if (venue !== this.#venue && ui) { ui.showLoading(0.5); await this.#shown(); if (this.session !== session) { clearTimeout(late); return; } }
     try { await Promise.all([this.scenery.loadNear(venue, this.settings.quality), this.#dress().then(() => this.#cast(request))]); shown = true; } finally { clearTimeout(late); if (this.session === session && !shown) { this.#clear(); this.cinema.menu(); } }
     if (this.session !== session) return;
     this.#seat(venue);
@@ -172,9 +173,16 @@ export class App implements AppApi, Host {
   }
 
   quit(): void {
-    this.#clear(); if (this.#venue !== 'copan') { this.#want = 'copan'; void this.scenery.loadNear('copan', this.settings.quality).then(() => { if (this.#want === 'copan') this.#seat('copan'); }); }
-    this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu();
+    this.#clear(); const away = this.#venue !== 'copan'; this.#want = 'copan';
+    this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); if (away) void this.#home();
   }
+  /** Retour du village : l'image de chargement couvre le changement de décor. */
+  async #home(): Promise<void> {
+    const ui = this.parts.ui; ui?.showLoading(0.5); await this.#shown(); if (this.session) return;
+    try { await this.scenery.loadNear('copan', this.settings.quality); if (this.#want === 'copan') { this.#seat('copan'); await this.#gathered(4000); await this.stage.warm(); } } catch { /* préparés à l'affichage */ } finally { if (!this.session) ui?.hideLoading(); }
+  }
+  /** Laisse l'image de chargement s'afficher avant que le travail n'occupe la page ; onglet caché, on n'attend pas. */
+  #shown(): Promise<void> { return Promise.race([new Promise<void>((ok) => { requestAnimationFrame(() => requestAnimationFrame(() => ok())); }), new Promise<void>((ok) => { setTimeout(ok, 120); })]); }
   pause(paused: boolean): void {
     if (!this.session) return;
     if (!this.session.online) { this.session.paused = paused; this.stage.idle = paused; }
@@ -186,7 +194,8 @@ export class App implements AppApi, Host {
   #refresh(): void {
     const look = `${this.settings.quality}${this.settings.teamPatterns}`; const changed = look !== this.#lookKey; this.#lookKey = look;
     void this.scenery.loadNear(this.#want, this.settings.quality).then(() => { this.#seat(this.#want); });
-    if (changed) void this.#dress().then(() => { if (!this.session) this.cinema.recast(); });
+    // Les adversaires arrivent après les deux premiers corps : sans les attendre, ils prendraient le visage du joueur.
+    if (changed) void this.#dress().then(async () => { if (this.session) return; const b = this.bodies as Partial<Bodies>; await Promise.all([b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); if (!this.session && b === this.bodies) this.cinema.recast(); });
   }
   #lookKey = '';
 
