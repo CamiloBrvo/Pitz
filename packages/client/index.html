@@ -10,18 +10,18 @@
   <link rel="preload" as="image" href="/ui/titre.webp" />
   <style>
     html, body { background: #2b2a22; }
-    /* L'image d'accueil s'affiche avant tout code. En attendant son arrivée, une vignette de quelques octets. */
-    #boot { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; background: url("data:image/webp;base64,UklGRtAAAABXRUJQVlA4IMQAAADwBQCdASogABQAPu1krE+ppSQiMBgIATAdiUATpmHg1cIVXmb38g8dz3L1lTHnC+fuaz8MNiGQ4AD+wiMMy5uoq1yJKsq8N2QSLNNw+gQug6TKIIJCZbq18o47pg8598VQHcq12l1bW/4leA3p3B+un9ihv/0WblBpShVkgPejqfX048qB1qnsvUNVi7Ks9B7RyFv4qqyhA4+MOTBi34cTQDqGbSWAjjiKdstvZeerrsTMOhQB17zi3Xsjq571qAegm6gA") center / cover; }
-    #boot > img:first-child { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 46% 50%; opacity: 0; transition: opacity .35s; animation: boot 28s cubic-bezier(.3, .3, .6, 1) both; transform-origin: 48% 58%; }
+    /* Premier cadre du menu, sans interface : le jeu s'y substitue sans décalage, elle ne doit donc ni bouger ni être recadrée. Elle s'affiche avant tout code. En attendant son arrivée, une vignette de quelques octets. */
+    #boot { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; background: url("data:image/webp;base64,UklGRsQAAABXRUJQVlA4ILgAAABQBQCdASogAA8APrVQoUqnJSMhsAgA4BaJaACdMoRwAkgPd6eT/SC8VJ6zFwgohQphbQAA/gr10itj0w5GvGvdYBiMyyrvSLopr1OcxaMd7/kdU712Oov8t34t2FvuF0FI7OjoFQjS/TeN3jpPfi6ayzSHvsRfV0t19kEn79XJQrxUbdxwmBgfPkP+hFKdKPyr2VdjfBiOFeKXAD5SjCjxrzg6YrxUhlKax0fW0MVlCBQbzE5FlgAA") center / cover; }
+    #boot > img:first-child { position: absolute; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s; }
     /* Même place et même taille que dans le chargement et le menu : le titre ne bouge jamais. */
     #boot > .title { position: absolute; --u: calc(4px + min(.9375vw, 1.6667vh)); left: calc(var(--u) * 2.4); top: calc(var(--u) * 2.6); width: calc(var(--u) * 27); height: auto; }
-    #boot::before { content: ""; position: absolute; z-index: 1; inset: 0; background: radial-gradient(ellipse 52% 62% at 8% 8%, rgb(8 27 26 / .74), rgb(8 27 26 / .38) 52%, rgb(8 27 26 / 0)); } #boot > .title { z-index: 2; }
-    @keyframes boot { to { transform: scale(1.09); } }
+    /* Même voile que le menu (.pz-shade). */
+    #boot::before { content: ""; position: absolute; z-index: 1; inset: 0; background: radial-gradient(ellipse 62% 125% at 0 52%, rgb(8 27 26 / .9), rgb(8 27 26 / .68) 44%, rgb(8 27 26 / 0)); } #boot > .title { z-index: 2; }
   </style>
 </head>
 <body>
   <canvas id="view"></canvas>
-  <div id="boot"><img src="/ui/accueil.webp" alt="" onload="this.style.opacity = 1" /><img class="title" src="/ui/titre.webp" alt="Pitz" /></div>
+  <div id="boot"><img src="/ui/accueil.webp" alt="" decoding="sync" onload="this.style.opacity = 1" /><img class="title" src="/ui/titre.webp" alt="Pitz" /></div>
   <div id="ui"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

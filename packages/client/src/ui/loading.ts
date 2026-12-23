@@ -1,4 +1,4 @@
-/** Chargement : l'aube sur le terrain de Copán, et la balle qui en suit le profil. Puis fondu continu vers le jeu. */
+/** Chargement : le premier cadre du menu en image fixe, et la balle qui suit le profil du terrain. Le fondu vers le menu ne déplace rien. */
 import { asset, title } from './art.ts';
 import { h, svg } from './dom.ts';
 import { t, type Key } from './i18n/index.ts';
@@ -97,6 +97,8 @@ export function createLoading(): Loading {
       const leaving = wait !== null || el.classList.contains('leave');
       clearTimeout(gone); clearTimeout(fallback); wait = null; el.classList.remove('leave', 'ready'); boot.classList.remove('leave', 'ready');
       if (el.hidden || leaving) { way.reset(); tip.textContent = t(TIPS[Math.floor(Math.random() * TIPS.length)]); sub.textContent = t('game.subtitle'); }
+      // Rappelée pour un match, l'image est déjà là : sa vignette floue ne doit plus apparaître.
+      if (boot.hidden) boot.classList.add('again');
       el.hidden = boot.hidden = false; boot.querySelector('.title')?.remove();
       way.step(progress); label.textContent = text ?? t('loading');
     },

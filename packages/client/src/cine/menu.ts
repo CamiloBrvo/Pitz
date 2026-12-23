@@ -20,8 +20,9 @@ export const menuScene = (fade: number): SceneMaker => (s, end) => {
   };
   return {
     kind: 'opening', hold: true, skippable: false, end,
+    // Départ lent : l'image de chargement montre ce premier cadre et s'y fond sans décalage.
     shots: [{
-      time: 16, ease: 'out', sway: 1.2, preroll: 1.2, fadeIn: fade, move,
+      time: 16, sway: 1.2, preroll: 1.2, fadeIn: fade, move,
       start: () => {
         setMarks(s.p, [[-1.5, 3.9, NORTH + 0.12], [0.55, 8.4, NORTH - 0.5], [-0.75, 12.2, SOUTH + 0.7], [2.55, 9.6, NORTH + 0.6]]);
         s.free(); s.p.give(0); s.p.look(0.4, 1.5, 0); s.act(0, 'ball-hands', { loop: true, lookAt: eyes }); s.act(1, 'warm-up', { loop: true }); s.act(2, 'stretch', { loop: true }); s.act(3, 'warm-up', { loop: true, speed: 0.9 });

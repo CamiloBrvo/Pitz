@@ -131,7 +131,8 @@ export class App implements AppApi, Host {
     session.timeScale = this.settings.gameSpeed;
     this.session = session;
     const venue = venueOf(request); this.#want = venue; this.crowd?.hush(false);
-    const ui = this.parts.ui; const late = setTimeout(() => { if (this.session === session) ui?.showLoading(0.5); }, 120); let shown = false;
+    // Autre terrain : l'image passe devant tout de suite, le décor à moitié posé ne se voit pas.
+    const ui = this.parts.ui; const late = setTimeout(() => { if (this.session === session) ui?.showLoading(0.5); }, venue === this.#venue ? 120 : 0); let shown = false;
     try { await Promise.all([this.scenery.loadNear(venue, this.settings.quality), this.#dress().then(() => this.#cast(request))]); shown = true; } finally { clearTimeout(late); if (this.session === session && !shown) { this.#clear(); this.cinema.menu(); } }
     if (this.session !== session) return;
     this.#seat(venue);
