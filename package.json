@@ -12,7 +12,8 @@
   "scripts": {
     "dev": "vite packages/client",
     "server": "node packages/server/src/main.ts",
-    "build": "tsc --noEmit && vite build packages/client && node tools/check-budgets.ts",
+    "build": "tsc --noEmit && vite build packages/client",
+    "budgets": "node tools/check-budgets.ts",
     "preview": "vite preview packages/client",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
