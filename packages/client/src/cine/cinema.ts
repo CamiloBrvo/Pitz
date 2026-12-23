@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { SLOPE_X, WALL_Y, type MatchEvent } from '@pitz/game-core';
-import type { AudioEngine, CineView, ClipName, GameSession, MatchRequest, PerformOptions, Settings, StageLook, Ui, Venue } from '../app/contracts.ts';
+import type { Ambience, AudioEngine, CineView, ClipName, GameSession, MatchRequest, PerformOptions, Settings, StageLook, Ui, Venue } from '../app/contracts.ts';
 import { Actors, type BodyFactory } from '../render/actors.ts';
 import { Crowd, type CrowdModel, type Spot } from '../render/crowd.ts';
 import type { FollowCamera } from '../render/follow-camera.ts';
@@ -12,6 +12,7 @@ import { Director, type Scene } from './director.ts';
 import { endingScene } from './ending.ts';
 import { entranceScene } from './entrance.ts';
 import { menuScene } from './menu.ts';
+import { Torch } from './torch.ts';
 import { macawScene, pointScene, REPLAY } from './moments.ts';
 import type { Hour } from '../render/sky.ts';
 import type { Subject } from './moves.ts';
@@ -32,7 +33,7 @@ export interface Host {
   look(l: StageLook): void;
   readonly dawn: boolean;
   /** Charge ce que l'ouverture montre, sous l'écran de chargement ; puis prépare la carte graphique et retire cet écran. */
-  readonly stage: { setAmbience(a: Hour): void };
+  readonly stage: { readonly ambience: Ambience; setAmbience(a: Hour): void };
   gather(): Promise<void>; /** `reveal` faux : l'écran de chargement reste devant. */ warm(reveal?: boolean): Promise<void>;
   /** Effets, sons et public d'un échange joué dans une scène. */
   played(ev: readonly MatchEvent[], p: Puppets): void;
@@ -55,6 +56,8 @@ export class Cinema {
   readonly #host: Host; readonly #skip: Skipper; readonly #calm = matchMedia('(prefers-reduced-motion: reduce)');
   /** Doublures du menu, avec leurs propres corps. */
   #cast: { p: Puppets; actors: Actors } | null = null;
+  /** Torche de l'affiche du menu, allumée seulement là. */
+  #torch: Torch | null = null;
   /** Doublures d'une partie : elles prêtent leurs places aux vrais corps. */
   #stand: Puppets | null = null;
   #actors: Actors | null = null; #session: GameSession | null = null; #request: MatchRequest | null = null;
@@ -65,8 +68,8 @@ export class Cinema {
   constructor(host: Host) { this.#host = host; this.director = new Director(host.follow.camera); this.#skip = new Skipper(() => { this.skip(); }, () => this.#session?.paused ?? false); this.director.opened = (s) => { this.#pose(s); }; }
 
   get mode(): Settings['cinematics'] { return CINE === '0' || AUTO ? 'off' : CINE === 'full' ? 'full' : this.#host.settings.cinematics; }
-  /** La partie locale attend la fin de la scène. */
-  get holds(): boolean { return this.#stand !== null && !this.director.holding; }
+  /** La partie attend tant que les doublures tiennent les corps, écran de fin compris : elle les ramènerait sinon à leurs places. */
+  get holds(): boolean { return this.#stand !== null; }
   /** Doublures à afficher à la place de la partie, ou null. */
   get puppets(): Puppets | null { return this.#stand; }
   /** Doublures du menu, ou null pendant une partie. */
@@ -100,7 +103,7 @@ export class Cinema {
 
   /** Installe le décor vivant du menu. */
   menu(fade = 0.7): void {
-    this.leave(); this.#hour(); const set = this.#menuSet(); this.#play(menuScene(fade)(set, () => { /* tenu */ }), 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
+    this.leave(); this.#hour(); const set = this.#menuSet(); if (this.#torch) this.#torch.light(true); else this.#torch = new Torch(this.#host.root); this.#play(menuScene(fade)(set, () => { /* tenu */ }), 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
   }
   /** Premier lancement seulement, sauf demande. Renvoie faux si l'ouverture n'a pas lieu. */
   opening(asked: boolean): boolean {
@@ -236,7 +239,7 @@ export class Cinema {
 
   /** Quitte tout : partie, menu ou scène en cours. */
   leave(): void {
-    this.#turn++; this.#impact = null; this.director.stop(); this.#next = null; this.#skip.mode = 'off'; this.#slow = false; this.#arrive(false); this.#rest();
+    this.#turn++; this.#torch?.light(false); this.#impact = null; this.director.stop(); this.#next = null; this.#skip.mode = 'off'; this.#slow = false; this.#arrive(false); this.#rest();
     if (this.#cast) { this.#cast.actors.dispose(); this.#cast.p.dispose(); this.#cast = null; }
     this.#clearStand(); this.#session = null; this.#request = null; this.#actors = null;
   }
@@ -259,7 +262,7 @@ export class Cinema {
   #set(p: Puppets | null, actors: Actors, heads: readonly Subject[], rival: Set['rival'], venue: Venue, names: readonly string[]): Set {
     const h = this.#host; const a = actors as Performer; const used = this.#used; const scene = (): Scene | null => this.director.scene;
     return {
-      p: p as Puppets, heads, king: this.#king, names, venue, rival, duel: actors.list.length < 4, dawn: h.dawn,
+      p: p as Puppets, heads, king: this.#king, names, venue, rival, duel: actors.list.length < 4, dawn: h.dawn, facing: { dawn: 1.35, dusk: 1.55, noon: 1 }[h.stage.ambience],
       act: (i: number, clip: ClipName, o?: PerformOptions) => { used.add(i); a.perform?.(i, clip, o); },
       free: (i?: number) => { if (i !== undefined) { a.release?.(i); used.delete(i); return; } for (const n of used) a.release?.(n); used.clear(); },
       show: (v: Partial<CineView> | null) => { const k = scene(); h.parts.ui?.cine?.(v && k ? { kind: k.kind, bars: k.kind === 'point' ? 0.6 : 1, skippable: k.kind !== 'point', ...v } : null); },

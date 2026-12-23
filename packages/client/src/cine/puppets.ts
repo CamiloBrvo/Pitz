@@ -71,7 +71,7 @@ export class Puppets implements GameSession {
 
   #run(dt: number, actors: Actors): void {
     const b = this.match.state.ball; const w = this.#was; const ev = this.match.events as MatchEvent[];
-    if (this.#moved) { ev.length = 0; ev.push(CUT); actors.capture(this.match); ev.length = 0; this.#moved = false; }
+    if (this.#moved) { forget(actors); ev.length = 0; ev.push(CUT); actors.capture(this.match); ev.length = 0; this.#moved = false; }
     this.#left = Math.min(this.#left + dt * this.rate * 60, 6);
     while (this.#left >= 1) { this.#left--; w.x = b.x; w.y = b.y; w.z = b.z; this.#conductor.step(this.match); actors.capture(this.match); if (ev.length) this.onPlay?.(ev); }
     const k = (this.alpha = this.#left); this.ball.x = w.x + (b.x - w.x) * k; this.ball.y = w.y + (b.y - w.y) * k; this.ball.z = w.z + (b.z - w.z) * k;
@@ -94,11 +94,14 @@ export class Puppets implements GameSession {
     if (this.holder >= 0) { const p = s.players[this.holder]; this.ball.x = p.x + Math.sin(p.yaw) * 0.42; this.ball.y = 1.15; this.ball.z = p.z - Math.cos(p.yaw) * 0.42; }
     s.ball.x = this.ball.x; s.ball.y = this.ball.y; s.ball.z = this.ball.z;
     // Une place changée d'un coup se lit comme une remise en jeu : le corps s'y pose sans glisser.
-    const ev = this.match.events as MatchEvent[]; if (this.#moved) ev.push(CUT); actors.capture(this.match); ev.length = 0; this.#moved = false;
+    const ev = this.match.events as MatchEvent[]; if (this.#moved) { forget(actors); ev.push(CUT); } actors.capture(this.match); ev.length = 0; this.#moved = false;
   }
   /** Après la pose des corps : relève la place des têtes. */
   after(dt: number, actors: Actors): void { if (!this.playing && carry.on) { this.ball.x = carry.x; this.ball.y = carry.y; this.ball.z = carry.z; } trackHeads(this.heads, this.match, actors, dt); }
 }
+
+/** À la coupe, plus de point en cours : sinon chacun quitterait le plan pour rendre la balle ou rejoindre sa place de remise en jeu. */
+function forget(actors: Actors): void { actors.hand.end(actors.list); for (const a of actors.list) a.pointTick = -1; }
 
 const bones = new WeakMap<object, { matrixWorld: { elements: number[] } } | null>();
 /** Têtes réelles si le squelette est connu, amorties ; sinon la place du joueur. */

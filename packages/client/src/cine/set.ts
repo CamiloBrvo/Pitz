@@ -18,6 +18,8 @@ export interface Set {
   readonly duel: boolean;
   /** Lumière rasante du nord : les visages tournés au sud sont à contre-jour. */
   readonly dawn: boolean;
+  /** Exposition d'un plan tourné vers le nord : le matin et le soir, le soleil est derrière les personnages. */
+  readonly facing: number;
   act(player: number, clip: MoveName, options?: PerformOptions): void;
   free(player?: number): void;
   show(view: Partial<CineView> | null): void;

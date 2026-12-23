@@ -60,7 +60,7 @@ function take(name: string, s: Set, time: number): Take {
       shots: [{ time, move: around(h[2], { dist: [2.0, 1.35], az: [-24, -14], up: [-0.1, -0.03], aim: [-0.16, -0.05], shift: [0.2, 0.12], fov: 32, blur: 1, exposure: 1.75 }) }],
     };
     case 'ara': {
-      const crowdView = people(false); const m = MACAWS[4];
+      const crowdView = people(1); const m = MACAWS[4];
       // De face, près du sol, sur le chemin de la balle : elle vient vers l'objectif, passe au-dessus, et le regard la suit.
       const face = rail([[2.5, 0.62, 3.35], [2.3, 0.7, 3.5]], [[-0.5, 1.15, 5.8], [-0.4, 1.2, 5.7]], { fov: [29, 48], blur: 0.3, focus: 3.6, exposure: 1.7 }); let low = 99; let pull = 0;
       const chase: Move = (v, u, q) => {
