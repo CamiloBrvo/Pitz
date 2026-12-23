@@ -59,8 +59,10 @@ top = sstep(.272, .280, V + .0 * U); fr = sstep(.10, .18, U)
 crown = top * np.maximum(fr, sstep(.36, .40, V)); feathers(X, V - .9 * np.minimum(U, .2) , crown, .058, .036, .006)
 nape = side * (V < -.186) * (V > -.338) * (U < .135) * (U > -.29); feathers(U + .25 * V, V, nape, .050, .040, .006)
 back = (U < -.262) * (V < .33) * (V > -.335); feathers(X, V, back, .076, .072, .008)
-hi = mesh_obj('PRP_MacawHead_hi', *S.mesh()); lo_ = low_from(hi, 18000, 1); lo_.name = lo_.data.name = 'PRP_MacawHead'
-print('haut', tris(hi), 'bas', tris(lo_))
+hi = mesh_obj('PRP_MacawHead_hi', *S.mesh()); _q = np.empty(len(hi.data.vertices) * 3, np.float32); hi.data.vertices.foreach_get('co', _q); _q = _q.reshape(-1, 3); _f = feat(_q[:, 0], _q[:, 1], _q[:, 2])
+near_ = lambda d, w: 1 - sstep(0, w, np.abs(d)); KEEP = np.maximum.reduce([1 - sstep(.0, .010, _f['bead']), near_(_f['mouth'] - .100, .034), near_(_f['eye'] - .076, .024), near_(_f['nost'] - .036, .020), .6 * (1 - sstep(.03, .05, _f['eye'])), .5 * near_(_f['vol'], .028)]) * sstep(.10, .14, np.abs(_q[:, 0]))   # contours ronds, filmés de très près
+lo_ = low_from(hi, 26000, 1, KEEP * .9); lo_.name = lo_.data.name = 'PRP_MacawHead'
+_c = [p_.center for p_ in lo_.data.polygons]; print('haut', tris(hi), 'bas', tris(lo_), 'perles', sum(1 for c in _c if feat(np.array([c.x]), np.array([c.y]), np.array([c.z]))['bead'][0] < 0))
 # couleur du sommet = position : cuite puis lue par la peinture
 n = len(hi.data.vertices); co = np.empty(n * 3, np.float32); hi.data.vertices.foreach_get('co', co); co = co.reshape(-1, 3); C = np.ones((n, 4), np.float32); C[:, :3] = (co - (-.4, -.4, -1.0)) / (.8, .8, 1.5); hi.data.color_attributes['Color'].data.foreach_set('color', C.ravel())
 def piece(c, n):

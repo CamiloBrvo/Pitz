@@ -135,15 +135,16 @@ class MB:
         for i in range(m):
             k = (i * 2 + off) % 8 if two else (i + off) % 8; V, F, U = relief(row, k, 2 if two else 1, tris * (2 if two else 1)); o = a + d * (w * i); i0 = len(s.V); s.V += [tuple(s.T @ (o + d * (w * p[0]) + up * (h * p[1]) + out * (base + depth * p[2]))) for p in V]
             for f in F: s.F.append(tuple(i0 + q for q in f)); s.fm.append('trim3'); s.smooth.append(True); s.C += [c] * len(f); s.U += [U[q] for q in f]
-    def masonry(s, a, b, h, col='efe0be', course=.27, wide=.50, depth=.016, seed=1, holes=(), out0=0., wear=.07, joint='a8875c'):
+    def masonry(s, a, b, h, col='efe0be', course=.27, wide=.50, depth=.016, seed=1, holes=(), out0=0., wear=.07, joint='c4ab7e', keep=None):
         """parement de blocs taillés vus sous leur lait de chaux : joints creux, arêtes adoucies, blocs plus ou moins saillants. a -> b en bas, vu de l'extérieur ; holes = [(u0, u1, v0, v1)] en mètres."""
-        a, b = Vector(a), Vector(b); L = (b - a).length; d = (b - a) / L; up = Vector((0, 0, 1)); out = d.cross(up).normalized(); r = np.random.default_rng(seed); m = max(1, round(h / course)); ch = h / m; e = .013; base = lin(col); g = lambda u, v, o: a + d * u + up * v + out * (out0 + o)
+        a, b = Vector(a), Vector(b); L = (b - a).length; d = (b - a) / L; up = Vector((0, 0, 1)); out = d.cross(up).normalized(); r = np.random.default_rng(seed); m = max(1, round(h / course)); e = .010; vs = np.cumsum(np.r_[0, r.uniform(.78, 1.22, m)]); vs = vs / vs[-1] * h; base = lin(col); g = lambda u, v, o: a + d * u + up * v + out * (out0 + o)
         for j in range(m):
             us = [0.]; u = wide * (.5 if j % 2 else 1.) * r.uniform(.8, 1.15)
-            while u < L - wide * .45: us.append(u); u += wide * r.uniform(.72, 1.3)
+            while u < L - wide * .45: us.append(u); u += wide * r.uniform(.55, 1.45)
             us.append(L)
             for u0, u1 in zip(us[:-1], us[1:]):
-                v0, v1 = j * ch, (j + 1) * ch
+                v0, v1 = vs[j], vs[j + 1]
+                if keep and not keep(u0, u1, v0, v1): continue
                 if any(u0 >= q[0] and u1 <= q[1] and v0 >= q[2] and v1 <= q[3] for q in holes): continue
                 o = depth * r.uniform(.25, 1.); t = r.uniform(-1, 1); c = base * (1 + .10 * t) * np.array([1, 1 - .02 * r.random(), 1 - .07 * r.random()]); w = wear + .16 * r.random() ** 3; jc = lin(joint); tl = r.uniform(-.003, .003, 4)
                 O_ = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]; I_ = [(u0 + e, v0 + e), (u1 - e, v0 + e), (u1 - e, v1 - e), (u0 + e, v1 - e)]; Q = [g(*q, -.004) for q in O_]; R = [g(*q, o + tl[k]) for k, q in enumerate(I_)]; i0 = len(s.C); s.face(R, 'stucco', c)
@@ -151,6 +152,28 @@ class MB:
                 for k in range(4):
                     n_ = (k + 1) % 4; i0 = len(s.C); s.face([Q[k], Q[n_], R[n_], R[k]], 'stucco', [jc, jc, c, c])
                     s.A[i0 + 2] = s.A[i0 + 3] = min(1, w + .28)
+    def plastered(s, a, b, h, col='efe0be', seed=1, chips=10, thick=.014, tile=.58, fine=.038, fn=None, course=.225, wide=.42, low=.6, mat='stucco', plain=1):
+        """mur de pierre enduit : nappe de stuc continue, trouée de rares éclats au bord cassé, au fond desquels se voit l'appareil. a -> b en bas, vu de l'extérieur. Seules les dalles touchées par un éclat sont fines ; low : part des éclats groupés en bas."""
+        from mathutils import noise as N_
+        a, b = Vector(a), Vector(b); L = (b - a).length; d = (b - a) / L; up = Vector((0, 0, 1)); out = d.cross(up).normalized(); r = np.random.default_rng(seed); nu, nv = max(1, round(L / tile)), max(1, round(h / tile)); tu, tv = L / nu, h / nv
+        K = [(r.uniform(.2, L - .2), h * (r.random() ** 2.2 * .8 if r.random() < low else r.uniform(.15, .95)), .09 + .26 * r.random() ** 2.2, r.uniform(.45, .9)) for _ in range(chips)]
+        def hole(u, v): return min((math.hypot(u - q[0], (v - q[1]) / q[3]) - q[2] for q in K), default=9.) + .10 * N_.fractal(Vector((u * 5.5, v * 5.5, seed * 3.1)), 1., 2., 2)
+        k = max(2, round(tile / fine)); dirty = set()
+        for i in range(nu):
+            for j in range(nv):
+                H = [[hole((i + x / k) * tu, (j + y / k) * tv) for y in range(k + 1)] for x in range(k + 1)]; lo = min(min(q) for q in H); g = lambda u, v, o: tuple(a + d * u + up * v + out * o)
+                if lo > .035: s.grid([[g((i + x / plain) * tu, (j + y / plain) * tv, thick) for y in range(plain + 1)] for x in range(plain + 1)], mat, col, fn=fn, wear=.03); continue
+                if lo < 0: dirty.add((i, j))
+                M_ = [[((i + x / k) * tu, (j + y / k) * tv) for y in range(k + 1)] for x in range(k + 1)]
+                for x in range(1, k):                                                     # sommets proches du bord ramenés sur lui : cassure nette, sans escalier
+                    for y in range(1, k):
+                        h0 = H[x][y]
+                        if abs(h0) < tu / k * .75:
+                            u_, v_ = M_[x][y]; gx, gy = (hole(u_ + .01, v_) - h0) / .01, (hole(u_, v_ + .01) - h0) / .01; q2 = max(.4, gx * gx + gy * gy); m_ = tu / k * .45; t_ = h0 - math.copysign(.007, h0)
+                            M_[x][y] = (u_ - max(-m_, min(m_, gx * t_ / q2)), v_ - max(-m_, min(m_, gy * t_ / q2))); H[x][y] = hole(*M_[x][y])
+                P = [[g(*M_[x][y], thick * min(1, max(0, H[x][y] / .012 + .5)) - (.012 if H[x][y] < -.006 else 0) + (.003 * math.exp(-H[x][y] / .03) if 0 < H[x][y] < .1 and 0 < x < k and 0 < y < k else 0)) for y in range(k + 1)] for x in range(k + 1)]
+                s.grid(P, mat, col, fn=fn, wear=lambda x, y: float(np.clip(1 - H[x][y] / .045, .03, 1)) if H[x][y] < .045 else .03)
+        if dirty: s.masonry(a, b, h, 'cdb88e', course=course, wide=wide, depth=.006, seed=seed, wear=.12, joint='8f7850', keep=lambda u0, u1, v0, v1: any(u0 < (i + 1) * tu and u1 > i * tu and v0 < (j + 1) * tv and v1 > j * tv for i, j in dirty))
     def wavy(s, a, b, h, col='red', amp=.006, step=.4, fn=None, wear=.04, mat='stucco'):
         """mur enduit à la main : nappe à peine ondulée, bords tenus."""
         a, b = Vector(a), Vector(b); L = (b - a).length; d = (b - a) / L; up = Vector((0, 0, 1)); out = d.cross(up).normalized(); from mathutils import noise as N_; n, m = max(1, round(L / step)), max(1, round(h / step))
@@ -394,11 +417,16 @@ def soften(o, it=2):
     for _ in range(it):
         S_ = C.copy(); n = np.ones(len(C)); np.add.at(S_, E[:, 0], C[E[:, 1]]); np.add.at(S_, E[:, 1], C[E[:, 0]]); np.add.at(n, E[:, 0], 1); np.add.at(n, E[:, 1], 1); C = S_ / n[:, None]
     a.data.foreach_set('color', C.astype(np.float32).ravel())
-def low_from(o, target, smooth_it=2):
+KEEP_INVERT = True
+def low_from(o, target, smooth_it=2, keep=None, factor=1.):
     """copie lissée et décimée jusqu'à `target` triangles -> (objet)."""
     l = o.copy(); l.data = o.data.copy(); l.name = o.name + '_low'; bpy.context.scene.collection.objects.link(l)
     if smooth_it: m = l.modifiers.new('s', 'SMOOTH'); m.iterations = smooth_it; m.factor = .5
     m = l.modifiers.new('d', 'DECIMATE'); m.ratio = min(1, target / tris(o)); m.use_collapse_triangulate = True
+    if keep is not None:                                                              # keep : poids 0..1 par sommet, 1 = détail à préserver
+        g = l.vertex_groups.new(name='keep')
+        for q in range(1, 11): ix = np.nonzero(np.round(np.clip(keep, 0, 1) * 10).astype(int) == q)[0]; g.add(ix.tolist(), q / 10, 'REPLACE') if len(ix) else None
+        m.vertex_group = 'keep'; m.invert_vertex_group = KEEP_INVERT; m.vertex_group_factor = factor
     select(l); bpy.ops.object.convert(target='MESH'); return bpy.context.view_layer.objects.active
 def arrays(o):
     """(V, F, C sommet) d'un objet triangulé à couleur POINT."""

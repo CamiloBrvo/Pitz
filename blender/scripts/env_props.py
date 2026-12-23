@@ -1,9 +1,10 @@
-"""props.glb : objets et végétation à instancier. Chaque nœud racine PRP_<nom>_LOD0 / _LOD1, origine au sol, façade vers -Y Blender (= +Z glTF, sud)."""
+"""props.glb : maisons, dais royal et objets de cour. Chaque nœud racine PRP_<nom>_LOD0 / _LOD1, origine au sol, façade vers -Y Blender (= +Z glTF, sud)."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from env_lib import *
 reset(); rng = np.random.default_rng(12)
 M = dict(earth=material('MAT_prop_earth', 'earth_col', 'earth_nrm', None, rough=.95, nscale=.7), thatch=material('MAT_prop_thatch', 'thatch_col', 'thatch_nrm', None, rough=.93),
-         wood=material('MAT_prop_wood', 'wood_col', None, None, rough=.88), leaf=material('MAT_prop_leaves', 'leaves_col', None, None, rough=.75, alpha=True), trim=material('MAT_prop_trim', 'trimS_col', None, None, rough=.85, double=True))
+         wood=material('MAT_prop_wood', 'wood_col', None, None, rough=.88), trim=material('MAT_prop_trim', 'trim_col', None, None, rough=.85, double=True), trim3=material('MAT_trim3', 'trim_col', 'trim_nrm', None, nscale=.5),
+         cloth=material('MAT_cloth', 'cloth_col', 'cloth_nrm', None, rough=.9, double=True), stucco=material('MAT_stucco', 'stucco_col', 'stucco_nrm', None))
 O = []
 def new(): global b; b = MB(); return b
 def done(name, ao=.7, d=1.2, weather=0):
@@ -100,128 +101,95 @@ for l in (0, 1):                                                                
     else: b.box(-.98, .98, -.98, .98, 1.05, 2.35, 'b89a70', 'wood', ch=0, top=False)
     roof(2.0, 2.0, 2.2, 1.6, .5, l, False, 2); done(f'granary_LOD{l}', .75, 1.2)
 # ---------- objets de cour ----------
+ring_ = lambda r, k, n, z, x=0, y=0: (x + r * math.cos(2 * math.pi * k / n), y + r * math.sin(2 * math.pi * k / n), z)
+def pot(prof, bands, n=24, x=0, y=0, z=0, cap=None):
+    """vase ou panier tourné : bands = [(indice de début, indice de fin, bande de la planche de tissus, v bas, v haut, tours, teinte)] ; ombrage lisse."""
+    for a, c, row, v0, v1, rep, tint in bands:
+        H = [0.]
+        for k in range(a, c): H.append(H[-1] + math.dist(prof[k], prof[k + 1]))
+        b.grid([[ring_(prof[k][0], i, n, z + prof[k][1], x, y) for k in range(a, c + 1)] for i in range(n + 1)], 'cloth', tint, uv=lambda i, j: (rep * i / n, (row + v0 + (v1 - v0) * H[j] / H[-1]) / 8))
+    if cap: r, zz, cc = cap; b.face([ring_(r, k, n, z + zz, x, y) for k in range(n)], 'earth', cc)
+def turned(prof, n, cols, x=0, y=0, z=0, mat='earth'):
+    """profil tourné lisse, une couleur par tronçon (arête franche entre deux couleurs)."""
+    k0 = 0
+    for k in range(1, len(prof)):
+        if k == len(prof) - 1 or cols[k] != cols[k - 1]:
+            b.grid([[ring_(prof[q][0], i, n, z + prof[q][1], x, y) for q in range(k0, k + 1)] for i in range(n + 1)], mat, cols[k - 1], tile=.8); k0 = k
+def heap(x, y, z, r, n, size, cols, seed):
+    """tas de fèves ou d'épis en grains facettés."""
+    q = np.random.default_rng(seed)
+    for k in range(n): a, d = q.uniform(0, 6.3), r * math.sqrt(q.random()); zz = z + (1 - (d / r) ** 2) * r * .45; t = Vector((q.normal(), q.normal(), q.normal() * .4)).normalized() * size; c = Vector((x + d * math.cos(a), y + d * math.sin(a), zz)); pole(c - t, c, size * .3, size * .55, 5, cols[k % len(cols)], 'earth', cap=False); pole(c, c + t, size * .55, size * .2, 5, cols[k % len(cols)], 'earth')
 for l in (0, 1):                                                                      # encensoir en sablier à cônes appliqués
-    new(); n = 14 if l == 0 else 6; cl = 'b5653f'
-    lathe([(.21, 0), (.23, .05), (.17, .16), (.13, .27), (.15, .34), (.25, .46), (.29, .58), (.31, .60), (.27, .61), (.22, .54)], n, cols=['8c3f2a', cl, cl, 'e2cfa6', cl, cl, 'e2cfa6', 'e2cfa6', '4a2e22'], cap=False); b.face([(.23 * math.cos(2 * math.pi * k / n), .23 * math.sin(2 * math.pi * k / n), .55) for k in range(n)], 'earth', '241a16')
+    new(); n = 28 if l == 0 else 8; cl, cr_, dk = 'b5653f', 'e2cfa6', '8c3f2a'
+    turned([(.20, 0), (.235, .012), (.235, .045), (.205, .07), (.165, .16), (.132, .24), (.130, .28), (.150, .30), (.150, .335), (.165, .35), (.235, .43), (.285, .54), (.300, .575), (.325, .585), (.325, .62), (.300, .63), (.262, .60), (.20, .55), (.02, .54)], n, [dk, dk, dk, cl, cl, cl, cr_, cr_, cr_, cl, cl, cl, cr_, cr_, cr_, cr_, '3a2620', '241a16'])
     if l == 0:
-        for z, r in ((.12, .19), (.44, .235), (.52, .27)):
-            for k in range(9): a = 2 * math.pi * (k + (z > .5) * .5) / 9; c, s = math.cos(a), math.sin(a); pole((c * r, s * r, z), (c * (r + .06), s * (r + .06), z + .03), .028, .004, 5, 'e2cfa6', 'earth', cap=False)
-        for k in range(9): a, r = rng.uniform(0, 6.3), rng.uniform(0, .15); s = .035; b.push(b.at(r * math.cos(a), r * math.sin(a), .55, rng.uniform(0, 90))); b.box(-s, s, -s, s, 0, .05, ['3a2a24', 'e8d8b0', 'c2561f'][k % 3], 'earth', ch=0, taper=.012); b.pop()
+        for z, r, m in ((.115, .185, 10), (.43, .232, 12), (.51, .270, 12)):
+            for k in range(m): a = 2 * math.pi * (k + (z > .5) * .5) / m; c, s = math.cos(a), math.sin(a); pole((c * r, s * r, z), (c * (r + .058), s * (r + .058), z + .028), .027, .004, 8, cr_, 'earth', cap=False)
+        heap(0, 0, .545, .19, 26, .035, ['3a2a24', '2a1e1a', 'c2561f', 'e8d8b0', '4a3026'], 4)
     done(f'incense_burner_LOD{l}', .6, .4)
 for l in (0, 1):                                                                      # torche d'ocote : perche, éclats de pin liés
-    new(); pole((0, 0, 0), (0, 0, 1.75), .045, .035, 6 if l == 0 else 3, 'd8c0a0')
+    new(); pole((0, 0, 0), (0, 0, 1.75), .045, .035, 10 if l == 0 else 3, 'd8c0a0')
     if l == 0:
-        for k in range(8): a = 2 * math.pi * k / 8; c, s = math.cos(a), math.sin(a); pole((c * .03, s * .03, 1.55), (c * .085, s * .085, 2.08 + rng.uniform(-.06, .05)), .028, .02, 4, ['c89058', 'a87040', '3a2a20'][k % 3])
-        for z in (1.62, 1.80): lathe([(.075, 0), (.085, .025), (.075, .05)], 8, 'cbb083', z=z, cap=False)
-        for k in range(5): a = 2 * math.pi * k / 5; b.push(b.at(math.cos(a) * .1, math.sin(a) * .1, 0, k * 50)); b.box(-.07, .07, -.06, .06, 0, .10, 'c8bfa6', 'earth', ch=.02); b.pop()
+        for k in range(14): a = 2 * math.pi * k / 14; c, s = math.cos(a), math.sin(a); r = .085 - .025 * (k % 2); pole((c * .03, s * .03, 1.52), (c * r, s * r, 2.08 + rng.uniform(-.08, .06)), .024, .016, 5, ['c89058', 'a87040', '3a2a20', 'b98050'][k % 4])
+        for z in (1.60, 1.635, 1.80, 1.83): turned([(.070, 0), (.084, .008), (.086, .018), (.074, .03)], 14, ['cbb083'] * 3, z=z)
+        for k in range(7): a = 2 * math.pi * k / 7; b.push(b.at(math.cos(a) * .12, math.sin(a) * .12, 0, k * 50)); q = rng.uniform(.8, 1.2); b.box(-.07 * q, .07 * q, -.06, .06, 0, .10 * q, 'c8bfa6', 'stucco', ch=.025); b.pop()
     else: pole((0, 0, 1.55), (0, 0, 2.08), .06, .09, 4, 'a87850')
     done(f'torch_LOD{l}', .5, .4)
-for l in (0, 1):                                                                      # dais de tissu du roi, 3,4 x 2,6 m
-    new(); w, d, h = 1.7, 1.3, 2.7; ps = [(-w, -d, h), (w, -d, h), (w, d, h - .35), (-w, d, h - .35)]
-    for x, y, z in ps:
-        pole((x, y, 0), (x, y, z + .28), .05, .042, 7 if l == 0 else 4, 'e0b890')
-        if l == 0: lathe([(.05, 0), (.10, .05), (.05, .12), (.0, .2)], 8, 'bg', x=x, y=y, z=z + .22, cap=False); lathe([(.06, 0), (.065, .10)], 7, 'red', x=x, y=y, z=1.2, cap=False)
-    N = 8 if l == 0 else 2; f = lambda u, v: Vector(ps[0]) * (1 - u) * (1 - v) + Vector(ps[1]) * u * (1 - v) + Vector(ps[2]) * u * v + Vector(ps[3]) * (1 - u) * v - Vector((0, 0, .30 * math.sin(math.pi * u) * math.sin(math.pi * v)))
-    for i in range(N):
-        for j in range(N): q = [(i / N, j / N), ((i + 1) / N, j / N), ((i + 1) / N, (j + 1) / N), (i / N, (j + 1) / N)]; b.face([f(*t) for t in q], 'trim', ['fff4e8', 'fff4e8'][0], [(t[0] * 1.2, 5.70 / 8 + t[1] * .28 / 8) for t in q] if .2 < (j + .5) / N < .8 and .15 < (i + .5) / N < .85 else [(t[0], (5.05 + .25 * t[1]) / 8) for t in q], smooth=True)
-    E = [((0, 0), (1, 0)), ((1, 0), (1, 1)), ((1, 1), (0, 1)), ((0, 1), (0, 0))]
-    for a, c in E:                                                                    # lambrequin : plumes
-        for i in range(N): t0, t1 = i / N, (i + 1) / N; g = lambda t: f(a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t); p, q = g(t0), g(t1); dz = Vector((0, 0, .34)); b.face([p - dz, q - dz, q, p], 'trim', 'ffffff', [(t0, 3.02 / 8), (t1, 3.02 / 8), (t1, 3.98 / 8), (t0, 3.98 / 8)])
-    n = 10 if l == 0 else 1                                                           # tenture arrière
-    for i in range(n): t0, t1 = i / n, (i + 1) / n; g = lambda t: (w - 2 * w * t, d + .06 * math.sin(t * 19), 0); p, q = g(1 - t0), g(1 - t1); b.face([(p[0], p[1], .25), (q[0], q[1], .25), (q[0], d, h - .36), (p[0], d, h - .36)], 'trim', 'ffffff', [(t0 * .9, 5.72 / 8), (t1 * .9, 5.72 / 8), (t1 * .9, 5.97 / 8), (t0 * .9, 5.97 / 8)], smooth=True); b.face([(p[0], p[1] - .012, .25), (q[0], q[1] - .012, .25), (q[0], q[1] - .012, .75), (p[0], p[1] - .012, .75)], 'trim', 'ffffff', [(t0 * .8, 1.02 / 8), (t1 * .8, 1.02 / 8), (t1 * .8, 1.98 / 8), (t0 * .8, 1.98 / 8)])
-    done(f'canopy_LOD{l}', .5, 1.)
-for l in (0, 1):                                                                      # banc à natte
-    new(); c = .03 if l == 0 else 0; b.box(-.95, .95, -.38, .38, .34, .46, 'e2cfa6', 'earth', ch=c, bottom=True)
-    for s in (-1, 1): b.box(s * .65 - .14, s * .65 + .14, -.30, .30, 0, .34, 'a3472f', 'earth', ch=c, top=False)
-    uv = lambda u0, u1: [(u0, 2.03 / 8), (u1, 2.03 / 8), (u1, 2.97 / 8), (u0, 2.97 / 8)]
-    b.face([(-.72, -.40, .466), (.72, -.40, .466), (.72, .40, .466), (-.72, .40, .466)], 'trim', 'ffffff', uv(0, .24)); b.face([(-.72, -.40, .14), (.72, -.40, .14), (.72, -.395, .466), (-.72, -.395, .466)], 'trim', 'ffffff', [(0, 2.03 / 8), (.5, 2.03 / 8), (.5, 2.97 / 8), (0, 2.97 / 8)])
-    if l == 0: lathe([(.24, 0), (.28, .05), (.27, .10), (.18, .14)], 12, 'c98a3a', z=.468); [b.face([(x + .035 * math.cos(k * 1.26), y + .035 * math.sin(k * 1.26), .612) for k in range(5)], 'earth', '3a2618') for x, y in ((0, 0), (.09, .06), (-.08, .07), (.05, -.10), (-.09, -.05))]
-    done(f'mat_bench_LOD{l}', .6, .5)
-for l in (0, 1):                                                                      # grand tambour vertical sur support de bois
-    new(); n = 16 if l == 0 else 7
-    lathe([(.20, .34), (.19, .5), (.22, .8), (.245, 1.05), (.25, 1.16)], n, cols=['b8763f'] * 4, mat='wood', cap=False); lathe([(.262, 1.08), (.265, 1.17), (.24, 1.19)], n, 'e8d8b4', cap=True)
-    for i in range(n):
-        a, e = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n; b.face([(.228 * math.cos(a), .228 * math.sin(a), .72), (.228 * math.cos(e), .228 * math.sin(e), .72), (.247 * math.cos(e), .247 * math.sin(e), .98), (.247 * math.cos(a), .247 * math.sin(a), .98)], 'trim', 'ffffff', [(i / n * .75, 1.03 / 8), ((i + 1) / n * .75, 1.03 / 8), ((i + 1) / n * .75, 1.97 / 8), (i / n * .75, 1.97 / 8)], smooth=True)
+for l in (0, 1):                                                                      # grand tambour vertical (pax) : fût taillé, peau de jaguar, laçage, trépied
+    new(); n = 28 if l == 0 else 8
+    b.grid([[ring_(r, i, n, z) for r, z in ((.200, .30), (.196, .46), (.205, .60), (.222, .74))] for i in range(n + 1)], 'wood', 'c89058', uv=lambda i, j: (j * .15, i / n * 1.1))
+    turned([(.222, .74), (.240, .75), (.240, .775), (.226, .785)], n, ['a3472f'] * 3); turned([(.246, 1.0), (.262, 1.01), (.262, 1.035), (.25, 1.045)], n, ['a3472f'] * 3)
+    pot([(.226, .785), (.234, .86), (.246, 1.0)], [(0, 2, 6, .08, .92, 1.0, 'ffffff')], n)
+    pot([(.252, 1.045), (.262, 1.09), (.268, 1.17), (.262, 1.19)], [(0, 3, 5, .15, .85, .7, 'ffffff')], n, cap=(.262, 1.19, 'e8d8b4'))
+    if l == 0:
+        for k in range(14):                                                           # lacets en zigzag
+            for q in (0, 1): a, e = 2 * math.pi * (k + q) / 14, 2 * math.pi * (k + .5) / 14; pole((.268 * math.cos(a), .268 * math.sin(a), 1.10), (.258 * math.cos(e), .258 * math.sin(e), 1.02), .006, n=4, col='e8d8b4', cap=False)
     for k in range(3):
-        a = 2 * math.pi * k / 3 + .5; c, s = math.cos(a), math.sin(a); pole((c * .40, s * .40, 0), (c * .17, s * .17, .62), .04, n=5 if l == 0 else 3); a2 = a + 2.094; pole((c * .33, s * .33, .17), (math.cos(a2) * .33, math.sin(a2) * .33, .17), .025, n=4)
-    if l == 0: lathe([(.265, 1.03), (.272, 1.05), (.265, 1.07)], n, 'a3472f', cap=False)
+        a = 2 * math.pi * k / 3 + .5; c, s = math.cos(a), math.sin(a); limb([(c * .42, s * .42, 0), (c * .33, s * .33, .25), (c * .19, s * .19, .62)], .045, .035, 8 if l == 0 else 3); a2 = a + 2.094; pole((c * .345, s * .345, .19), (math.cos(a2) * .345, math.sin(a2) * .345, .19), .025, n=6 if l == 0 else 3)
     done(f'drum_LOD{l}', .6, .5)
-
-# ---------- végétation ----------
-def both(P, col, uv, N):
-    """face feuillue visible des deux côtés avec la même normale (un matériau double face l'inverserait et noircirait les dos)."""
-    for r in (1, -1):
-        i0 = len(b.C); b.face(P[::r], 'leaf', col, uv[::r])
-        for k, n in enumerate(N[::r]): b.N[i0 + k] = n
-def card(c, up, right, w, h, cell, col='ffffff', ctr=None, fold=0.):
-    """carte de feuillage ; base au centre du bas, normales sphériques autour de ctr."""
-    c, up, right = Vector(c), Vector(up).normalized(), Vector(right).normalized(); P = [c - right * w / 2, c + right * w / 2, c + right * w / 2 + up * h, c - right * w / 2 + up * h]; u0, v0 = cell[0] * .5, cell[1] * .5; e = .004; N = []
-    for p in P: n = (p - Vector(ctr if ctr is not None else c - up)); n.z = max(n.z, -.2 * n.length) + .35 * n.length; N.append(n.normalized() if ctr is not None else Vector((0, 0, 1)))
-    both(P, col, [(u0 + e, v0 + e), (u0 + .5 - e, v0 + e), (u0 + .5 - e, v0 + .5 - e), (u0 + e, v0 + .5 - e)], N)
-def rv(): a = rng.uniform(0, 2 * math.pi); z = rng.uniform(-1, 1); r = math.sqrt(1 - z * z); return Vector((r * math.cos(a), r * math.sin(a), z))
-def blob(c, r, n, s, ctr, cell=(0, 0), flat=.7, tint=('ffffff', 'dcecc0', 'c4d8a8')):
-    """touffe : cartes réparties sur un ellipsoïde, pointées vers l'extérieur."""
-    c = Vector(c)
-    for i in range(n):
-        d = rv(); d.z = d.z * .75 + .2; d.normalize(); p = c + Vector((d.x * r, d.y * r, d.z * r * flat)) * rng.uniform(.25, .6); up = (d + rv() * .45).normalized(); rt = up.cross(rv()).normalized(); q = s * rng.uniform(.8, 1.2); h = .5 + .5 * np.clip((p.z - c.z) / (r * flat) + .3, -1, 1)
-        card(p - up * q * .3, up, rt, q, q, cell, cmix('9aa878', tint[i % len(tint)], .35 + .65 * h), ctr)
-BARK, PBARK = '86755f', '8a5f45'
-_limb, _pole = limb, pole
-def limb(pts, r0, r1, n=6, col='ffffff', mat='earth'): _limb(pts, r0, r1, n, col, mat)
-for l in (0, 1):                                                                      # feuillu de vallée, 10 m
-    rng = np.random.default_rng(21); new(); n = 7 if l == 0 else 4; limb([(0, 0, -.2), (.1, .05, 1.8), (-.1, .2, 3.6), (.15, .1, 5.4)], .30, .16, n, BARK)
-    T = [(2.0, .3, 6.6, 1.9), (-1.8, .9, 6.8, 2.0), (.2, -2.0, 6.5, 1.8), (.1, 1.8, 7.4, 1.9), (.1, 0, 8.6, 2.1), (-1.2, -1.2, 7.8, 1.7), (1.4, 1.3, 8.0, 1.6)]
-    for i, (x, y, z, r) in enumerate(T):
-        if l == 0 or i < 3: limb([(0, .1, 3.2 + i * .25), (x * .5, y * .5, z - 1.8), (x * .8, y * .8, z - .4)], .12, .04, 5 if l == 0 else 3, BARK)
-        blob((x, y, z), r, 24 if l == 0 else 6, 1.75 if l == 0 else 3.1, (0, 0, 6.4), flat=.8)
-    done(f'tree_broadleaf_LOD{l}', 0)
-for l in (0, 1):                                                                      # pin, 14 m
-    rng = np.random.default_rng(22); new(); limb([(0, 0, -.2), (.1, 0, 4), (.05, .1, 9), (0, 0, 13.4)], .30, .05, 7 if l == 0 else 4, PBARK); K = 11 if l == 0 else 6
-    for i in range(K):
-        t = i / (K - 1); z = 4.8 + 8.4 * t; R = (3.1 * (1 - t) ** .75 + .5) * rng.uniform(.8, 1.1); m = (6 if l == 0 else 3) - int(t * 2) 
-        for k in range(max(3, m)):
-            a = i * 2.4 + 2 * math.pi * k / max(3, m) + rng.uniform(-.3, .3); d = Vector((math.cos(a), math.sin(a), .12 + .5 * t)).normalized(); s = R * (.8 if l == 0 else 1.15)
-            if l == 0 and t < .8: pole((0, 0, z), Vector((0, 0, z)) + d * R * .7, .05, .02, 3, PBARK, 'earth', cap=False)
-            for q in ((0, 1) if l == 0 else (0,)): p = Vector((0, 0, z)) + d * R * (.30 + .30 * q); rt = d.cross(Vector((0, 0, 1))).normalized(); rt = (rt + Vector((0, 0, rng.uniform(-.5, .5)))).normalized(); card(p, d + Vector((0, 0, .22 - .1 * q)), rt, s * 1.0, s * .85, (1, 1), ['ffffff', 'e0ecd0', 'c8dcc0'][(i + k) % 3], (0, 0, z - .8))
-    for k in range(3 if l == 0 else 2): a = k * 1.05; card((0, 0, 12.4), (0, 0, 1), (math.cos(a), math.sin(a), 0), 1.6, 1.8, (1, 1), 'ffffff', (0, 0, 12))
-    done(f'tree_pine_LOD{l}', 0)
-def frond(o, a, L, droop, w, segs, el, col):
-    """palme en V, courbée."""
-    o = Vector(o); d = Vector((math.cos(a), math.sin(a), 0)); s_ = Vector((-math.sin(a), math.cos(a), 0)); P = []
-    for i in range(segs + 1): t = i / segs; P.append(o + d * L * (t * math.cos(el) + .0) + Vector((0, 0, L * (math.sin(el) * t - droop * t * t))))
-    for i in range(segs):
-        t0, t1 = i / segs, (i + 1) / segs
-        for s in (-1, 1):
-            k = Vector((0, 0, -.32 * w)); q = [P[i], P[i + 1], P[i + 1] + s_ * s * w + k, P[i] + s_ * s * w + k]; uv = [(.5 + .5 * t0, .25), (.5 + .5 * t1, .25), (.5 + .5 * t1, .25 + s * .245), (.5 + .5 * t0, .25 + s * .245)]; both(q, col, uv, [(Vector((0, 0, 1)) + d * .5 * t0 + s_ * s * .3).normalized()] * 4)
-for l in (0, 1):                                                                      # palmier, 8 m
-    rng = np.random.default_rng(23); new(); T = [(0, 0, -.2), (.15, .05, 2), (.42, .1, 4.2), (.55, .12, 6.4)]; limb(T, .21, .13, 8 if l == 0 else 4, '94836a'); n = 17 if l == 0 else 8
-    for i in range(n): up = i / n; frond((.55, .12, 6.35), i * 2.4 + rng.uniform(-.2, .2), rng.uniform(2.5, 3.1), .95 - .55 * up, .62 if l == 0 else .85, 4 if l == 0 else 2, .25 + 1.0 * up, ['ffffff', 'e4ecc4', 'cfdcae'][i % 3])
-    if l == 0: [frond((.55, .12, 6.2), k * 2.1, 1.7, 1.0, .4, 2, -.5, 'c0a070') for k in range(4)]
-    done(f'tree_palm_LOD{l}', 0)
-for l in (0, 1):                                                                      # ceiba sacré, 24 m, contreforts
-    rng = np.random.default_rng(24); new(); CB = 'aaa28c'; n = 10 if l == 0 else 6; limb([(0, 0, -.3), (0, 0, 3.0), (.1, 0, 9), (.0, .1, 15.5)], .85, .55, n, CB)
-    for k in range(6 if l == 0 else 4):
-        a = 2 * math.pi * k / (6 if l == 0 else 4) + .3; d = Vector((math.cos(a), math.sin(a), 0)); s = Vector((-math.sin(a), math.cos(a), 0)) * .13
-        for i, (r0, z0, r1, z1) in enumerate(((2.3, -.1, 1.3, 1.0), (1.3, 1.0, .75, 3.4))):
-            for q in (1, -1): f = [d * .3 + s * q * 1.4 + Vector((0, 0, z0)), d * r0 + s * q * .5 + Vector((0, 0, z0)), d * r1 + s * q * .5 + Vector((0, 0, z1)), d * .3 + s * q * 1.4 + Vector((0, 0, z1))]; b.face(f if q < 0 else f[::-1], 'earth', CB, [(0, 0), (.5, 0), (.5, .7), (0, .7)])
-            b.face([d * r0 - s * .5 + Vector((0, 0, z0)), d * r0 + s * .5 + Vector((0, 0, z0)), d * r1 + s * .5 + Vector((0, 0, z1)), d * r1 - s * .5 + Vector((0, 0, z1))], 'earth', CB)
-    for i in range(9):
-        a = i * 2.4; R = 6.8 if i < 6 else 3.0; z = 17.5 + (i >= 6) * 2.6 + rng.uniform(-.6, .6); e = (math.cos(a) * R, math.sin(a) * R, z); limb([(0, 0, 13.0 + i * .28), (e[0] * .45, e[1] * .45, z - 1.7), (e[0] * .85, e[1] * .85, z - .5)], .30, .09, 5 if l == 0 else 3, CB)
-        blob(e, 3.3, 24 if l == 0 else 6, 2.9 if l == 0 else 5.2, (0, 0, 14.5), flat=.5)
-    done(f'tree_ceiba_LOD{l}', 0)
-for l in (0, 1): rng = np.random.default_rng(25); new(); blob((0, 0, .55), .8, 22 if l == 0 else 6, .95 if l == 0 else 1.5, (0, 0, -.2), flat=.8); done(f'bush_LOD{l}', 0)
-for l in (0, 1):                                                                      # touffe de maïs, 2,3 m
-    rng = np.random.default_rng(26); new()
-    for s in range(4 if l == 0 else 2):
-        x, y = ((-.25, -.2), (.28, -.1), (-.1, .28), (.2, .3))[s]; H = rng.uniform(1.9, 2.4); pole((x, y, 0), (x + .04, y, H), .028, .015, 4 if l == 0 else 3, 'a8b86a', 'earth', cap=False); m = 8 if l == 0 else 4
-        for i in range(m):
-            t = (i + 1) / (m + 1); a = i * math.pi + rng.uniform(-.5, .5) + s; L = .85 * (1 - .4 * abs(t - .45)); d = Vector((math.cos(a), math.sin(a), 0)); r = Vector((-math.sin(a), math.cos(a), 0)) * .045; o = Vector((x, y, H * t)); P = [o, o + d * L * .4 + Vector((0, 0, .30)), o + d * L * .8 + Vector((0, 0, .22)), o + d * L + Vector((0, 0, -.08))]
-            for k in range(3):
-                w0, w1 = (.7, 1.1, .8, .05)[k], (.7, 1.1, .8, .05)[k + 1]; both([P[k] - r * w0, P[k] + r * w0, P[k + 1] + r * w1, P[k + 1] - r * w1], cmix('ffffff', 'e8f0b0', t), [(.745, .20 + .02 * k), (.755, .20), (.755, .22), (.745, .22)], [(Vector((0, 0, 1)) + d * .4).normalized()] * 4)
-        if l == 0: c = Vector((x + .07, y, H * .5)); pole(c, c + Vector((.10, 0, .24)), .038, .012, 5, 'd8c870', 'earth'); [pole((x + .04, y, H), (x + .04 + math.cos(k * 1.6) * .10, y + math.sin(k * 1.6) * .10, H + .26), .008, .004, 3, 'd8b868', 'earth', cap=False) for k in range(4)]
-    done(f'maize_LOD{l}', 0)
-for l in (0, 1):
-    rng = np.random.default_rng(27); new()
-    for i in range(4 if l == 0 else 2): a = i * math.pi / (4 if l == 0 else 2); card((rng.uniform(-.08, .08), rng.uniform(-.08, .08), -.02), (0, 0, 1), (math.cos(a), math.sin(a), 0), .62, .50, (0, 1), ['ffffff', 'e4e4b8'][i % 2])
-    done(f'grass_LOD{l}', 0)
+RED = 'c8452f'
+for l in (0, 1):                                                                      # dais du roi : perches gainées, vélum bordé, lambrequin, tenture de fond, nattes, offrandes (emplacement et détail ROUGE)
+    new(); fine = l == 0; w, y0, y1, h0, h1 = 1.72, -1.30, -.10, 2.74, 2.52; PS = [(-w, y0, h0), (w, y0, h0), (w, y1, h1), (-w, y1, h1)]
+    for x, y, z in PS:
+        n = 14 if fine else 4; turned([(.10, 0), (.115, .015), (.115, .07), (.085, .10), (.06, .13)], n, ['a3472f'] * 4, x=x, y=y) if fine else None
+        pole((x, y, .08), (x, y, z + .12), .048, .042, n, 'e0b890')
+        if fine:
+            for q0, q1, row, t_ in ((.55, .80, 1, 'ffffff'), (1.45, 1.70, 2, 'ffffff')): pot([(.050, q0), (.056, q0 + .02), (.056, q1 - .02), (.049, q1)], [(0, 3, row, .06, .94, .25, t_)], n, x=x, y=y)
+            turned([(.045, 0), (.085, .02), (.095, .05), (.07, .075), (.05, .09), (.075, .12), (.07, .17), (.035, .23), (.0, .27)], n, ['d08f33', 'd08f33', 'd08f33', '2f8178', '2f8178', '2f8178', '2f8178', '2f8178'], x=x, y=y, z=z + .08)
+            for k in range(7): a = 2 * math.pi * k / 7; p_ = Vector((x, y, z + .28)); limb([p_, p_ + Vector((math.cos(a) * .07, math.sin(a) * .07, .16)), p_ + Vector((math.cos(a) * .20, math.sin(a) * .20, .24))], .012, .004, 4, ['2f9a6c', '2f8178', '2f6fa3'][k % 3], 'earth')
+    for a, c in ((0, 1), (1, 2), (2, 3), (3, 0)): pole(PS[a], PS[c], .032, .030, 8 if fine else 3, 'c89a68')
+    # vélum : creux au centre, bord en redents, champ rouge, losanges au milieu
+    P0_, P1_, P2_, P3_ = map(Vector, PS)
+    def top(u, t): q = P0_ * (1 - u) * t + P1_ * u * t + P2_ * u * (1 - t) + P3_ * (1 - u) * (1 - t); g = math.sin(math.pi * u) * math.sin(math.pi * t); return q + Vector((0, 0, .035 - .24 * g + .012 * g * math.sin(u * 40 + t * 9)))
+    sft = lambda u, t: .55 * math.sin(math.pi * u) * math.sin(math.pi * t); k_ = 1 if fine else 0
+    b.cloth(top, [(0, .18, 2, .97, .04, 'ffffff', 2), (.18, .40, 0, .86, .32, RED, 3), (.40, .62, 1, .97, .04, 'ffffff', 3), (.62, .82, 0, .32, .86, RED, 3), (.82, 1., 2, .04, .97, 'ffffff', 2)], nu=24 if fine else 4, soft=sft, reps=1.4)
+    # lambrequin sur trois côtés : plumes en relief sur la lisse, étoffe à redents, frange nouée
+    for (a, c), m in zip(((0, 1), (1, 2), (3, 0)), (44, 16, 16)):
+        A_, B_ = Vector(PS[a]), Vector(PS[c]); d_ = (B_ - A_).normalized(); o_ = d_.cross(Vector((0, 0, 1))).normalized(); m = m if fine else 3; ln_ = (B_ - A_).length
+        if fine: b.strip3(tuple(A_ + o_ * .036 - Vector((0, 0, .10))), tuple(B_ + o_ * .036 - Vector((0, 0, .10))), .17, 3, .016, tris=60)
+        val = lambda u, t: A_.lerp(B_, u) + o_ * (.030 + .022 * math.sin(u * ln_ * 17) * t) - Vector((0, 0, .06 + t * (.36 + .05 * abs(math.sin(u * ln_ * 5.6)))))
+        b.cloth(val, [(0, .72, 2, .97, .04, 'ffffff', 3 if fine else 1), (.72, 1., 7, .97, .04, 'ffffff', 1)], nu=m, soft=lambda u, t: .75 * t, reps=ln_ / 2.4)
+    # tenture de fond devant le passage : bordures, champ bleu-vert, peau de jaguar au centre
+    n = 44 if fine else 4; back = lambda u, t: Vector((-w + .06 + u * (2 * w - .12), y1 - .02 + (.035 * math.sin(u * 47) + .02 * math.sin(u * 23 + 1)) * (.3 + .7 * t), h1 - .03 - t * (h1 - .12)))
+    b.cloth(back, [(0, .12, 1, .97, .04, 'ffffff', 1), (.12, .32, 0, .86, .32, '3c8f8a', 2), (.32, .52, 0, .32, .86, '3c8f8a', 2), (.52, .72, 0, .86, .32, '3c8f8a', 2), (.72, .84, 2, .97, .04, 'ffffff', 1), (.84, .95, 1, .97, .04, 'ffffff', 1), (.95, 1., 7, .97, .04, 'ffffff', 1)], nu=n, soft=lambda u, t: .45 * t * t, reps=1.35)
+    pelt = lambda u, t: back(.5 + (u - .5) * (.30 + .05 * math.sin(t * 11)), .16 + t * .50) + Vector((0, -.05, 0)); b.cloth(pelt, [(0, .33, 5, .95, .05, 'ffffff', 2), (.33, .66, 5, .05, .95, 'ffffff', 2), (.66, 1., 5, .95, .05, 'ffffff', 2)], nu=14 if fine else 2, soft=lambda u, t: .45 * (.16 + .5 * t) ** 2, reps=.42)
+    # sol : grande natte bordée, natte fine, coussin de peau sous les pieds
+    mat_ = lambda x0, x1, ya, yb, z, segs, rp: b.cloth(lambda u, t: (x0 + (x1 - x0) * u, yb + (ya - yb) * t, z + (.004 * math.sin(u * 31) * math.sin(t * 9) if fine else 0)), segs, nu=10 if fine else 1, reps=rp)
+    mat_(-1.55, 1.55, -1.18, -.16, .014, [(0, .25, 3, .95, .05, 'ffffff', 2), (.25, .5, 3, .05, .95, 'ffffff', 2), (.5, .75, 3, .95, .05, 'ffffff', 2), (.75, 1., 3, .05, .95, 'ffffff', 2)], 1.3)
+    mat_(-.62, .62, -1.22, -.86, .024, [(0, .5, 5, .95, .05, 'ffffff', 2), (.5, 1., 5, .05, .95, 'ffffff', 2)], .5)
+    if fine:                                                                          # offrandes : fèves de cacao, épis de maïs, vases peints
+        pot([(.10, 0), (.155, .05), (.17, .12), (.165, .17), (.18, .19)], [(0, 4, 4, .05, .95, .5, 'ffffff')], 22, x=1.22, y=-.50, z=.02, cap=(.16, .165, '3a2418')); heap(1.22, -.50, .19, .15, 70, .017, ['5a2f1c', '6e3a22', '4a2516', '7a4428'], 7)
+        pot([(.12, 0), (.18, .05), (.20, .11), (.21, .16)], [(0, 3, 4, .05, .95, .6, 'ffffff')], 22, x=-1.20, y=-.52, z=.02, cap=(.19, .14, '6a5030')); q = np.random.default_rng(9)
+        for k in range(13): a = k * 2.4; r_ = .035 * math.sqrt(k) + .01; c = Vector((-1.20 + r_ * math.cos(a), -.52 + r_ * math.sin(a), .18 + .05 * (1 - r_ / .14))); t = Vector((q.normal(), q.normal(), .35)).normalized() * .085; limb([c - t, c, c + t], .024, .010, 7, ['e6b733', 'd99a3a', 'b8402a', 'efe0be'][k % 4], 'earth')
+        for x, y, sc in ((1.02, -.86, 1.), (1.30, -.88, .8), (-1.02, -.90, .9)): pot([(.055 * sc, 0), (.075 * sc, .012), (.078 * sc, .10 * sc), (.074 * sc, .20 * sc), (.082 * sc, .215 * sc)], [(0, 4, 6, .02, .98, .5, 'ffffff')], 20, x=x, y=y, z=.02, cap=(.068 * sc, .185 * sc, '3a2018'))
+    done(f'canopy_LOD{l}', .55, .7)
+for l in (0, 1):                                                                      # étendard : hampe, traverse, étoffe pendante, plumet
+    new(); fine = l == 0; H_ = 3.5; pole((0, 0, 0), (0, 0, H_), .036, .026, 10 if fine else 3, 'd8b48c'); pole((-.36, -.03, H_ - .22), (.36, -.03, H_ - .22), .018, n=6 if fine else 3, col='c89a68')
+    ban = lambda u, t: Vector((-.32 + .64 * u, -.055 + .02 * math.sin(u * 9 + t * 5), H_ - .22 - 1.55 * t)); b.cloth(ban, [(0, .17, 1, .97, .04, 'ffffff', 2), (.17, .40, 0, .86, .32, RED, 3), (.40, .60, 2, .97, .04, 'ffffff', 3), (.60, .80, 0, .86, .32, RED, 3), (.80, .92, 1, .97, .04, 'ffffff', 2), (.92, 1., 7, .97, .04, 'ffffff', 1)], nu=8 if fine else 2, soft=lambda u, t: .95 * t, reps=.27)
+    if fine:
+        turned([(.03, 0), (.07, .02), (.075, .06), (.05, .09), (.03, .11)], 12, ['d08f33', 'd08f33', '2f8178', '2f8178'], z=H_ - .06)
+        for k in range(11): a = 2 * math.pi * k / 11; p_ = Vector((0, 0, H_ + .03)); r_ = .22 + .05 * (k % 2); limb([p_, p_ + Vector((math.cos(a) * r_ * .4, math.sin(a) * r_ * .4, .24)), p_ + Vector((math.cos(a) * r_, math.sin(a) * r_, .36))], .016, .005, 4, ['2f9a6c', '2f8178', '2f6fa3', 'b3261a'][k % 4], 'earth')
+        for z in (1.0, 1.9): pot([(.034, z), (.041, z + .015), (.041, z + .16), (.033, z + .175)], [(0, 3, 1, .06, .94, .2, 'ffffff')], 10)
+        turned([(.17, 0), (.18, .03), (.15, .16), (.06, .22)], 14, ['c8bfa6'] * 3, mat='stucco')
+    done(f'standard_LOD{l}', .4, .5)
 print('total', sum(map(tris, O))); export('props', O, cbits=8, quality=80, pos=0)

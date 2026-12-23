@@ -36,6 +36,8 @@ for sx in (-1, 1):
 q((-W_[-1], W, zt), (W_[-1], W, zt), (W_[-1], 0, zt), (-W_[-1], 0, zt), col='dred')
 for y, o in ((0, -1), (W, 1)): wall(-P0 - .02, P0 + .02, zt, ZT, y, o, 'cream')
 q((-P0, 0, .005), (P0, 0, .005), (P0, W, .005), (-P0, W, .005), col='floor', nu=3, nv=6)
+# fond du passage muré, derrière la tenture du dais : le jour ne filtre plus autour d'elle (HYPOTHÈSE)
+b.box(-P0 - .02, P0 + .02, W - .50, W - .28, .005, zt + .02, '7a2318', seg=.8, ch=0)
 # deux ailes. La façade du terrain (y=0) est la seule vue de près : parement, moulures et frises en vrai relief ; le revers reste simple.
 from mathutils import noise as N_
 def aged(p, c):
@@ -60,7 +62,7 @@ for sx in (-1, 1):
                 w_ = .30 if abs(xe - L) < .01 else .20; e0, e1 = sorted((sx * xe, sx * (xe + si * w_)))
                 if near:
                     n_ = 8; zz = [.30 + (ZD + .02 - .30) * k / n_ for k in range(n_ + 1)]
-                    for k in range(n_): t = (k % 2) * .07; f0, f1 = sorted((sx * xe, sx * (xe + si * (w_ + t)))); b.box(f0, f1, y - .034 + .006 * (k % 3 == 1), y + .02, zz[k] + .003, zz[k + 1] - .003, CR if abs(xe - L) > .01 else 'd9b98a', ch=.012, sides='wes')
+                    for k in range(n_): t = (k % 2) * .06; f0, f1 = sorted((sx * xe, sx * (xe + si * (w_ + t)))); b.box(f0, f1, y - .020 + .004 * (k % 3 == 1), y + .02, zz[k] + .001, zz[k + 1] - .001, CR if abs(xe - L) > .01 else 'd9b98a', ch=.007, sides='wes')
                 else: wall(e0, e1, Z0, ZD + .02, y + o * .010, o, 'cream')
         # baie : linteau de trois poutres de sapotillier, sous-face visible, seuil usé
         x0, x1 = X(D0, D1); yi = y - o * TH
@@ -84,10 +86,12 @@ for sx in (-1, 1):
         else:
             yy = y + o * .12; q((x1, y, ZC - .06), (x0, y, ZC - .06), (x0, yy, ZC), (x1, yy, ZC), col='dred', nu=6); b.strip((x1, yy, ZC), (x0, yy, ZC), .26, 0, seg=2.5); q((x1, yy, ZC + .26), (x0, yy, ZC + .26), (x0, y, ZU), (x1, y, ZU), col='white', nu=8)
         side(*sorted((y, y + o * .12)), ZC - .06, ZC + .37, sx * P0, -sx, 'ochre')
-        x0, x1 = X(P0, L); r3.masonry(*E_(x0, x1, ZU + .10), ZT - ZU - .10, CR, seed=int(5 + sx + 10 * (o > 0)), course=.255 if near else .5, wide=.52 if near else 1.1)
+        x0, x1 = X(P0, L); r3.plastered(*E_(x0, x1, ZU + .10), ZT - ZU - .10, CR, seed=int(5 + sx + 10 * (o > 0)), chips=13 if near else 5, fine=.038 if near else .09, fn=aged)
+        if near:                                                                          # filets peints qui bordent la frise
+            for zf, hf, cf in ((ZU + .16, .035, RD), (ZU + .215, .016, OC), (ZT - .16, .035, RD), (ZT - .185, .016, OC)): r3.wavy(*[(p_[0], p_[1] - .0165, p_[2]) for p_ in E_(x0, x1, zf)], hf, cf, amp=0, step=1.2, wear=.22)
         wall(x0, x1, ZU - .02, ZU + .11, y, o, 'dred')
     # pignon
-    x = sx * L; side(0, W, Z0, ZC, x, sx, 'red'); side(-.07, W + .07, 0, Z0, x + sx * .07, sx, 'dred'); r3.masonry(*(((x, 0, ZU), (x, W, ZU)) if sx > 0 else ((x, W, ZU), (x, 0, ZU))), ZT - ZU, CR, seed=int(20 + sx))
+    x = sx * L; side(0, W, Z0, ZC, x, sx, 'red'); side(-.07, W + .07, 0, Z0, x + sx * .07, sx, 'dred'); r3.plastered(*(((x, 0, ZU), (x, W, ZU)) if sx > 0 else ((x, W, ZU), (x, 0, ZU))), ZT - ZU, CR, seed=int(20 + sx), chips=5, fn=aged)
     q(*([(x + .07, -.07, Z0), (x + .07, W + .07, Z0), (x, W, Z0 + .03), (x, 0, Z0 + .03)] if sx > 0 else [(x - .07, W + .07, Z0), (x - .07, -.07, Z0), (x, 0, Z0 + .03), (x, W, Z0 + .03)]), col='white')
     a, c = ((x + .006, 0, Z0 + .02), (x + .006, W, Z0 + .02)) if sx > 0 else ((x - .006, W, Z0 + .02), (x - .006, 0, Z0 + .02)); b.strip(a, c, .46, 5, seg=2)
     xx = x + sx * .12; a, c = ((xx, -.12, ZC), (xx, W + .12, ZC)) if sx > 0 else ((xx, W + .12, ZC), (xx, -.12, ZC)); b.strip(a, c, .26, 0, seg=2.5)

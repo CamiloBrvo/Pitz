@@ -12,13 +12,13 @@ const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies(
 const doc = await io.read(src);
 for (const m of doc.getRoot().listMaterials()) m.setMetallicFactor(0);
 // Matières communes : leurs images vivent dans surfaces.glb seulement, render/surfaces.ts les rebranche d'après le nom du matériau.
-const SHARED = /^MAT_(stucco|trim3?|wood|thatch|cloth|prop_(earth|thatch|wood|trim|cloth))$/;
+const SHARED = /^MAT_(stucco|daub|trim3?|wood|thatch|cloth|prop_(earth|thatch|wood|trim|cloth))$/;
 for (const m of doc.getRoot().listMaterials()) {
   // Blender ne garde que le canal vert : on remet l'image complète (usure, rugosité, saleté).
   const t = m.getMetallicRoughnessTexture(); const n = t?.getName().replace(/\.png$/, ''); const f = `${dirname(src)}/${n}.png`; if (t && existsSync(f)) t.setImage(readFileSync(f)).setMimeType('image/png');
   if (SHARED.test(m.getName())) m.setBaseColorTexture(null).setNormalTexture(null).setMetallicRoughnessTexture(null);
 }
-await doc.transform(dedup(), prune({ keepAttributes: true, keepLeaves: true }));
+await doc.transform(dedup({ keepUniqueNames: true }), prune({ keepAttributes: true, keepLeaves: true }));
 // UV en mètres : ramenées autour de 0,5 pour être codées sur 16 bits ; l'échelle est notée dans le matériau.
 // Une couleur de sommet uniformément blanche ne sert à rien : elle est retirée.
 for (const h of doc.getRoot().listMeshes()) for (const p of h.listPrimitives()) { const c = p.getAttribute('COLOR_0'); if (c && Array.from({ length: c.getCount() }, (_, i) => c.getElement(i, [])).every((e) => e.every((v) => v > 0.996))) p.setAttribute('COLOR_0', null); }
