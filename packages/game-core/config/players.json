@@ -46,13 +46,21 @@
       "poor": 200
     },
     "chargeTimeSec": 0.55,
-    "speed": {
-      "min": 7.6,
-      "max": 13.4
+    "shots": {
+      "flat": { "speed": [7.6, 13.4], "elevationDeg": [52, 30], "errorFactor": 1 },
+      "high": { "speed": [6.8, 13.8], "elevationDeg": [66, 60], "errorFactor": 0.9 },
+      "soft": { "speed": [4.9, 6.9], "elevationDeg": [58, 52], "errorFactor": 0.8 }
     },
-    "elevationDeg": {
-      "min": 32,
-      "max": 58
+    "upper": {
+      "elbowFrom": 1.2,
+      "shoulderFrom": 1.32,
+      "jumpFrom": 1.6,
+      "speedFactor": 0.86,
+      "errorFactor": 1.4
+    },
+    "setUp": {
+      "speedFactor": 1.12,
+      "errorFactor": 0.5
     },
     "quality": {
       "perfect": {

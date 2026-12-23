@@ -78,22 +78,36 @@ describe('arbitre', () => {
   });
 });
 
+describe('partenaire en ligne', () => {
+  it('le bot placé à côté d’un humain lui laisse la balle, celui d’en face non', () => {
+    const a = new Arbiter({ mode: 'normal' }, [true, false, false, false], 'noble', 3); const seen = new Map<number, boolean>(); const think = Bot.prototype.think;
+    Bot.prototype.think = function (m) { seen.set(this.id, this.generous); return think.call(this, m); };
+    try { a.step([]); } finally { Bot.prototype.think = think; }
+    expect([...seen].sort()).toEqual([[1, true], [2, false], [3, false]]); a.dispose();
+  });
+});
+
 describe('réseau simulé', () => {
   it('reste juste à 100 ms avec 2 % de pertes', async () => {
-    const r = await playNet({ rtt: 100, jitter: 6, loss: 0.02 }, 2, 'noble', 42, 5);
-    expect(r.finished).toBe(true); expect(r.agreed).toBe(true);
-    for (const p of r.players) {
-      const j = judge(p);
-      expect(j.total).toBeGreaterThan(5);
-      expect((j.missing + j.extra + j.quality) / j.total).toBeLessThan(0.1);
-      expect(quantile(p.corrections, 0.95)).toBeLessThan(0.05);
-      expect(quantile(surprises(p), 0.5)).toBeLessThan(1.5);
-      // Points et fin : annoncés une fois, comme sur le serveur.
-      for (const type of ['point', 'over', 'strike'] as const) {
-        const shown = p.events.filter((e) => e.type === type).length; const real = p.official.filter((e) => e.type === type).length;
-        if (type === 'strike') expect(Math.abs(shown - real)).toBeLessThanOrEqual(3); else expect(shown).toBe(real);
+    // Un match seul compte trop peu de frappes pour juger un taux.
+    let wrong = 0; let total = 0;
+    for (const seed of [42, 1, 2]) {
+      const r = await playNet({ rtt: 100, jitter: 6, loss: 0.02 }, 2, 'noble', seed, 5);
+      expect(r.finished).toBe(true); expect(r.agreed).toBe(true);
+      for (const p of r.players) {
+        const j = judge(p);
+        expect(j.total).toBeGreaterThan(5);
+        wrong += j.missing + j.extra + j.quality; total += j.total;
+        expect(quantile(p.corrections, 0.95)).toBeLessThan(0.05);
+        expect(quantile(surprises(p), 0.5)).toBeLessThan(1.5);
+        // Points et fin : annoncés une fois, comme sur le serveur.
+        for (const type of ['point', 'over', 'strike'] as const) {
+          const shown = p.events.filter((e) => e.type === type).length; const real = p.official.filter((e) => e.type === type).length;
+          if (type === 'strike') expect(Math.abs(shown - real)).toBeLessThanOrEqual(3); else expect(shown).toBe(real);
+        }
       }
     }
+    expect(wrong / total).toBeLessThan(0.05);
   });
 
   it('tient à 30 et 144 images par seconde', async () => {

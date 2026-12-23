@@ -7,7 +7,7 @@ import { t } from '../i18n/index.ts';
 const FACTS = {
   green: ['court', 'macaws', 'rings', 'floor', 'king', 'stairs'],
   yellow: ['gear', 'dive', 'hand', 'women', 'musicians'],
-  red: ['rules', 'macawRole', 'size', 'colors', 'crowd', 'rivals', 'music'],
+  red: ['rules', 'upper', 'macawRole', 'size', 'colors', 'crowd', 'rivals', 'music'],
 } as const;
 
 export function historyPage(ctx: Ctx, atMenu: boolean): HTMLElement {

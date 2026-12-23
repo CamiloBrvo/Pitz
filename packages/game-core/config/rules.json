@@ -14,7 +14,9 @@
     "rollAsBounceMs": 250
   },
   "legalStrikeParts": [
-    "hip"
+    "hip",
+    "elbow",
+    "shoulder"
   ],
   "toleratedParts": [
     "thigh",

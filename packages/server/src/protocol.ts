@@ -1,7 +1,7 @@
 /** Protocole partagé par le serveur et le client. Aucune dépendance à Node ni au DOM. */
-import type { Action, MatchConfig, MatchEvent, MatchState, ModeName, Phase, PlayerInput, StrikeKind, Team } from '@pitz/game-core';
+import type { Action, MatchConfig, MatchEvent, MatchState, ModeName, Phase, PlayerInput, Shot, StrikeKind, Team } from '@pitz/game-core';
 
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 export const PORT = 5185;
 /** Une image d'état tous les deux pas : 30 Hz. */
 export const SNAPSHOT_EVERY = 2;
@@ -11,6 +11,7 @@ export const MAX_AHEAD = 45;
 export const REWIND_TICKS = 15;
 export const MAX_BATCH = 20;
 export const RESUME_MS = 30_000;
+const SHOTS: readonly Shot[] = ['flat', 'high', 'soft'];
 /** Commandes déjà reçues pour les pas à venir, relayées aux autres joueurs. */
 const RELAY = 6;
 
@@ -53,29 +54,29 @@ const TAU = Math.PI * 2;
 export const INPUT_BYTES = 5;
 
 export const newInput = (): PlayerInput =>
-  ({ tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false });
+  ({ tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false, shot: 'flat' });
 
 export function copyInput(d: PlayerInput, s: Readonly<PlayerInput>): void {
   d.tick = s.tick; d.moveX = s.moveX; d.moveZ = s.moveZ; d.aimYaw = s.aimYaw;
-  d.strike = s.strike; d.dive = s.dive; d.sprint = s.sprint; d.callBall = s.callBall;
+  d.strike = s.strike; d.dive = s.dive; d.sprint = s.sprint; d.callBall = s.callBall; d.shot = s.shot;
 }
 
 export const sameInput = (a: Readonly<PlayerInput>, b: Readonly<PlayerInput>): boolean =>
   a.moveX === b.moveX && a.moveZ === b.moveZ && a.aimYaw === b.aimYaw && a.strike === b.strike
-  && a.dive === b.dive && a.sprint === b.sprint && a.callBall === b.callBall;
+  && a.dive === b.dive && a.sprint === b.sprint && a.callBall === b.callBall && a.shot === b.shot;
 
 const axis = (v: number): number => (Number.isFinite(v) ? Math.round(Math.max(-1, Math.min(1, v)) * 127) : 0);
 const angle = (a: number): number => (Number.isFinite(a) ? Math.round((Math.atan2(Math.sin(a), Math.cos(a)) / TAU) * 65535) : 0);
 
 function putInput(v: DataView, o: number, i: Readonly<PlayerInput>): number {
-  v.setUint8(o, (i.strike ? 1 : 0) | (i.dive ? 2 : 0) | (i.sprint ? 4 : 0) | (i.callBall ? 8 : 0));
+  v.setUint8(o, (i.strike ? 1 : 0) | (i.dive ? 2 : 0) | (i.sprint ? 4 : 0) | (i.callBall ? 8 : 0) | (SHOTS.indexOf(i.shot) << 4));
   v.setInt8(o + 1, axis(i.moveX)); v.setInt8(o + 2, axis(i.moveZ)); v.setInt16(o + 3, angle(i.aimYaw));
   return o + INPUT_BYTES;
 }
 
 function getInput(v: DataView, o: number, i: PlayerInput): number {
   const f = v.getUint8(o);
-  i.strike = (f & 1) !== 0; i.dive = (f & 2) !== 0; i.sprint = (f & 4) !== 0; i.callBall = (f & 8) !== 0;
+  i.strike = (f & 1) !== 0; i.dive = (f & 2) !== 0; i.sprint = (f & 4) !== 0; i.callBall = (f & 8) !== 0; i.shot = SHOTS[(f >> 4) & 3] ?? 'flat';
   i.moveX = Math.max(-127, v.getInt8(o + 1)) / 127; i.moveZ = Math.max(-127, v.getInt8(o + 2)) / 127;
   i.aimYaw = (v.getInt16(o + 3) / 65535) * TAU;
   return o + INPUT_BYTES;
@@ -104,7 +105,7 @@ export function readInputs(v: DataView, out: PlayerInput, use: (i: PlayerInput) 
   if (!Number.isInteger(n) || n < 1 || n > MAX_BATCH) return false;
   const first = v.getUint32(1);
   for (let k = 0; k < n; k++) {
-    if (v.getUint8(5 + k * INPUT_BYTES) > 15) return false;
+    if (v.getUint8(5 + k * INPUT_BYTES) > 47) return false;
   }
   for (let k = 0; k < n; k++) { getInput(v, 5 + k * INPUT_BYTES, out); out.tick = first + k; use(out); }
   return true;
@@ -129,7 +130,7 @@ export function copyState<T extends object>(d: T, s: Readonly<T>): void {
 
 const PHASES: readonly Phase[] = ['serve', 'rally', 'pause', 'over'];
 const ACTIONS: readonly Action[] = ['idle', 'charge', 'swing', 'strike', 'whiff', 'dive', 'getUp', 'body'];
-const KINDS: readonly StrikeKind[] = ['normal', 'low', 'jump', 'dive'];
+const KINDS: readonly StrikeKind[] = ['normal', 'low', 'jump', 'dive', 'elbow', 'shoulder'];
 const NEVER = 0xffff;
 
 /** Ce que le serveur garantit définitif, même si une commande en retard fait rejuger les derniers pas. */
@@ -158,15 +159,15 @@ export class SnapshotWriter {
     this.#u8(team3(s.winner) | (team3(s.lastTouchTeam) << 2) | (team3(c.winner) << 4) | (c.over ? 64 : 0) | (s.tossHeld ? 128 : 0));
     this.#ago(s.phaseTick); this.#u8(s.score[0]); this.#u8(s.score[1]); this.#u8(c.score[0]); this.#u8(c.score[1]);
     this.#u32(s.clockTicks); this.#u8(s.server); this.#u8(s.serveCount[0]); this.#u8(s.serveCount[1]);
-    this.#u8(s.touches); this.#u8(s.bounces); this.#u8(s.lastTouchPlayer + 1); this.#ago(s.lastTouchTick); this.#ago(s.lastBounceTick);
+    this.#u8((s.touches & 127) | (s.setUp ? 128 : 0)); this.#u8(s.bounces); this.#u8(s.lastTouchPlayer + 1); this.#ago(s.lastTouchTick); this.#ago(s.lastBounceTick);
     this.#u8(s.stillTicks); this.#u16(s.contacts); this.#u16(s.rallyTouches); this.#u32(s.rng.s >>> 0);
     const b = s.ball;
     this.#f(b.x); this.#f(b.y); this.#f(b.z); this.#f(b.vx); this.#f(b.vy); this.#f(b.vz); this.#f(b.wx); this.#f(b.wy); this.#f(b.wz);
     this.#u8(s.players.length);
     for (const p of s.players) {
       const dive = p.action === 'dive';
-      this.#u8(ACTIONS.indexOf(p.action) | (KINDS.indexOf(p.kind) << 3) | (p.side > 0 ? 32 : 0) | (p.strikeHeld ? 64 : 0) | (p.diveHeld ? 128 : 0));
-      this.#u8(p.charge !== 0 ? 1 : 0);
+      this.#u8(ACTIONS.indexOf(p.action) | (p.side > 0 ? 32 : 0) | (p.strikeHeld ? 64 : 0) | (p.diveHeld ? 128 : 0));
+      this.#u8((p.charge !== 0 ? 1 : 0) | (SHOTS.indexOf(p.shot) << 1) | (KINDS.indexOf(p.kind) << 3));
       this.#u8(p.lock); this.#u8(p.calling);
       this.#f(p.x); this.#f(p.z); this.#f(p.vx); this.#f(p.vz); this.#f(p.yaw); this.#f(p.stamina);
       this.#f(p.prevDist); this.#f(p.closestDist);
@@ -215,15 +216,15 @@ export class SnapshotReader {
     s.phaseTick = ago(); s.score[0] = u8(); s.score[1] = u8(); c.score[0] = u8(); c.score[1] = u8();
     s.clockTicks = v.getUint32(o); o += 4;
     s.server = u8(); s.serveCount[0] = u8(); s.serveCount[1] = u8();
-    s.touches = u8(); s.bounces = u8(); s.lastTouchPlayer = u8() - 1; s.lastTouchTick = ago(); s.lastBounceTick = ago();
+    k = u8(); s.touches = k & 127; s.setUp = k > 127; s.bounces = u8(); s.lastTouchPlayer = u8() - 1; s.lastTouchTick = ago(); s.lastBounceTick = ago();
     s.stillTicks = u8(); s.contacts = u16(); s.rallyTouches = u16(); s.rng.s = v.getInt32(o); o += 4;
     const b = s.ball;
     b.x = f(); b.y = f(); b.z = f(); b.vx = f(); b.vy = f(); b.vz = f(); b.wx = f(); b.wy = f(); b.wz = f();
     if (u8() !== s.players.length) throw new Error('image illisible');
     for (const p of s.players) {
       k = u8();
-      p.action = ACTIONS[k & 7]; p.kind = KINDS[(k >> 3) & 3]; p.side = k & 32 ? 1 : -1; p.strikeHeld = (k & 64) !== 0; p.diveHeld = (k & 128) !== 0;
-      const charged = u8() === 1;
+      p.action = ACTIONS[k & 7]; p.side = k & 32 ? 1 : -1; p.strikeHeld = (k & 64) !== 0; p.diveHeld = (k & 128) !== 0;
+      k = u8(); const charged = (k & 1) !== 0; p.shot = SHOTS[(k >> 1) & 3]; p.kind = KINDS[k >> 3];
       p.lock = u8(); p.calling = u8();
       p.x = f(); p.z = f(); p.vx = f(); p.vz = f(); p.yaw = f(); p.stamina = f(); p.prevDist = f(); p.closestDist = f();
       p.actionTick = ago(); p.swingTick = ago(); p.closestTick = ago();

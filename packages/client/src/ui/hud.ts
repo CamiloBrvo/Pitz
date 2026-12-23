@@ -1,7 +1,7 @@
 import { BACK_Z, PLAYERS, RULES, msToTicks } from '@pitz/game-core';
 import type { MatchEvent } from '@pitz/game-core';
 import type { AppApi, Controls, GameSession, HudHints, MatchRequest } from '../app/contracts.ts';
-import { activeTutorial } from '../solo/tutorial.ts';
+import { TUTORIAL_STEPS, activeTutorial } from '../solo/tutorial.ts';
 import { macaw } from './art.ts';
 import { h, svg } from './dom.ts';
 import { t, type Key } from './i18n/index.ts';
@@ -74,6 +74,7 @@ export function createHud(app: AppApi): Hud {
   const arc = h('div', { class: 'pz-arc', hidden: true });
   arc.append(svg('svg', { viewBox: '-100 -80 200 160', 'aria-hidden': 'true' },
     ...BRACKETS.map((d) => svg('path', { class: 'rail', d })), ...fills, ...GEMS.map((d) => svg('path', { class: 'gem', d }))));
+  const shotName = h('p', null); arc.append(shotName); const setShot = text(shotName);
   const feel = h('div', { class: 'pz-feel', attrs: { role: 'status' } });
   /** Lueur au bord de l'image à l'instant du point : elle se voit sans quitter la balle des yeux. */
   const flash = h('div', { class: 'pz-flash', attrs: { 'aria-hidden': 'true' } });
@@ -139,9 +140,9 @@ export function createHud(app: AppApi): Hud {
       const tuto = activeTutorial();
       if (tuto) {
         const state = tuto.step * 1000 + tuto.count * 10 + tuto.goal;
-        if (state !== lessonState) { lessonState = state; dots(lessonDots, tuto.count, tuto.stepId === 'match' ? 0 : tuto.goal); lesson.dataset.step = `${tuto.step}/6`; }
+        if (state !== lessonState) { lessonState = state; dots(lessonDots, tuto.count, tuto.stepId === 'match' ? 0 : tuto.goal); lesson.dataset.step = `${tuto.step}/${TUTORIAL_STEPS}`; }
         setLesson(tuto.praised && tuto.count === 0 ? t('tuto.res.good') : tuto.text().replace('{move}', moveLabel(app.settings))
-          .replace('{strike}', actionLabel(app.settings, 'strike')).replace('{dive}', actionLabel(app.settings, 'dive')));
+          .replace('{strike}', actionLabel(app.settings, 'strike')).replace('{dive}', actionLabel(app.settings, 'dive')).replace('{lob}', actionLabel(app.settings, 'lob')).replace('{drop}', actionLabel(app.settings, 'drop')));
         board.hidden = tuto.stepId !== 'match';
       }
 
@@ -169,6 +170,9 @@ export function createHud(app: AppApi): Hud {
       const c = me.action === 'charge' ? Math.max(0.01, Math.round(me.charge * 100) / 100) : 0;
       if (c !== lastArc) { lastArc = c; arc.hidden = c === 0; for (const f of fills) f.setAttribute('stroke-dashoffset', String(1 - c)); arc.classList.toggle('full', c >= 1); }
       arc.classList.toggle('aimed', hints.aimedMacaw >= 0);
+      // Balle bien servie par le partenaire : la prochaine frappe porte plus fort.
+      const served = s.setUp && s.phase === 'rally' && s.lastTouchTeam === me.team && s.lastTouchPlayer !== me.id;
+      arc.classList.toggle('served', served); if (c > 0) setShot(me.shot !== 'flat' ? t(`shot.${me.shot}`) : served ? t('hud.served') : '');
       if (c > 0 || feelLeft > 0) feel.style.setProperty('--x', `${(Math.min(0.72, Math.max(0.1, hints.playerX)) * 100).toFixed(1)}%`);
       if (c > 0) { arc.style.left = `${(Math.min(0.82, Math.max(0.18, hints.playerX)) * 100).toFixed(1)}%`; arc.style.top = `${(Math.min(0.8, Math.max(0.35, hints.playerY)) * 100).toFixed(1)}%`; }
 
@@ -185,7 +189,7 @@ export function createHud(app: AppApi): Hud {
       const m = session.match; const me = m.state.players[session.localId]; const tuto = activeTutorial();
       for (const e of events) {
         const f = timing(e, m.state, me.id);
-        if (f) { feel.textContent = t(`feel.${f}`); feel.className = 'pz-feel'; void feel.offsetWidth; feel.className = `pz-feel on ${f}`; feelLeft = 1.1; }
+        if (f) { feel.textContent = t(`feel.${f}`); feel.dataset.more = e.type !== 'strike' ? '' : e.kind === 'elbow' || e.kind === 'shoulder' ? t(`feel.${e.kind}`) : e.boosted ? t('feel.boosted') : ''; feel.className = 'pz-feel'; void feel.offsetWidth; feel.className = `pz-feel on ${f}`; feelLeft = 1.1; }
         if (e.type === 'point' && (!tuto || tuto.stepId === 'match')) {
           const won = e.team === me.team; lastReason = t(`reason.${e.reason}`);
           strike(won, e.reason === 'macaw');

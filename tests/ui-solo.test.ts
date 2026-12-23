@@ -23,6 +23,7 @@ function player(tuto: Tutorial, m: Match, release: number): PlayerInput {
     if (b.vz > 0 && b.z > 1.5) { go(b.x + b.vx * 0.3, b.z + b.vz * 0.3); o.dive = d < 3 && s.bounces > 0; }
     return o;
   }
+  if (id === 'shots') o.shot = tuto.count === 0 ? 'high' : 'soft';
   if (id === 'slope') o.aimYaw = p.x >= 0 ? 0.5 : -0.5;
   if (id === 'score' && tuto.target) o.aimYaw = Math.atan2(tuto.target.x - p.x, p.z - tuto.target.z);
   if (id === 'match' && s.phase === 'serve' && !s.tossed) { o.strike = s.server === 0 && s.tick % 80 < 2; return o; }
@@ -44,7 +45,7 @@ beforeAll(() => initPhysics());
 beforeEach(() => { vi.stubGlobal('localStorage', memory()); });
 
 describe('didacticiel', () => {
-  it.each([1, 2, 3])('un joueur scripté franchit les 6 étapes (graine %i)', (seed) => {
+  it.each([1, 2, 3])('un joueur scripté franchit les 7 étapes (graine %i)', (seed) => {
     const m = new Match(Tutorial.config(), seed); const tuto = new Tutorial(() => 'keyboard'); tuto.start(m);
     const log: string[] = []; let slow = 1; let texts = 0; let last = 0;
     run(tuto, m, (t, x) => player(t, x, 0.05), 420, () => {
@@ -52,7 +53,7 @@ describe('didacticiel', () => {
       slow = Math.min(slow, tuto.timeScale); if (tuto.text().split(/[.!?](?:\s|$)/).filter(Boolean).length > 1) texts++;
     });
     console.log(seed, log.join(' '), 'fin', Math.round(m.state.tick / 60), 's', m.state.score);
-    expect(tuto.done).toBe(true); expect(last).toBe(6); expect(slow).toBe(0.6); expect(texts).toBe(0);
+    expect(tuto.done).toBe(true); expect(last).toBe(7); expect(slow).toBe(0.6); expect(texts).toBe(0);
     expect(tutorialProgress().done).toBe(true);
     tuto.dispose(); expect(activeTutorial()).toBeNull(); m.dispose();
   });
@@ -63,13 +64,16 @@ describe('didacticiel', () => {
     expect(tuto.step).toBe(2); expect(tuto.help()).toBe(true); expect(m.config.windowScale![0]).toBeGreaterThanOrEqual(2);
     tuto.skip(); expect(tuto.step).toBe(3); expect(m.config.windowScale![0]).toBe(1.3);
     expect(new Tutorial(() => 'gamepad').step).toBe(3);
-    for (let i = 0; i < 4; i++) tuto.skip();
+    for (let i = 0; i < 5; i++) tuto.skip();
     expect(tuto.done).toBe(true); m.dispose();
+  });
+  it('une progression d’avant les trois frappes reprend à cette leçon', () => {
+    for (const [step, want] of [[1, 2], [4, 3], [5, 3]]) { localStorage.setItem('pitz.tutorial', JSON.stringify({ step, done: false })); expect(new Tutorial(() => 'keyboard').step).toBe(want); }
   });
   it('déjà fini, relancé puis quitté : repart de zéro ; jamais fini : reprend', () => {
     const m = new Match(Tutorial.config(), 5); let tuto = new Tutorial(() => 'keyboard'); tuto.start(m); tuto.skip(); tuto.skip(); tuto.dispose();
     expect(tutorialProgress()).toEqual({ step: 2, done: false });
-    tuto = new Tutorial(() => 'keyboard'); tuto.start(m); for (let i = 0; i < 4; i++) tuto.skip(); expect(tuto.done).toBe(true); tuto.dispose();
+    tuto = new Tutorial(() => 'keyboard'); tuto.start(m); for (let i = 0; i < 5; i++) tuto.skip(); expect(tuto.done).toBe(true); tuto.dispose();
     tuto = new Tutorial(() => 'keyboard'); tuto.start(m); tuto.skip(); tuto.skip(); tuto.dispose();
     expect(tutorialProgress()).toEqual({ step: 0, done: true }); expect(new Tutorial(() => 'keyboard').step).toBe(1); m.dispose();
   });

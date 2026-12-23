@@ -280,7 +280,8 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     }
   });
   window.addEventListener('mousedown', (e) => { if (capturing) take(`Mouse${e.button}`)(e); }, true);
-  window.addEventListener('contextmenu', (e) => { if (mode === 'hidden') e.preventDefault(); });
+  // Le clic droit est une touche du jeu : pas de menu du navigateur, sauf sur un champ de texte.
+  window.addEventListener('contextmenu', (e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); });
 
   function showEnd(): void {
     endIn = 0; records = request?.kind === 'tutorial' ? new Set() : stats.records();

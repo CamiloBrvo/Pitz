@@ -36,7 +36,7 @@ export const activeControls = (): Controls | null => active;
 
 export function createControls(canvas: HTMLElement, settings: Settings): Controls {
   const down = new Set<string>();
-  const strike = new Latch(); const dive = new Latch(); const call = new Latch();
+  const strike = new Latch(); const lob = new Latch(); const drop = new Latch(); const dive = new Latch(); const call = new Latch();
   let device: Device = 'keyboard';
   let enabled = false;
   let yaw = 0; let base = 0; let glide = false;
@@ -67,6 +67,8 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     if (on) down.add(c); else down.delete(c);
     let known = false;
     if (k.strike.includes(c)) { strike.set(KEYS, on || isDown('strike')); known = true; }
+    if (k.lob.includes(c)) { lob.set(KEYS, on || isDown('lob')); known = true; }
+    if (k.drop.includes(c)) { drop.set(KEYS, on || isDown('drop')); known = true; }
     if (k.dive.includes(c)) { dive.set(KEYS, on || isDown('dive')); known = true; }
     if (k.call.includes(c)) { call.set(KEYS, on || isDown('call')); known = true; }
     if (k.pause.includes(c)) { if (on) pause(); known = true; }
@@ -101,8 +103,8 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     // La capture arrive après coup : si un menu s'est ouvert entre-temps, on lui rend le pointeur.
     if (wasLocked && !enabled) { releasing = true; document.exitPointerLock(); }
   });
-  const drop = (): void => { down.clear(); strike.clear(); dive.clear(); call.clear(); padX = padY = 0; };
-  window.addEventListener('blur', drop);
+  const forget = (): void => { down.clear(); strike.clear(); lob.clear(); drop.clear(); dive.clear(); call.clear(); padX = padY = 0; };
+  window.addEventListener('blur', forget);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
   function pollPad(dt: number): void {
@@ -116,13 +118,13 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
       const free = (i: number): boolean => !muted.has(`${g.index}.${i}`);
       const hit = (i: number): boolean => free(i) && (b[i]?.pressed ?? false);
       const lx = shape(g.axes[0] ?? 0); const ly = shape(g.axes[1] ?? 0); const rx = shape(g.axes[2] ?? 0);
-      const fire = (free(7) && (b[7]?.value ?? 0) > 0.3) || hit(5);
-      if (lx || ly || rx || fire || hit(0) || hit(2) || hit(9)) use('gamepad');
+      const pull = (i: number): boolean => free(i) && (b[i]?.value ?? 0) > 0.3; const fire = pull(7); const high = hit(5); const soft = pull(6);
+      if (lx || ly || rx || fire || high || soft || hit(0) || hit(2) || hit(9)) use('gamepad');
       if (device === 'gamepad') {
         padX = lx; padY = -ly;
         turn(rx * Math.abs(rx) ** 0.6 * PAD_TURN * settings.mouseSensitivity * dt);
       } else { padX = padY = 0; }
-      strike.set(PAD, fire); dive.set(PAD, hit(0)); call.set(PAD, hit(2));
+      strike.set(PAD, fire); lob.set(PAD, high); drop.set(PAD, soft); dive.set(PAD, hit(0)); call.set(PAD, hit(2));
       // L3 bascule le sprint ; relâcher le manche l'arrête.
       if (hit(10) && !padSprintHeld) padSprint = !padSprint;
       padSprintHeld = hit(10);
@@ -132,16 +134,17 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
       return;
     }
     if (padX || padY || padSprint) { padX = padY = 0; padSprint = false; }
-    strike.release(PAD); dive.release(PAD); call.release(PAD);
+    strike.release(PAD); lob.release(PAD); drop.release(PAD); dive.release(PAD); call.release(PAD);
   }
 
+  const TRIGGERS = [[strike, 'flat'], [lob, 'high'], [drop, 'soft']] as const; const was = [false, false, false]; let shot: 'flat' | 'high' | 'soft' = 'flat';
   const api: Controls = {
     get yaw() { return yaw; },
     get device() { return device; },
     get enabled() { return enabled; },
     set enabled(v: boolean) {
       if (v === enabled) return;
-      drop(); muted.clear();
+      forget(); muted.clear();
       if (v) for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) g.buttons.forEach((b, i) => { if (pressed(b)) muted.add(`${g.index}.${i}`); });
       padStart = false; padSprint = padSprintHeld = false;
       enabled = v;
@@ -168,7 +171,11 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
       const s = Math.sin(yaw); const c = Math.cos(yaw);
       out.moveX = f * s + r * c; out.moveZ = -f * c + r * s;
       out.aimYaw = yaw; out.sprint = sprint;
-      out.strike = strike.take() && enabled; out.dive = dive.take() && enabled; out.callBall = call.take() && enabled;
+      // Trois boutons, un même geste : tenir, viser, relâcher. Le bouton choisit la frappe.
+      // Le dernier pressé l'emporte ; en relâcher un sur deux ne change rien.
+      let any = false; for (let i = 0; i < 3; i++) { const on = TRIGGERS[i][0].take(); if (on && !was[i]) shot = TRIGGERS[i][1]; was[i] = on; any ||= on; }
+      out.strike = any && enabled; out.shot = shot;
+      out.dive = dive.take() && enabled; out.callBall = call.take() && enabled;
     },
     reset(y) { base = y; yaw = y; glide = false; },
     recentre(y) { base = y; glide = true; },

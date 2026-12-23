@@ -22,7 +22,7 @@ describe('entrées folles', () => {
   it.each(MODES)('%s : l’état reste fini et les règles tiennent', (mode) => {
     for (let seed = 1; seed <= 6; seed++) {
       const m = new Match({ mode }, seed); const r = { s: seed * 977 }; const n = m.state.players.length; let live = 0;
-      const inp: PlayerInput[] = Array.from({ length: n }, () => ({ tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false }));
+      const inp: PlayerInput[] = Array.from({ length: n }, () => ({ tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false, shot: 'flat' as const }));
       const num = (span: number): number => (random(r) < 0.1 ? HOSTILE[Math.floor(random(r) * HOSTILE.length)] : (random(r) - 0.5) * span);
       for (let t = 0; t < 9000 && m.state.phase !== 'over'; t++) {
         for (const i of inp) {
@@ -45,7 +45,7 @@ describe('entrées folles', () => {
     for (let k = 0; k < 16; k++) {
       const m = new Match({ mode: 'normal', endless: true }, k); const a = (k / 16) * Math.PI * 2; const r = { s: k + 1 };
       for (const p of m.state.players) { p.x = (random(r) - 0.5) * 6; p.z = (p.team === 0 ? 1 : -1) * (13 + random(r) * 3); }
-      const inp = m.state.players.map((p) => ({ tick: 0, moveX: Math.cos(a), moveZ: Math.sin(a), aimYaw: a, strike: false, dive: p.id === 0, sprint: true, callBall: false }));
+      const inp = m.state.players.map((p) => ({ tick: 0, moveX: Math.cos(a), moveZ: Math.sin(a), aimYaw: a, strike: false, dive: p.id === 0, sprint: true, callBall: false, shot: 'flat' as const }));
       for (let i = 0; i < 200; i++) { inp[0].dive = i % 70 === 0; m.step(inp); if (i > 0) check(m.state); }
       m.dispose();
     }
@@ -63,7 +63,7 @@ describe('exactitude', () => {
   });
   it('restaurer puis rejouer redonne exactement les mêmes pas et événements, même en plein contact', () => {
     let contacts = 0;
-    for (const seed of [1, 2, 3]) {
+    for (const seed of [1, 2, 3, 4]) {
       const m = new Match({ mode: 'normal' }, seed); const bots = botsFor(m, 'noble', seed); const inputs: PlayerInput[][] = []; const states: MatchState[] = []; const log: string[] = [];
       for (let t = 0; t < 2500 && m.state.phase !== 'over'; t++) {
         states.push(m.snapshot()); if (m.state.contacts) contacts++; inputs.push(bots.map((b) => ({ ...b.think(m) }))); m.step(inputs[t]); log.push(JSON.stringify([m.state, m.events]));

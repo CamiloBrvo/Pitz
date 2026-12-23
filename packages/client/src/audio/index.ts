@@ -259,18 +259,19 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
           case 'strike': {
             const p = s.players[e.player]; const local = e.player === session.localId; const b = s.ball;
             const power = 0.72 + 0.28 * Math.min(1, e.speed / 15);
-            const q = e.quality; const full = q === 'perfect'; const loud = power * (local ? 1.12 : q === 'poor' ? 1.45 : 0.98) * (q === 'dig' ? 0.72 : q === 'good' ? 1.12 : 1) * carry(b.x, b.z); const rate = vary(0.96, 1.045) * (1.04 - e.charge * 0.09);
+            // Une amortie bien armée reste une frappe douce.
+            const force = e.charge * (e.shot === 'soft' ? 0.3 : 1); const q = e.quality; const full = q === 'perfect'; const loud = power * (local ? 1.12 : q === 'poor' ? 1.45 : 0.98) * (q === 'dig' ? 0.72 : q === 'good' ? 1.12 : 1) * carry(b.x, b.z); const rate = vary(0.96, 1.045) * (1.04 - force * 0.09);
             // Trois couches tirées séparément : cœur, claquement, masse. Seule la parfaite a les trois à plein.
             play(pick(q), 'effects', loud, b.x, b.y, b.z, rate);
             if (q !== 'dig') play(pick('slap'), 'effects', loud * (full ? 0.62 : q === 'good' ? 0.17 : 0.1) * vary(0.8, 1.1), b.x, b.y, b.z, vary(0.9, 1.12) * (q === 'poor' ? 0.75 : 1));
-            if (full || q === 'good') play(pick('sub'), 'effects', loud * (full ? 0.45 + e.charge * 0.35 : 0.22 + e.charge * 0.16), b.x, b.y, b.z, vary(0.95, 1.05));
+            if (full || q === 'good') play(pick('sub'), 'effects', loud * (full ? 0.45 + force * 0.35 : 0.22 + force * 0.16), b.x, b.y, b.z, vary(0.95, 1.05));
             // Ses propres frappes creusent davantage, même manquées : c'est la réponse du jeu au geste.
             if (local) dip(OWN_DIP, 0.13); else dip(DIP);
-            if (e.atMacaw) drums.freeze(ac.currentTime); else { drums.thaw(); if (full && e.charge > 0.6 && s.phase === 'rally') drums.answer(ac.currentTime, e.charge); }
+            if (e.atMacaw) drums.freeze(ac.currentTime); else { drums.thaw(); if (((full && force > 0.6) || (e.boosted && e.shot === 'flat' && q !== 'poor')) && s.phase === 'rally') drums.answer(ac.currentTime, force); }
             play(pick('cloth'), 'effects', 0.3, p.x, 0.9, p.z, vary(0.85, 1));
             // L'effort suit la force ; chaque joueur garde sa voix.
-            if (e.charge > 0.3) play(pick(e.charge > 0.72 ? 'effort' : 'grunt'), 'effects', (0.3 + e.charge * 0.3) * (local ? 1 : 0.8), p.x, 1.5, p.z, timbre(e.player), ac.currentTime + 0.012); else play(pick('huff'), 'effects', 0.3, p.x, 1.4, p.z, timbre(e.player));
-            play(pick('beads'), 'effects', 0.3 + e.charge * 0.25, p.x, 1.2, p.z, vary(0.92, 1.1), ac.currentTime + 0.02);
+            if (force > 0.3) play(pick(force > 0.72 ? 'effort' : 'grunt'), 'effects', (0.3 + force * 0.3) * (local ? 1 : 0.8), p.x, 1.5, p.z, timbre(e.player), ac.currentTime + 0.012); else play(pick('huff'), 'effects', 0.3, p.x, 1.4, p.z, timbre(e.player));
+            play(pick('beads'), 'effects', 0.3 + force * 0.25, p.x, 1.2, p.z, vary(0.92, 1.1), ac.currentTime + 0.02);
             if (full) { excited = Math.min(1, excited + 0.25); if (s.rallyTouches > 3 && Math.random() < 0.6) play(pick('ooh'), 'crowd', 0.5 * crowdSize(), stand(p.team), 5, vary(-8, 8), vary(0.94, 1.06), ac.currentTime + 0.22); }
             break;
           }

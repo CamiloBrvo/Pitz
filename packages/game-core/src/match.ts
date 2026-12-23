@@ -3,7 +3,7 @@ import {
   ALLEY_X, ALLEY_Z, BACK_Z, END_X, MACAWS, SLOPE_X, canScoreOn, dirX, dirZ, halfAt, other, sideOf, wrap, yawTo,
 } from './court.ts';
 import { BallWorld } from './physics.ts';
-import { elevationFor } from './predict.ts';
+import { elevationFor, shotLaunch } from './predict.ts';
 import { gauss, random } from './rng.ts';
 import { NO_INPUT } from './types.ts';
 import type {
@@ -17,6 +17,8 @@ const GOOD = msToTicks(S.windowsMs.good);
 const POOR = msToTicks(S.windowsMs.poor);
 const SAME_ACTION = msToTicks(RULES.touches.sameActionWindowMs);
 const PAUSE_TICKS = msToTicks(RULES.pauseAfterPointMs);
+/** Charge minimale d'un service haut : en dessous, la balle retombe avant le milieu. */
+const SERVE_LOB = 0.85;
 const RETOUCH = msToTicks(RULES.touches.retouchDelayMs);
 const BODY_AFTER = msToTicks(RULES.touches.bodyAfterTouchMs);
 const ROLL = msToTicks(RULES.bounces.rollAsBounceMs);
@@ -56,7 +58,7 @@ export class Match {
       players: Array.from({ length: this.playersPerTeam * 2 }, (_, id) => newPlayer(id, id < this.playersPerTeam ? 0 : 1)),
       ball: { x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 },
       half: serving, touches: 0, bounces: 0, lastTouchTeam: null, lastTouchPlayer: -1, lastTouchTick: -999,
-      lastTouchHip: false, direct: false, lastBounceTick: -999, contacts: 0, stillTicks: 0, rallyTouches: 0, rng,
+      lastTouchHip: false, setUp: false, direct: false, lastBounceTick: -999, contacts: 0, stillTicks: 0, rallyTouches: 0, rng,
     };
     this.#inputs = this.state.players.map(() => ({ ...NO_INPUT }));
     this.#setupServe();
@@ -77,7 +79,7 @@ export class Match {
     Object.assign(s.ball, { x: 0, y: 1, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 }, ball);
     s.phase = 'rally'; s.phaseTick = s.tick; s.tossed = true; s.tossHeld = false;
     s.half = halfAt(s.ball.z); s.touches = 0; s.bounces = 0; s.lastTouchTeam = lastTouch;
-    s.lastTouchPlayer = -1; s.lastTouchTick = -999; s.lastTouchHip = false; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0;
+    s.lastTouchPlayer = -1; s.lastTouchTick = -999; s.lastTouchHip = false; s.setUp = false; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0;
     s.lastBounceTick = -999; s.contacts = 0;
     for (const p of s.players) { p.closestTick = -999; p.prevDist = 99; p.closestDist = 99; }
   }
@@ -92,7 +94,7 @@ export class Match {
     for (let i = 0; i < inputs.length; i++) {
       const a = inputs[i]; const b = raw[i] ?? NO_INPUT;
       a.moveX = finite(b.moveX, 0); a.moveZ = finite(b.moveZ, 0); a.aimYaw = finite(b.aimYaw, s.players[i].yaw);
-      a.strike = b.strike; a.dive = b.dive; a.sprint = b.sprint; a.callBall = b.callBall;
+      a.strike = b.strike; a.dive = b.dive; a.sprint = b.sprint; a.callBall = b.callBall; a.shot = b.shot;
     }
     if (s.phase === 'pause' && s.tick - s.phaseTick > PAUSE_TICKS) this.#setupServe();
     if (this.#live()) { this.#clock(); if (!this.#live()) return; }
@@ -138,7 +140,7 @@ export class Match {
     s.phase = 'serve'; s.phaseTick = s.tick; s.tossed = false; s.tossHeld = false;
     s.server = s.serving * n + (s.serveCount[s.serving] % n);
     s.half = s.serving; s.touches = 0; s.bounces = 0; s.lastTouchTeam = null; s.lastTouchPlayer = -1;
-    s.lastTouchTick = -999; s.lastTouchHip = false; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0; s.contacts = 0;
+    s.lastTouchTick = -999; s.lastTouchHip = false; s.setUp = false; s.direct = false; s.stillTicks = 0; s.rallyTouches = 0; s.contacts = 0;
     for (const p of s.players) {
       const d = sideOf(p.team); const slot = p.id % n;
       const serving = p.id === s.server;
@@ -164,7 +166,7 @@ export class Match {
     this.#placeInHand();
     const waited = s.tick - s.phaseTick;
     if (waited > HOLD && input.strike && !p.strikeHeld) {
-      s.tossed = true; s.tossHeld = true;
+      s.tossed = true; s.tossHeld = true; p.shot = input.shot;
       s.ball.vy = 4.3; s.ball.vx = p.vx * 0.5; s.ball.vz = p.vz * 0.5;
       p.prevDist = 99; p.closestTick = -999; p.action = 'idle';
       this.events.push({ type: 'toss', tick: s.tick, player: p.id });
@@ -308,11 +310,14 @@ export class Match {
     }
     if (p.lock > 0) { p.charge = 0; return; }
     // Un appui lance la balle, un autre la frappe : sinon un simple clic ferait les deux d'un coup.
-    if (s.tossHeld && p.id === s.server) { if (inp.strike) return; s.tossHeld = false; }
+    // Changer de bouton compte comme un nouvel appui, même si le premier n'est pas encore relâché.
+    if (s.tossHeld && p.id === s.server) { if (inp.strike && inp.shot === p.shot) return; s.tossHeld = false; }
 
     if (inp.strike && p.action !== 'swing') {
       if (p.action !== 'charge') { set(p, 'charge', s.tick); p.charge = 0; }
       p.charge = Math.min(1, p.charge + DT / S.chargeTimeSec);
+      // Depuis la place du serveur, une amortie ne passerait jamais le milieu : elle devient une tendue.
+      p.shot = s.phase === 'serve' && inp.shot === 'soft' ? 'flat' : inp.shot;
     }
     if (!inp.strike && p.action === 'charge') { set(p, 'swing', s.tick); p.swingTick = s.tick; }
     if (p.action !== 'swing') return;
@@ -352,7 +357,10 @@ export class Match {
     if (flat > 0.25 && away > 2.3) err += 3;
     const quality: Quality = err <= PERFECT ? 'perfect' : err <= GOOD ? 'good' : 'poor';
     const q = S.quality[quality as 'perfect' | 'good' | 'poor'];
-    const kind: StrikeKind = b.y < 0.55 ? 'low' : b.y > 1.45 ? 'jump' : 'normal';
+    const kind: StrikeKind = b.y < 0.55 ? 'low' : b.y > S.upper.jumpFrom ? 'jump' : b.y > S.upper.shoulderFrom ? 'shoulder' : b.y > S.upper.elbowFrom ? 'elbow' : 'normal';
+    // Coude et épaule dépannent sur une balle haute : moins de force, moins de précision, et jamais un point sur un ara.
+    const upper = kind === 'elbow' || kind === 'shoulder';
+    const boosted = s.setUp && s.lastTouchTeam === p.team && s.lastTouchPlayer !== p.id;
 
     const tired = p.stamina < PLAYERS.stamina.tiredBelow ? PLAYERS.stamina.tiredErrorFactor : 1;
     p.stamina = Math.max(0, p.stamina - PLAYERS.stamina.strike);
@@ -361,12 +369,15 @@ export class Match {
       const k = Math.min(1, Math.min(S.assist, dist - 0.35) / Math.max(flat, 0.01)) * PLAYERS.move.assistEase;
       p.vx += (b.x - p.x) * k; p.vz += (b.z - p.z) * k;
     }
-    const c = p.charge;
-    let speed = (S.speed.min + (S.speed.max - S.speed.min) * c) * q.speed;
-    let elev = (S.elevationDeg.max + (S.elevationDeg.min - S.elevationDeg.max) * c) * RAD;
+    const c = s.phase === 'serve' && p.shot === 'high' ? Math.max(SERVE_LOB, p.charge) : p.charge;
+    const shot = S.shots[p.shot]; const base = shotLaunch(p.shot, c);
+    // Haute et amortie sont des balles dosées : bien frappées, elles vont là où on les veut, pas plus loin.
+    const pace = p.shot === 'flat' ? q.speed : Math.min(1, q.speed);
+    let speed = base.speed * pace * (upper ? S.upper.speedFactor : 1) * (boosted && p.shot === 'flat' ? S.setUp.speedFactor : 1);
+    let elev = base.elev;
     let yaw = inp.aimYaw;
     let macaw = false;
-    if (c >= S.macawMinCharge && kind !== 'low') {
+    if (c >= S.macawMinCharge && p.shot === 'flat' && kind !== 'low' && !upper) {
       const m = this.macawAimed(p, yaw);
       if (m >= 0) {
         const t = MACAWS[m]; const dx = t.x - b.x; const dz = t.z - b.z;
@@ -374,11 +385,11 @@ export class Match {
         if (e !== null) { elev = e; yaw = yawTo(dx, dz); macaw = true; }
       }
     }
-    const spread = q.errorDeg * RAD * tired * (kind === 'normal' ? 1 : 1.25) * (macaw ? S.macawErrorFactor : 1);
+    const spread = q.errorDeg * RAD * tired * (kind === 'normal' ? 1 : upper ? S.upper.errorFactor : 1.25) * shot.errorFactor * (boosted ? S.setUp.errorFactor : 1) * (macaw ? S.macawErrorFactor : 1);
     yaw += gauss(s.rng) * spread;
     elev = clamp(elev + gauss(s.rng) * spread * 0.6, 8 * RAD, 80 * RAD);
     speed *= 1 + gauss(s.rng) * 0.012 * (quality === 'perfect' ? 1 : quality === 'good' ? 2.5 : 6);
-    this.#launch(p, yaw, elev, speed, quality, kind, macaw);
+    this.#launch(p, yaw, elev, speed, quality, kind, macaw, boosted);
     p.lock = S.recoverTicks;
   }
 
@@ -387,10 +398,11 @@ export class Match {
     const last = s.touches + 1 >= this.maxTouches;
     const speed = last ? 11 : S.digSpeed;
     const elev = (last ? 48 : S.digElevationDeg) * RAD;
+    p.shot = 'flat';
     this.#launch(p, inp.aimYaw + gauss(s.rng) * 5 * RAD, elev, speed, 'dig', 'dive', false);
   }
 
-  #launch(p: PlayerState, yaw: number, elev: number, speed: number, quality: Quality, kind: StrikeKind, atMacaw: boolean): void {
+  #launch(p: PlayerState, yaw: number, elev: number, speed: number, quality: Quality, kind: StrikeKind, atMacaw: boolean, boosted = false): void {
     const s = this.state; const b = s.ball; const h = Math.cos(elev) * speed;
     const right = (b.x - p.x) * -dirZ(p.yaw) + (b.z - p.z) * dirX(p.yaw);
     p.side = right >= 0 ? 1 : -1;
@@ -398,9 +410,9 @@ export class Match {
     const charge = p.charge;
     if (p.action !== 'dive') { set(p, 'strike', s.tick); }
     p.kind = kind; p.charge = 0; p.swingTick = -999; p.closestTick = -999; p.closestDist = 99;
-    this.events.push({ type: 'strike', tick: s.tick, player: p.id, quality, kind, charge, speed, atMacaw });
+    this.events.push({ type: 'strike', tick: s.tick, player: p.id, quality, kind, charge, speed, atMacaw, shot: p.shot, boosted });
     this.#touch(p, true);
-    s.direct = true;
+    s.setUp = quality !== 'poor'; s.direct = kind !== 'elbow' && kind !== 'shoulder';
     if (s.phase === 'serve') { s.phase = 'rally'; s.phaseTick = s.tick; }
   }
 
@@ -430,7 +442,7 @@ export class Match {
       else if (twice) this.#point(other(p.team), RULES.points.fault, 'doubleTouch', p.id);
     }
     s.lastTouchTeam = p.team; s.lastTouchPlayer = p.id; s.lastTouchTick = s.tick; s.lastTouchHip = hip;
-    s.direct = false; s.stillTicks = 0;
+    s.direct = false; s.setUp = false; s.stillTicks = 0;
   }
 
   #surfaces(): void {
@@ -510,7 +522,7 @@ export class Match {
       else {
         // En duel, le corps n'use pas la touche, mais la balle vient bien de ce joueur : c'est lui qui la sort.
         if (s.lastTouchTeam !== p.team) { s.lastTouchTeam = p.team; s.lastTouchPlayer = p.id; s.lastTouchHip = false; s.touches = 0; }
-        s.direct = false; s.lastTouchTick = s.tick; s.stillTicks = 0;
+        s.direct = false; s.setUp = false; s.lastTouchTick = s.tick; s.stillTicks = 0;
       }
       return;
     }
@@ -541,7 +553,7 @@ function set(p: PlayerState, a: PlayerState['action'], tick: number): void { p.a
 function newPlayer(id: number, team: Team): PlayerState {
   return {
     id, team, x: 0, z: 0, vx: 0, vz: 0, yaw: team === 0 ? 0 : Math.PI, stamina: PLAYERS.stamina.max,
-    action: 'idle', actionTick: 0, lock: 0, charge: 0, swingTick: -999, side: 1, kind: 'normal',
+    action: 'idle', actionTick: 0, lock: 0, charge: 0, shot: 'flat', swingTick: -999, side: 1, kind: 'normal',
     prevDist: 99, closestDist: 99, closestTick: -999, strikeHeld: false, diveHeld: false, diveX: 0, diveZ: 0, calling: 0,
   };
 }

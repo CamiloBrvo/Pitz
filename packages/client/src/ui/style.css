@@ -274,6 +274,9 @@ html { font-size: calc((4px + min(.9375vw, 1.6667vh)) * var(--text-scale, 1)); }
 .pz-arc path { fill: none; stroke-width: 5; stroke-linecap: round; } .pz-arc .rail { stroke: rgb(var(--deep) / .62); stroke-width: 8; } .pz-arc .fill { stroke: var(--cream); }
 .pz-arc.full .fill { stroke: var(--gold); stroke-width: 7; animation: glow .3s infinite alternate; } @keyframes glow { to { stroke: #ffe3a0; } }
 .pz-arc .gem { fill: #58d0a2; stroke: #06201c; stroke-width: 2; opacity: 0; } .pz-arc.aimed .gem { opacity: 1; }
+.pz-arc.served .fill { stroke: #8fe3bd; } .pz-arc.served.full .fill { stroke: var(--gold); }
+.pz-arc p { position: absolute; left: 50%; bottom: -2.6rem; margin: 0; transform: translateX(-50%); font-size: 1.15rem; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 2px rgb(var(--deep)), 0 0 .5em rgb(var(--deep)); }
+.pz-feel::after { content: attr(data-more); display: block; font-size: 1.1rem; color: var(--cream); }
 /* Retour sur la dernière frappe, à droite du joueur. */
 .pz-hud .pz-feel { display: none; position: absolute; left: calc(var(--x, 50%) + 23vh); top: 66%; font-size: 1.75rem; font-weight: 600; white-space: nowrap; text-shadow: 0 1px 2px rgb(var(--deep)), 0 0 .3em rgb(var(--deep)), 0 0 .8em rgb(var(--deep) / .8); }
 .pz-feel.on { display: block; animation: float 1.1s var(--ease) both; } @keyframes float { 0% { opacity: 0; transform: translateY(.6rem) scale(.7); } 14% { opacity: 1; transform: scale(1.12); } 26% { transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-1.4rem); } }

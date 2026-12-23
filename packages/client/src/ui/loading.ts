@@ -3,7 +3,7 @@ import { asset, title } from './art.ts';
 import { h, svg } from './dom.ts';
 import { t, type Key } from './i18n/index.ts';
 
-const TIPS: readonly Key[] = ['tip.hip', 'tip.perfect', 'tip.slope', 'tip.macaw', 'tip.dive'];
+const TIPS: readonly Key[] = ['tip.hip', 'tip.perfect', 'tip.slope', 'tip.macaw', 'tip.dive', 'tip.shots', 'tip.pass', 'tip.upper'];
 /** Coupe du terrain : gradin, pente, allée, pente, gradin. */
 const LINE = [[10, 26], [104, 26], [184, 82], [336, 82], [416, 26], [510, 26]] as const;
 const R = 13; const WIDE = 520; const HIGH = 100;

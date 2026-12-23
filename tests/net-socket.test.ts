@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { PROTOCOL } from '../packages/server/src/protocol.ts';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,7 +109,7 @@ describe('vraies connexions', () => {
     const huge = await raw(url); huge.ws.send('x'.repeat(5000)); await until('trop gros', huge.closed);
     const flood = await raw(url); for (let i = 0; i < 2000; i++) flood.ws.send(new Uint8Array(9).fill(2, 0, 1));
     await until('avalanche', flood.closed); expect(flood.codes).toEqual(['rateLimited']);
-    const guess = await raw(url); guess.ws.send('{"t":"join","v":3,"name":"x","code":"AAAAA"}'); await until('refus', guess.closed); expect(guess.codes).toEqual(['roomNotFound']);
+    const guess = await raw(url); guess.ws.send(JSON.stringify({ t: 'join', v: PROTOCOL, name: 'x', code: 'AAAAA' })); await until('refus', guess.closed); expect(guess.codes).toEqual(['roomNotFound']);
     const old = await raw(url); old.ws.send('{"t":"quick","v":0,"name":"x"}'); await until('version', old.closed); expect(old.codes).toEqual(['version']);
     // Le client triche sur sa propre connexion : valeurs infinies et pas lointains.
     const crowd = await Promise.all(Array.from({ length: 8 }, () => raw(url)));

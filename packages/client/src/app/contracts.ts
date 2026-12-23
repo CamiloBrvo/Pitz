@@ -153,7 +153,7 @@ export type CueSound = 'trumpets' | 'drum' | 'cheer' | 'gasp' | 'wind';
 export type QualityPreset = 'low' | 'medium' | 'high';
 /** 'full' tout ; 'short' entrées et fins brèves, rien pendant l'échange de points ; 'off' aucune scène. */
 export type CinematicsMode = 'full' | 'short' | 'off';
-export type ActionName = 'up' | 'down' | 'left' | 'right' | 'strike' | 'dive' | 'sprint' | 'call' | 'pause';
+export type ActionName = 'up' | 'down' | 'left' | 'right' | 'strike' | 'lob' | 'drop' | 'dive' | 'sprint' | 'call' | 'pause';
 
 export interface Settings {
   language: 'fr' | 'en';
@@ -183,6 +183,6 @@ export const DEFAULT_SETTINGS: Settings = {
   placementAssist: 1, mouseSensitivity: 1, volume: { master: 0.8, effects: 1, crowd: 0.8, music: 0.6 },
   keys: {
     up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
-    strike: ['Mouse0'], dive: ['Space'], sprint: ['ShiftLeft', 'ShiftRight'], call: ['KeyE'], pause: ['Escape'],
+    strike: ['Mouse0'], lob: ['Mouse2', 'KeyR'], drop: ['KeyF', 'KeyC'], dive: ['Space'], sprint: ['ShiftLeft', 'ShiftRight'], call: ['KeyE'], pause: ['Escape'],
   },
 };

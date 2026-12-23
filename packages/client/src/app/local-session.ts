@@ -39,6 +39,7 @@ export class LocalSession implements GameSession {
       if (p.team === 1 && o.foeInput) return null;
       const b = new Bot(p.id, p.team === 0 ? o.mateLevel : o.foeLevel, o.seed + 17);
       if (p.team === 1 && o.foeStyle) b.style = o.foeStyle;
+      b.generous = p.team === 0 && !o.autoplay;
       return b;
     });
     this.#inputs = this.match.state.players.map(() => ({ ...NO_INPUT }));

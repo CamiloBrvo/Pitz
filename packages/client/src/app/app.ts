@@ -302,7 +302,7 @@ export class App implements AppApi, Host {
       const a = this.#actors!.list[s.localId]; const foot = d || s.online ? root : this.#seen.set(a.px + (a.x - a.px) * s.alpha, 0, a.pz + (a.z - a.pz) * s.alpha);
       this.follow.update(dt, this.#time, foot, yaw, this.#ball, this.settings.wideCamera, this.settings.cameraShake);
       const filmed = cine.after(dt, this.#ball, s);
-      hints.aimedMacaw = me.action === 'charge' && me.charge > 0.55 ? s.match.macawAimed(me, me.yaw) : -1; hints.offscreenBall = filmed ? null : this.follow.offscreen(this.#ball);
+      hints.aimedMacaw = me.action === 'charge' && me.shot === 'flat' && me.charge > 0.55 && !this.#actors!.list[s.localId].tooHigh ? s.match.macawAimed(me, me.yaw) : -1; hints.offscreenBall = filmed ? null : this.follow.offscreen(this.#ball);
       this.#hip.copy(root).setY(root.y + 0.9).project(cam); hints.playerX = (this.#hip.x + 1) / 2; hints.playerY = (1 - this.#hip.y) / 2;
       this.#effects.update(s.paused ? 0 : dt * k, shown, this.#ball, cam, this.settings, hints.aimedMacaw >= 0 ? MACAWS[hints.aimedMacaw] : null, k);
       this.#effects.target(this.#tuto?.target ?? null, this.#tuto?.help() ?? false, this.#time);

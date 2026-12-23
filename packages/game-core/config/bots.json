@@ -8,6 +8,8 @@
     "seekSpace": 0.15,
     "macawChance": 0.02,
     "feint": 0,
+    "softUse": 0,
+    "highUse": 0,
     "sprint": 0.55
   },
   "warrior": {
@@ -19,6 +21,8 @@
     "seekSpace": 0.35,
     "macawChance": 0.05,
     "feint": 0,
+    "softUse": 0.04,
+    "highUse": 0.08,
     "sprint": 0.55
   },
   "noble": {
@@ -30,6 +34,8 @@
     "seekSpace": 0.8,
     "macawChance": 0.022,
     "feint": 0.05,
+    "softUse": 0.08,
+    "highUse": 0.12,
     "sprint": 0.7
   },
   "champion": {
@@ -41,6 +47,8 @@
     "seekSpace": 1,
     "macawChance": 0.02,
     "feint": 0.08,
+    "softUse": 0.1,
+    "highUse": 0.12,
     "sprint": 1
   }
 }

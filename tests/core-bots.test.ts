@@ -44,7 +44,7 @@ describe('bots', () => {
   });
   it('un bot qui prend une place en cours de match joue la vraie balle, pas une balle imaginaire', () => {
     const start = (warm: boolean): Match => {
-      const m = new Match({ mode: 'duel' }, 1); const bot = new Bot(0, 'villager', 3); const other = { tick: 0, moveX: 0, moveZ: 0, aimYaw: Math.PI, strike: false, dive: false, sprint: false, callBall: false };
+      const m = new Match({ mode: 'duel' }, 1); const bot = new Bot(0, 'villager', 3); const other = { tick: 0, moveX: 0, moveZ: 0, aimYaw: Math.PI, strike: false, dive: false, sprint: false, callBall: false, shot: 'flat' as const };
       if (warm) for (let i = 0; i < 60; i++) m.step([bot.think(m), other]);
       for (let i = 0; i < 500; i++) m.step([]);
       m.setRally({ x: 2.5, y: 4, z: 15, vy: 3 }, 1); m.state.players[0].x = -1; m.state.players[0].z = 9; m.state.lastTouchTick = m.state.tick - 200;

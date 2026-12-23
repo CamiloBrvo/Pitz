@@ -1,4 +1,4 @@
-import type { PlayerState } from '@pitz/game-core';
+import { PLAYERS, type PlayerState } from '@pitz/game-core';
 import { B, Pose } from './rig.ts';
 
 const { sin, max, min, exp, abs, PI } = Math;
@@ -100,7 +100,7 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
   switch (p.action) {
     case 'charge': case 'swing': {
       // Armé : la hanche se dérobe, le poids passe sur la jambe opposée, puis tout part ensemble vers la balle.
-      const k = p.action === 'swing' ? 1 : 0.5 * snap(a.t / 0.1) + 0.55 * p.charge; const n = ease(a.near); load(o, sd, k * (1 - n)); if (n > 0) contact(o, a, sd, n, a.hitY < 0.55 ? 'low' : a.hitY > 1.45 ? 'jump' : 'normal');
+      const k = p.action === 'swing' ? 1 : 0.5 * snap(a.t / 0.1) + 0.55 * p.charge; const n = ease(a.near); load(o, sd, k * (1 - n)); if (n > 0) contact(o, a, sd, n, a.hitY < 0.55 ? 'low' : a.hitY > UP.jumpFrom ? 'jump' : a.hitY > UP.shoulderFrom ? 'shoulder' : a.hitY > UP.elbowFrom ? 'elbow' : 'normal');
       out.rate = n > 0 ? 34 : 15; break;
     }
     case 'strike': {
@@ -197,6 +197,7 @@ function scoop(o: Pose, a: AnimInput): void {
 const snap = (t: number): number => 1 - (1 - clamp(t, 0, 1)) ** 2.6;
 /** Posture de contact, dosée par k. La hanche sort vers la balle, le buste contrebalance, le bras du même côté dégage la voie. */
 function contact(o: Pose, a: AnimInput, sd: number, k: number, kind: string): void {
+  if (kind === 'elbow' || kind === 'shoulder') { upper(o, a, sd, k, kind === 'elbow'); return; }
   const low = kind === 'low'; const jump = kind === 'jump'; const y = clamp(a.hitY, 0.3, 1.02) - 0.03;
   coil(o, sd, clamp(a.bearing, -0.25, 1.05) * k); o.x -= sd * (low ? 0.12 : 0.2) * k; o.z += 0.05 * k; o.y += (clamp(y - a.hip, low ? -0.56 : -0.36, jump ? 0.02 : -0.06) + 0.075) * k;
   o.add(B.pelvis, -0.12 * k, 0, sd * -0.3 * k); o.add(B.spine_01, 0.03 * k, 0, sd * -0.08 * k); o.add(B.spine_02, 0.03 * k, 0, sd * -0.06 * k); o.add(B.spine_03, 0, 0, sd * 0.04 * k); o.add(B.neck_01, 0, 0, sd * 0.18 * k); o.add(B.head, 0, 0, sd * 0.12 * k);
@@ -210,6 +211,16 @@ function contact(o: Pose, a: AnimInput, sd: number, k: number, kind: string): vo
   }
   // En l'air : genou du côté de la balle remonté, l'autre jambe allongée derrière.
   if (jump) { out.lift = clamp(a.hitY - a.hip - 0.05, 0.12, 0.55) * k; if (sd > 0) { o.tr = 0.34 * k; o.tl = 0.1 * k; } else { o.tl = 0.34 * k; o.tr = 0.1 * k; } }
+}
+
+const UP = PLAYERS.strike.upper;
+/** Balle haute : les jambes poussent, le buste va vers la balle. Coude levé et replié devant la poitrine, ou épaule en avant et bras serré ; la main reste loin de la balle. */
+function upper(o: Pose, a: AnimInput, sd: number, k: number, elbow: boolean): void {
+  coil(o, sd, clamp(a.bearing, -0.25, 1.05) * 0.8 * k); o.x += sd * 0.1 * k; o.z += 0.06 * k; o.y += (elbow ? 0.03 : 0.06) * k; o.width += 0.08 * k;
+  o.add(B.pelvis, 0.04 * k, 0, -sd * 0.08 * k); o.add(B.spine_01, 0.05 * k, 0, -sd * 0.1 * k); o.add(B.spine_02, 0.04 * k, sd * 0.12 * k, -sd * 0.1 * k); o.add(B.spine_03, 0, sd * 0.2 * k, -sd * 0.06 * k); o.add(B.neck_01, -0.05 * k, 0, sd * 0.2 * k); o.add(B.head, 0, 0, sd * 0.14 * k);
+  const near = sd > 0 ? B.upperarm_r : B.upperarm_l; const far = sd > 0 ? B.upperarm_l : B.upperarm_r;
+  o.add(near, (elbow ? -0.55 : -0.3) * k, 0, -sd * (elbow ? 1.15 : 0.1) * k); o.add(near + 1, (elbow ? -1.7 : -1.35) * k); o.add(sd > 0 ? B.clavicle_r : B.clavicle_l, 0, 0, -sd * (elbow ? 0.14 : 0.26) * k);
+  o.add(far, 0.25 * k, 0, sd * 0.6 * k); o.add(far + 1, -0.2 * k); o.quick = 1; if (sd > 0) { o.zr = 0.16 * k; o.zl = -0.12 * k; } else { o.zl = 0.16 * k; o.zr = -0.12 * k; }
 }
 
 /** Armé : bassin tourné à l'opposé, jambes fléchies, bras écartés. */

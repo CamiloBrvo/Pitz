@@ -4,7 +4,7 @@ import { getLang, t } from '../i18n/index.ts';
 import { keyLabel } from '../keys.ts';
 import type { Ctx } from './context.ts';
 
-const ACTIONS: readonly ActionName[] = ['up', 'down', 'left', 'right', 'strike', 'dive', 'sprint', 'call', 'pause'];
+const ACTIONS: readonly ActionName[] = ['up', 'down', 'left', 'right', 'strike', 'lob', 'drop', 'dive', 'sprint', 'call', 'pause'];
 const percent = (v: number): string => `${Math.round(v * 100)}${getLang() === 'fr' ? '\u00a0' : ''}%`;
 let waitingFor: ActionName | null = null;
 

@@ -23,8 +23,8 @@ const MAX_FIX = 0.6;
 const STICK = 0.1;
 
 /** Frappes et pas récents, lus par les effets. Anneau fixe : aucune allocation en jeu. */
-export interface Hit { n: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; quality: Quality; kind: StrikeKind; speed: number; charge: number }
-export const hits = { count: 0, ring: Array.from({ length: 8 }, (): Hit => ({ n: -1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, quality: 'poor', kind: 'normal', speed: 0, charge: 0 })) };
+export interface Hit { n: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; quality: Quality; kind: StrikeKind; speed: number; charge: number; soft: boolean }
+export const hits = { count: 0, ring: Array.from({ length: 8 }, (): Hit => ({ n: -1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, quality: 'poor', kind: 'normal', speed: 0, charge: 0, soft: false })) };
 /** Pas posés, dans un tableau circulaire : le pas numéro `n` est à `ring[n % 16]`. `player` : indice du joueur dans `state.players` ; `foot` : 0 gauche, 1 droit ; `speed` en m/s. */
 export const steps = { count: 0, ring: Array.from({ length: 16 }, () => ({ n: -1, player: -1, foot: 0, x: 0, z: 0, speed: 0 })) };
 
@@ -40,6 +40,8 @@ class Actor implements Porter {
   #ox = 0; #oz = 0;
   /** Dernier contact : place de la balle, instant, décalage restant. */
   readonly #hit = new THREE.Vector3(); #hitTick = -999; readonly #fix = new THREE.Vector3(); #fixed = false;
+  /** Partie haute du corps qui prend la balle, ou nul pour la hanche. */
+  #upper: 'elbow' | 'shoulder' | null = null;
   #near = 0; #near0 = 0; #side: 1 | -1 = 1; #toss = 0; #held = false;
 
   readonly id: number;
@@ -253,11 +255,11 @@ class Actor implements Porter {
     const cx = this.#hit.x - x - this.#ox; const cz = this.#hit.z - z - this.#oz;
     // Le côté choisi pendant l'approche tient jusqu'au bout du geste : le corps ne se retourne jamais au contact.
     if (after) { if (!this.#after && this.#near0 < 0.25) this.#side = p.side; } else if (this.#near < 0.25) { const q = near > 0 ? this.#hit : ball; const v = (q.x - x) * -fz + (q.z - z) * fx; if (Math.abs(v) > 0.06) this.#side = v >= 0 ? 1 : -1; }
-    a.ballSide = this.#side; a.hitY = this.#hit.y;
+    a.ballSide = this.#side; a.hitY = this.#hit.y; this.#upper = after ? (p.kind === 'elbow' || p.kind === 'shoulder' ? p.kind : null) : p.action === 'dive' ? null : upperAt(this.#hit.y);
     if (this.#near > 0.02 && since < 0.03) { const right = (cx * -fz + cz * fx) * this.#side; const front = cx * fx + cz * fz; a.bearing = Math.atan2(front, Math.max(0.12, right)); }
 
     // Puissance et temps suspendu : lus sur la frappe elle-même, dès qu'elle est connue.
-    if (p.action === 'charge') a.power = p.charge; else if (after) { const h = hits.ring[this.#hitId % 8]; if (h.n === this.#hitId) { a.power = clamp(h.charge * 0.8 + (h.quality === 'perfect' ? 0.3 : h.quality === 'poor' ? -0.25 : 0.05), 0, 1); a.hold = h.quality === 'perfect' ? 0.05 : h.quality === 'poor' ? 0 : 0.017; } }
+    if (p.action === 'charge') a.power = p.charge * (p.shot === 'soft' ? SOFT : 1); else if (after) { const h = hits.ring[this.#hitId % 8]; if (h.n === this.#hitId) { a.power = clamp(h.charge * (h.soft ? SOFT : 1) * 0.8 + (h.quality === 'perfect' ? 0.3 : h.quality === 'poor' ? -0.25 : 0.05), 0, 1); a.hold = h.quality === 'perfect' ? 0.05 : h.quality === 'poor' ? 0 : 0.017; } }
 
     // Glissement du corps vers la balle. Les pieds restent plantés : c'est le bassin qui va la chercher.
     const pel = this.#pelvis;
@@ -267,7 +269,7 @@ class Actor implements Porter {
       if (w > 0) {
         const gx = pel.matrixWorld.elements[12]; const gz = pel.matrixWorld.elements[14]; let nx = this.#hit.x - gx; let nz = this.#hit.z - gz;
         // Balle sous le bassin : on la prend par le côté.
-        const sx = -fz * this.#side; const sz = fx * this.#side; nx += sx * 0.1; nz += sz * 0.1; const nl = Math.hypot(nx, nz) || 1; const gap = this.#rig.hipRadius + R;
+        const sx = -fz * this.#side; const sz = fx * this.#side; nx += sx * 0.1; nz += sz * 0.1; const nl = Math.hypot(nx, nz) || 1; const gap = this.#rig.hipRadius + R + (this.#upper === 'elbow' ? 0.24 : this.#upper === 'shoulder' ? 0.1 : 0);
         tx = this.#ox + this.#hit.x - (nx / nl) * gap - gx; tz = this.#oz + this.#hit.z - (nz / nl) * gap - gz; const l = Math.hypot(tx, tz); const most = p.action === 'dive' ? MAX_SHIFT * 1.6 : MAX_SHIFT; if (l > most) { tx *= most / l; tz *= most / l; }
         tx *= w; tz *= w;
       }
@@ -386,19 +388,32 @@ class Actor implements Porter {
   /** Priorité sur la balle affichée : une frappe faite passe avant toute frappe attendue. */
   get claim(): number { return this.#after ? (this.#since < STICK ? 3 - this.#since : 0) : this.#near > 0.72 ? this.#near : 0; }
 
+  /** Vrai si la balle attendue est trop haute pour la hanche : la frappe ne pourra pas viser un ara. */
+  get tooHigh(): boolean { return this.#near > 0.05 && this.#upper !== null; }
+
   /** Amène la balle au bord de la ceinture dans les dernières images avant la frappe, l'y retient un instant, puis la libère. */
   stick(ball: THREE.Vector3): void {
     const pel = this.#pelvis; if (!pel) return; const after = this.#after; const since = this.#since; const e = pel.matrixWorld.elements; const pre = !after && this.#near > 0.72 ? ease((this.#near - 0.72) / 0.28) : 0;
     if (!after && pre <= 0) return; if (after && since >= STICK) return;
     if (!this.#fixed || !after) {
       let nx = this.#hit.x - e[12]; let nz = this.#hit.z - e[14]; const l = Math.hypot(nx, nz); if (l > 0.02) { nx /= l; nz /= l; } else { nx = this.#side; nz = 0; }
-      const g = this.#rig.hipRadius + R; this.#fix.set(e[12] + nx * g, clamp(this.#hit.y, e[13] - 0.08, e[13] + 0.14), e[14] + nz * g); v.subVectors(this.#fix, this.#hit); const far = v.length(); if (far > MAX_FIX) this.#fix.copy(this.#hit).addScaledVector(v, MAX_FIX / far); if (after) { this.#fixed = true; const h = hits.ring[this.#hitId % 8]; if (h.n === this.#hitId) { h.x = this.#fix.x; h.y = this.#fix.y; h.z = this.#fix.z; } }
+      const g = this.#rig.hipRadius + R; const joint = this.#upper && this.#rig.bone(`${this.#upper === 'elbow' ? 'lowerarm' : 'upperarm'}_${this.#side > 0 ? 'r' : 'l'}`);
+      if (joint) {
+        // Balle haute : elle se pose contre le coude ou l'épaule, jamais contre la ceinture.
+        const j = joint.matrixWorld.elements; w.set(this.#hit.x - j[12], clamp(this.#hit.y - j[13], -0.05, 0.12), this.#hit.z - j[14]); if (w.lengthSq() < 0.0004) w.set(nx, 0, nz);
+        this.#fix.set(j[12], j[13], j[14]).addScaledVector(w.normalize(), R + (this.#upper === 'elbow' ? 0.045 : 0.075));
+      } else this.#fix.set(e[12] + nx * g, clamp(this.#hit.y, e[13] - 0.08, e[13] + 0.14), e[14] + nz * g);
+      v.subVectors(this.#fix, this.#hit); const far = v.length(); if (far > MAX_FIX) this.#fix.copy(this.#hit).addScaledVector(v, MAX_FIX / far); if (after) { this.#fixed = true; const h = hits.ring[this.#hitId % 8]; if (h.n === this.#hitId) { h.x = this.#fix.x; h.y = this.#fix.y; h.z = this.#fix.z; } }
     }
     if (after) { const f = this.#a.hold; const h = (1 - Math.max(0, since - f) / (STICK - f)) ** 2; ball.lerp(this.#fix, Math.min(1, h)); }
     else { v.subVectors(this.#fix, this.#hit).multiplyScalar(pre); ball.add(v); }
   }
 }
 const v = new THREE.Vector3(); const w = new THREE.Vector3(); const NONE: PerformOptions = {};
+/** Part de l'élan mise dans une amortie. */
+const SOFT = 0.3;
+/** Même découpage que la règle (`Match.#hit`). */
+const upperAt = (y: number): 'elbow' | 'shoulder' | null => (y > S.upper.jumpFrom || y <= S.upper.elbowFrom ? null : y > S.upper.shoulderFrom ? 'shoulder' : 'elbow');
 
 let hx = 0; let hy = 0; let hz = 0; const ahead = new Path(AHEAD + 2);
 /** Pas restants avant le contact probable, ou -1. Même critère que la règle : la balle est à portée et ne s'approche plus. Rebonds sur les pentes compris. */
@@ -435,7 +450,7 @@ export class Actors implements Troupe {
   capture(m: Match): void {
     const s = m.state; const b = s.ball;
     if (!this.#fresh) for (const e of m.events) if (e.type === 'serve') this.#fresh = true; else if (e.type === 'strike') {
-      this.list[e.player].struck(hits.count); for (const o of this.list) if (o.id !== e.player) o.alert(); const h = hits.ring[hits.count % 8]; h.n = hits.count++; h.x = this.#bx; h.y = this.#by; h.z = this.#bz; h.vx = b.vx; h.vy = b.vy; h.vz = b.vz; h.quality = e.quality; h.kind = e.kind; h.speed = e.speed; h.charge = e.charge;
+      this.list[e.player].struck(hits.count); for (const o of this.list) if (o.id !== e.player) o.alert(); const h = hits.ring[hits.count % 8]; h.n = hits.count++; h.x = this.#bx; h.y = this.#by; h.z = this.#bz; h.vx = b.vx; h.vy = b.vy; h.vz = b.vz; h.quality = e.quality; h.kind = e.kind; h.speed = e.speed; h.charge = e.charge; h.soft = e.shot === 'soft';
     }
     let served = false;
     for (const e of m.events) if (e.type === 'point' || e.type === 'replay') { if (e.type === 'point') this.#reactions.point(e, m); for (const a of this.list) a.pointTick = s.phaseTick; if (s.phase === 'pause') this.hand.begin(m, this.list); } else if (e.type === 'serve') served = this.hand.stage > 0;

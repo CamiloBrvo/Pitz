@@ -1,5 +1,5 @@
 /**
- * Didacticiel en six étapes (PROMPT §10), sur un match en duel sans fin.
+ * Didacticiel en sept étapes (PROMPT §10), sur un match en duel sans fin.
  *
  * Branchement par l'application :
  *   const tuto = new Tutorial(() => controls.device);
@@ -20,15 +20,17 @@ import type { Match, MatchConfig, MatchEvent, PlayerInput, Vec3 } from '@pitz/ga
 import type { Controls } from '../app/contracts.ts';
 import { t, type Key } from '../ui/i18n/index.ts';
 
-export const TUTORIAL_STEPS = 6;
+export const TUTORIAL_STEPS = 7;
 export interface TutorialProgress { step: number; done: boolean }
 
-type StepId = 'move' | 'strike' | 'dive' | 'slope' | 'score' | 'match';
-const STEPS: readonly StepId[] = ['move', 'strike', 'dive', 'slope', 'score', 'match'];
+type StepId = 'move' | 'strike' | 'shots' | 'dive' | 'slope' | 'score' | 'match';
+const STEPS: readonly StepId[] = ['move', 'strike', 'shots', 'dive', 'slope', 'score', 'match'];
 /** Moments d'un exercice : attendre avant l'envoi, balle en jeu, bilan. */
 type Stage = 'wait' | 'live' | 'after';
 
 const KEY = 'pitz.tutorial';
+/** À augmenter quand l'ordre des leçons change. */
+const VERSION = 2;
 const R = PHYSICS.ball.radius;
 const G = PHYSICS.gravity;
 const SPOTS: readonly (readonly [number, number])[] = [[2, 7], [-2.2, 4.5], [0.5, 9]];
@@ -39,13 +41,15 @@ const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(
 
 export function tutorialProgress(): TutorialProgress {
   try {
-    const p = JSON.parse(localStorage.getItem(KEY) ?? '') as Partial<TutorialProgress>;
+    const p = JSON.parse(localStorage.getItem(KEY) ?? '') as Partial<TutorialProgress> & { v?: number };
     // Déjà fini : on ne le reprend pas au milieu, il repart de zéro.
-    return { step: p.done === true ? 0 : clamp(Math.floor(Number(p.step) || 0), 0, STEPS.length - 1), done: p.done === true };
+    // Une progression d'avant la leçon des trois frappes reprend à cette leçon, au plus loin.
+    const at = clamp(Math.floor(Number(p.step) || 0), 0, STEPS.length - 1);
+    return { step: p.done === true ? 0 : p.v === VERSION ? at : Math.min(at, STEPS.indexOf('shots')), done: p.done === true };
   } catch { return { step: 0, done: false }; }
 }
 function save(p: TutorialProgress): void {
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* sans stockage, on rejouera du début */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...p, v: VERSION })); } catch { /* sans stockage, on rejouera du début */ }
 }
 /** Pour « Rejouer » : reprend à l'étape 1 sans oublier que le didacticiel a déjà été fini. */
 export function resetTutorial(): void { save({ step: 0, done: tutorialProgress().done }); }
@@ -55,7 +59,7 @@ export const activeTutorial = (): Tutorial | null => active;
 
 export class Tutorial {
   readonly #device: () => Controls['device'];
-  readonly #foe: PlayerInput = { tick: 0, moveX: 0, moveZ: 0, aimYaw: Math.PI, strike: false, dive: false, sprint: false, callBall: false };
+  readonly #foe: PlayerInput = { tick: 0, moveX: 0, moveZ: 0, aimYaw: Math.PI, strike: false, dive: false, sprint: false, callBall: false, shot: 'flat' as const };
   readonly #target: Vec3 = { x: 0, y: 0, z: 0 };
   #match: Match | null = null;
   #bot: Bot | null = null;
@@ -66,7 +70,7 @@ export class Tutorial {
   #fails = 0;
   #feeds = 0;
   #result: Key | null = null;
-  #struck = false; #slope = false; #ok = false; #macawTry = false; #lastBounceZ = 0;
+  #flat = true; #struck = false; #slope = false; #ok = false; #macawTry = false; #lastBounceZ = 0;
   #showTarget = false;
   /** Étape « marquer » : 0 le fond, 1 l'ara. */
   #part = 0;
@@ -82,12 +86,12 @@ export class Tutorial {
 
   static config(): MatchConfig { return { mode: 'duel', endless: true, firstServe: 0, windowScale: [1.3, 1], assistScale: [1, 1] }; }
 
-  /** Étape en cours, de 1 à 6. */
+  /** Étape en cours, de 1 à 7. */
   get step(): number { return this.#index + 1; }
   get stepId(): StepId { return STEPS[this.#index]; }
   /** Avancement dans l'étape, pour les points de l'interface. */
   get count(): number { return this.#count; }
-  get goal(): number { return this.stepId === 'move' || this.stepId === 'strike' ? 3 : this.stepId === 'score' ? 2 : 1; }
+  get goal(): number { return this.stepId === 'move' || this.stepId === 'strike' ? 3 : this.stepId === 'score' || this.stepId === 'shots' ? 2 : 1; }
   /** Vrai après trois échecs : marqueurs plus visibles et fenêtre de frappe élargie. */
   help(): boolean { return this.#fails >= 3; }
   /** Endroit à montrer au sol ou dans le décor, ou null. */
@@ -95,6 +99,7 @@ export class Tutorial {
 
   get timeScale(): number {
     if (this.stepId === 'strike' && this.#stage !== 'wait') return this.help() ? 0.6 : [0.6, 0.8, 1][Math.min(2, this.#count)];
+    if (this.stepId === 'shots' && this.#stage !== 'wait') return this.help() ? 0.6 : 0.8;
     if (this.stepId === 'dive' && this.#stage === 'live') return this.help() ? 0.5 : 0.75;
     return 1;
   }
@@ -116,6 +121,7 @@ export class Tutorial {
     const s = this.stepId;
     if (s === 'move') return t(`tuto.move.${d}`);
     if (s === 'strike') return t(this.help() ? 'tuto.strike.help' : `tuto.strike.${d}`);
+    if (s === 'shots') return t(`tuto.${this.#count === 0 ? 'high' : 'soft'}.${d}`);
     if (s === 'dive') return t(this.help() ? 'tuto.dive.help' : `tuto.dive.${d}`);
     if (s === 'slope') return t(this.help() ? 'tuto.slope.help' : 'tuto.slope');
     if (s === 'score') return t(this.#part === 0 ? 'tuto.back' : 'tuto.macaw');
@@ -212,8 +218,10 @@ export class Tutorial {
 
     for (const e of events) {
       if (e.type === 'strike' && e.player === 0) {
-        this.#struck = true; this.#macawTry = e.atMacaw;
+        this.#struck = true; this.#macawTry = e.atMacaw; this.#flat = e.shot === 'flat';
         if (id === 'dive' && e.kind === 'dive') this.#succeed(match);
+        else if (id === 'shots' && e.kind === 'dive') this.#fail(match);
+        else if (id === 'shots') { if (e.shot === (this.#count === 0 ? 'high' : 'soft')) this.#succeed(match, this.#count === 0 ? 'tuto.res.high' : 'tuto.res.soft'); else this.#fail(match, 'tuto.res.button'); }
       } else if (e.type === 'surface' && this.#struck && e.what === 'slope') this.#slope = true;
       else if (e.type === 'bounce') this.#lastBounceZ = e.z;
       else if (e.type === 'point' && this.#stage === 'live') this.#point(e, match);
@@ -235,7 +243,7 @@ export class Tutorial {
       // L'ara reste un exploit : trois essais suffisent pour continuer.
       if (e.reason === 'macaw' && won) this.#succeed(match, 'tuto.res.macaw');
       else if (this.#fails >= 2 && this.#struck) this.#succeed(match, 'tuto.res.later');
-      else this.#fail(match, this.#struck && !this.#macawTry ? 'tuto.res.charge' : undefined);
+      else this.#fail(match, !this.#struck || this.#macawTry ? undefined : this.#flat ? 'tuto.res.charge' : `tuto.res.flat.${this.#device()}`);
     } else this.#fail(match);
   }
 

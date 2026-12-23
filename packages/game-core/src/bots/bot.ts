@@ -2,9 +2,9 @@ import { BOTS, DT, PHYSICS, PLAYERS, msToTicks } from '../config.ts';
 import type { BotLevel } from '../config.ts';
 import { ALLEY_X, ALLEY_Z, BACK_Z, END_X, MACAWS, canScoreOn, dirX, dirZ, halfAt, sideOf, yawTo } from '../court.ts';
 import type { Match } from '../match.ts';
-import { Path, elevationFor } from '../predict.ts';
+import { Path, chargeFor, elevationFor, shotLaunch } from '../predict.ts';
 import { gauss, random } from '../rng.ts';
-import type { BallState, PlayerInput, PlayerState } from '../types.ts';
+import type { BallState, PlayerInput, PlayerState, Shot as ShotKind } from '../types.ts';
 
 const S = PLAYERS.strike;
 const HISTORY = 40;
@@ -13,6 +13,8 @@ const RAD = Math.PI / 180;
 const TIE = 0.3;
 /** Un partenaire qui arme sa frappe à moins de cette distance (m) a pris la balle. */
 const TAKING = 1.7;
+/** Avance (m) laissée à l'humain par un partenaire généreux, s'il a le temps d'y être. */
+const YIELD = 2.2;
 
 function copyBall(d: BallState, s: Readonly<BallState>): void {
   d.x = s.x; d.y = s.y; d.z = s.z; d.vx = s.vx; d.vy = s.vy; d.vz = s.vz; d.wx = s.wx; d.wy = s.wy; d.wz = s.wz;
@@ -20,7 +22,7 @@ function copyBall(d: BallState, s: Readonly<BallState>): void {
 
 export type Style = 'balanced' | 'precise' | 'patient' | 'wild';
 
-interface Shot { yaw: number; charge: number; score: number; macaw: boolean }
+interface Shot { yaw: number; kind: ShotKind; charge: number; score: number; macaw: boolean }
 
 /**
  * Un bot ne lit que ce qu'un joueur voit, avec retard, et n'agit que par PlayerInput.
@@ -34,7 +36,7 @@ export class Bot {
   readonly #delay: number;
   readonly #path = new Path(260);
   readonly #trial = new Path(200);
-  readonly #out: PlayerInput = { tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false };
+  readonly #out: PlayerInput = { tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false, shot: 'flat' };
   readonly #trialBall: BallState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 };
   #errX = 0; #errZ = 0; #errT = 0;
   #lastSeenTouch = -1;
@@ -49,6 +51,8 @@ export class Bot {
   /** Balle qui vient dans notre camp mais trop haute pour être jouée : on court quand même vers sa chute. */
   #chasing = false; #chaseX = 0; #chaseZ = 0;
   style: Style = 'balanced';
+  /** Partenaire d'un humain : il lui laisse les balles partagées et le met en position de frapper. */
+  generous = false;
 
   constructor(id: number, level: BotLevel, seed: number) {
     this.id = id; this.level = level; this.#rng = { s: (seed ^ (id * 7919 + 13)) | 0 };
@@ -61,7 +65,7 @@ export class Bot {
     if (s.tick !== this.#lastThought + 1) for (const b of this.#seen) copyBall(b, s.ball);
     this.#lastThought = s.tick;
     copyBall(this.#seen[s.tick % HISTORY], s.ball);
-    o.tick = s.tick; o.moveX = o.moveZ = 0; o.dive = false; o.sprint = false; o.callBall = false; o.strike = false;
+    o.tick = s.tick; o.moveX = o.moveZ = 0; o.dive = false; o.sprint = false; o.callBall = false; o.strike = false; o.shot = 'flat';
     o.aimYaw = me.team === 0 ? 0 : Math.PI;
     if (s.phase === 'over' || s.phase === 'pause') { this.#meetTick = -1; this.#shot = null; return o; }
 
@@ -101,7 +105,7 @@ export class Bot {
 
     const gap = Math.hypot(this.#meetX - me.x, this.#meetZ - me.z);
     if (!this.#shot && left < 45) this.#shot = this.#choose(match, me);
-    if (this.#shot) o.aimYaw = this.#shot.yaw;
+    if (this.#shot) { o.aimYaw = this.#shot.yaw; o.shot = this.#shot.kind; }
     const chargeTicks = Math.max(2, (this.#shot?.charge ?? 0.6) * S.chargeTimeSec * PHYSICS.tickRate);
     if (this.#releaseTick < 0 && left <= chargeTicks + 2 && gap < 2.2) {
       this.#releaseTick = Math.round(this.#meetTick + this.#errT);
@@ -191,7 +195,7 @@ export class Bot {
       // Il n'y sera pas à temps, moi si.
       const spare = (d: number): number => left - Math.max(0, d - S.reach) / PLAYERS.runSpeed / DT;
       if (spare(his) < -6 && spare(mine) >= 0) continue;
-      const margin = this.#undecided ? (me.id < p.id ? TIE : -TIE) : this.#mine ? TIE * 2 : -TIE * 2;
+      const margin = (this.#undecided ? (me.id < p.id ? TIE : -TIE) : this.#mine ? TIE * 2 : -TIE * 2) - (this.generous && spare(his) >= 6 ? YIELD : 0);
       if (his < mine - margin) return false;
     }
     return true;
@@ -231,11 +235,11 @@ export class Bot {
 
     // L'ara : rare, seulement avec une balle confortable.
     const wild = this.style === 'wild' ? 2 : this.style === 'patient' ? 0.3 : 1;
-    if (this.#meetY > 0.6 && random(r) < cfg.macawChance * wild) {
+    if (this.#meetY > 0.6 && this.#meetY < S.upper.elbowFrom && random(r) < cfg.macawChance * wild) {
       for (const m of MACAWS) {
         if (!canScoreOn(m, me.team)) continue;
         const dx = m.x - this.#meetX; const dz = m.z - this.#meetZ; const dist = Math.hypot(dx, dz);
-        if (dist < 15 && elevationFor(dist, m.y - 1, S.speed.max) !== null) return { yaw: noisy(yawTo(dx, dz)), charge: 1, score: 9, macaw: true };
+        if (dist < 15 && elevationFor(dist, m.y - 1, S.shots.flat.speed[1]) !== null) return { yaw: noisy(yawTo(dx, dz)), kind: 'flat', charge: 1, score: 9, macaw: true };
       }
     }
     // Loin du milieu, avec un partenaire devant : passe utile.
@@ -243,27 +247,32 @@ export class Bot {
       const deep = Math.abs(this.#meetZ);
       const called = mate.calling > 0;
       const ahead = Math.abs(mate.z) < deep - 2;
-      if (called || (ahead && deep > 9.5 && random(r) < 0.55)) {
+      if (called || (this.generous ? random(r) < 0.85 : (ahead && deep > 9.5 && random(r) < 0.55))) {
         const dx = mate.x - this.#meetX; const dz = mate.z - this.#meetZ; const dist = Math.hypot(dx, dz);
-        if (dist > 2.5 && dist < 9) return { yaw: noisy(yawTo(dx, dz)), charge: Math.min(0.35, Math.max(0.05, (dist - 4.5) / 10)), score: 5, macaw: false };
+        // Passe haute : le partenaire a le temps de se placer. De près, une balle amortie.
+        const kind: ShotKind = dist < 3.6 ? 'soft' : 'high';
+        if (dist > 2.2 && dist < 10) return { yaw: noisy(yawTo(dx, dz)), kind, charge: chargeFor(kind, dist - 0.3), score: 5, macaw: false };
       }
     }
     // Sinon, plusieurs tirs candidats comparés par leur utilité.
-    let best: Shot = { yaw: forward, charge: 0.7, score: -1e9, macaw: false };
+    let best: Shot = { yaw: forward, kind: 'flat', charge: 0.7, score: -1e9, macaw: false };
     const b = this.#trialBall;
     const n = this.level === 'villager' ? 3 : 22;
     for (let i = 0; i < n; i++) {
       const slope = random(r) < cfg.slopeUse;
       const yaw = forward + (this.level === 'villager' ? gauss(r) * 0.06 : (random(r) - 0.5) * (slope ? 1.5 : 0.7));
-      const charge = 0.45 + random(r) * 0.55;
-      const speed = (S.speed.min + (S.speed.max - S.speed.min) * charge) * (this.level === 'champion' ? S.quality.perfect.speed : 1);
-      const el = (S.elevationDeg.max + (S.elevationDeg.min - S.elevationDeg.max) * charge) * RAD;
+      const pick = this.level === 'villager' ? 1 : random(r);
+      const kind: ShotKind = pick < cfg.softUse ? 'soft' : pick < cfg.softUse + cfg.highUse ? 'high' : 'flat';
+      const charge = kind === 'flat' ? 0.45 + random(r) * 0.55 : random(r);
+      const shot = shotLaunch(kind, charge); const el = shot.elev;
+      const served = s.setUp && s.lastTouchTeam === me.team && s.lastTouchPlayer !== me.id;
+      const speed = shot.speed * (kind !== 'flat' ? 1 : (this.level === 'champion' ? S.quality.perfect.speed : 1) * (served ? S.setUp.speedFactor : 1));
       b.x = this.#meetX; b.y = Math.max(0.5, this.#meetY); b.z = this.#meetZ;
       b.vx = dirX(yaw) * Math.cos(el) * speed; b.vz = dirZ(yaw) * Math.cos(el) * speed; b.vy = Math.sin(el) * speed;
       const score = this.#rate(match, me, this.#trial.run(b, 2));
-      if (score > best.score) best = { yaw, charge, score, macaw: false };
+      if (score > best.score) best = { yaw, kind, charge, score, macaw: false };
     }
-    if (random(r) < cfg.feint && best.charge > 0.6) best.charge = 0.42;
+    if (random(r) < cfg.feint && best.kind === 'flat' && best.charge > 0.6) best.charge = 0.42;
     best.yaw = noisy(best.yaw);
     return best;
   }

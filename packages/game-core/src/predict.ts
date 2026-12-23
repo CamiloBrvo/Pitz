@@ -1,6 +1,6 @@
-import { COURT, DT, PHYSICS } from './config.ts';
+import { COURT, DT, PHYSICS, PLAYERS } from './config.ts';
 import { ALLEY_X, ALLEY_Z, BACK_Z, END_X, LIP_Y, SLOPE_ANGLE, SLOPE_X, WALL_Y, slopeHeight } from './court.ts';
-import type { BallState } from './types.ts';
+import type { BallState, Shot } from './types.ts';
 
 const R = PHYSICS.ball.radius;
 const E = PHYSICS.ball.restitution;
@@ -9,6 +9,18 @@ const DAMP = 1 / (1 + DT * PHYSICS.ball.linearDamping);
 const GRIP = 1 - 2 / 7;
 const SIN = Math.sin(SLOPE_ANGLE);
 const COS = Math.cos(SLOPE_ANGLE);
+
+/** Vitesse et hauteur (radians) d'une frappe de qualité ordinaire. Le tir et les bots lisent la même table. */
+export function shotLaunch(shot: Shot, charge: number): { speed: number; elev: number } {
+  const { speed: [v0, v1], elevationDeg: [e0, e1] } = PLAYERS.strike.shots[shot];
+  return { speed: v0 + (v1 - v0) * charge, elev: ((e0 + (e1 - e0) * charge) * Math.PI) / 180 };
+}
+/** Charge qui ramène la balle à sa hauteur de départ à `dist` mètres, bornée à ce que la frappe permet. */
+export function chargeFor(shot: Shot, dist: number): number {
+  let lo = 0; let hi = 1;
+  for (let i = 0; i < 12; i++) { const c = (lo + hi) / 2; const { speed, elev } = shotLaunch(shot, c); if ((speed * speed * Math.sin(2 * elev)) / PHYSICS.gravity < dist) lo = c; else hi = c; }
+  return (lo + hi) / 2;
+}
 
 /**
  * Trajectoire approchée, sans moteur physique. Sert au marqueur de chute et aux bots.

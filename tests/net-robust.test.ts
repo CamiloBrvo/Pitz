@@ -12,7 +12,7 @@ const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Pr
 
 describe('image réseau', () => {
   /** Une autre valeur valable pour chaque champ. Un texte inconnu ici fait échouer le test : l'ajouter, et vérifier protocol.ts. */
-  const TEXT: Record<string, readonly string[]> = { phase: ['serve', 'rally', 'pause', 'over'], action: ['idle', 'charge', 'swing', 'strike', 'whiff', 'dive', 'getUp', 'body'], kind: ['normal', 'low', 'jump', 'dive'] };
+  const TEXT: Record<string, readonly string[]> = { phase: ['serve', 'rally', 'pause', 'over'], action: ['idle', 'charge', 'swing', 'strike', 'whiff', 'dive', 'getUp', 'body'], kind: ['normal', 'low', 'jump', 'dive', 'elbow', 'shoulder'], shot: ['flat', 'high', 'soft'] };
   const TEAMS = ['winner', 'lastTouchTeam', 'serving', 'half'];
   /** Fixés par la place du joueur, jamais transmis. */
   const FIXED = ['id', 'team'];

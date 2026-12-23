@@ -3,6 +3,10 @@ import type { ModeName } from './config.ts';
 export type Team = 0 | 1;
 export interface Vec3 { x: number; y: number; z: number }
 
+/** Tendue pour attaquer, haute pour passer ou se replacer, amortie pour surprendre un adversaire resté au fond. */
+export type Shot = 'flat' | 'high' | 'soft';
+export const SHOTS: readonly Shot[] = ['flat', 'high', 'soft'];
+
 export interface PlayerInput {
   tick: number;
   moveX: number;
@@ -12,14 +16,17 @@ export interface PlayerInput {
   dive: boolean;
   sprint: boolean;
   callBall: boolean;
+  /** Frappe voulue ; lue tant que `strike` est tenu. */
+  shot: Shot;
 }
 
 export const NO_INPUT: Readonly<PlayerInput> = Object.freeze({
-  tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false,
+  tick: 0, moveX: 0, moveZ: 0, aimYaw: 0, strike: false, dive: false, sprint: false, callBall: false, shot: 'flat',
 });
 
 export type Quality = 'perfect' | 'good' | 'poor' | 'dig';
-export type StrikeKind = 'normal' | 'low' | 'jump' | 'dive';
+/** Partie du corps et posture : la hanche, sauf `elbow` et `shoulder`, réservées aux balles hautes. */
+export type StrikeKind = 'normal' | 'low' | 'jump' | 'dive' | 'elbow' | 'shoulder';
 export type Action = 'idle' | 'charge' | 'swing' | 'strike' | 'whiff' | 'dive' | 'getUp' | 'body';
 
 export interface PlayerState {
@@ -36,6 +43,7 @@ export interface PlayerState {
   /** Ticks restants avant de pouvoir agir. */
   lock: number;
   charge: number;
+  shot: Shot;
   swingTick: number;
   /** Côté du corps qui frappe : 1 droite, -1 gauche. */
   side: 1 | -1;
@@ -79,6 +87,8 @@ export interface MatchState {
   lastTouchPlayer: number;
   lastTouchTick: number;
   lastTouchHip: boolean;
+  /** La dernière frappe était une passe propre : un partenaire qui enchaîne frappe plus fort et plus juste. */
+  setUp: boolean;
   /** Vrai tant que rien n'a touché la balle depuis la dernière frappe à la hanche. */
   direct: boolean;
   lastBounceTick: number;
@@ -90,7 +100,7 @@ export interface MatchState {
 }
 
 export type MatchEvent =
-  | { type: 'strike'; tick: number; player: number; quality: Quality; kind: StrikeKind; charge: number; speed: number; atMacaw: boolean }
+  | { type: 'strike'; tick: number; player: number; quality: Quality; kind: StrikeKind; charge: number; speed: number; atMacaw: boolean; shot: Shot; /** Frappe enchaînée sur une passe propre. */ boosted: boolean }
   | { type: 'whiff'; tick: number; player: number }
   | { type: 'body'; tick: number; player: number; part: string }
   | { type: 'bounce'; tick: number; x: number; z: number; speed: number; count: number }

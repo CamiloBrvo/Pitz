@@ -118,6 +118,8 @@ export class Arbiter {
       if (!p.auto && t - p.heard > AWAY_TICKS) this.release(i, false);
       if (p.auto) {
         p.bot ??= new Bot(i, this.#level, this.#seed * 31 + 7);
+        // Comme en solo, le partenaire d'un humain lui laisse la balle et la lui passe. Les places changent en cours de match.
+        p.bot.generous = this.#pilots.some((q, j) => j !== i && !q.auto && m.state.players[j].team === m.state.players[i].team);
         copyInput(this.#inputs[t % RING][i], p.bot.think(m)); this.#inputs[t % RING][i].tick = t;
         this.#known[t % RING][i] = true; p.last = t;
       } else if (!this.#known[t % RING][i]) this.#assume(i, t, true);
