@@ -80,6 +80,16 @@ describe('vraies connexions', () => {
     expect(Math.abs(b.session!.match.state.tick - game.match.state.tick)).toBeLessThan(15);
   });
 
+  it('exclu pour abus en pleine partie, le client revient à sa place', async () => {
+    const [, b] = await duel(await start()); const game = [...server!.hub.rooms.values()][0].game!; const before = b.session;
+    for (let i = 0; i < 20; i++) b.lobby.send('hello');
+    await new Promise((r) => setTimeout(r, 300)); expect(b.lobby.status).toBe('playing');
+    for (let i = 0; i < 400; i++) b.lobby.send('hello');
+    await until('exclusion', () => b.lobby.status === 'connecting' && game.isAuto(1));
+    await until('retour', () => b.lobby.status === 'playing' && !game.isAuto(1));
+    expect(b.session).toBe(before); expect(b.lobby.error).toBeNull();
+  });
+
   it('la place expire après le délai', async () => {
     const url = await start({ resumeMs: 200 }); const [, b] = await duel(url);
     [...server!.hub.rooms.values()][0].seats[1].client!.kick();

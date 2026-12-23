@@ -134,6 +134,7 @@
   "online.err.idle": "Tu es resté inactif trop longtemps. Rejoins une nouvelle partie.",
   "online.err.replaced": "La partie continue dans un autre onglet.",
   "online.err.connectionLost": "La connexion est perdue. Vérifie ton réseau, puis rejoins une partie.",
+  "online.err.matchRunning": "Un match est en cours dans ce salon. Réessaie quand il sera fini.",
   "msg.hello": "Bonjour",
   "msg.wellPlayed": "Bien joué",
   "msg.thanks": "Merci",

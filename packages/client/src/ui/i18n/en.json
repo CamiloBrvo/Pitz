@@ -134,6 +134,7 @@
   "online.err.idle": "You were inactive for too long. Join a new game.",
   "online.err.replaced": "The game continues in another tab.",
   "online.err.connectionLost": "The connection was lost. Check your network, then join a game.",
+  "online.err.matchRunning": "A match is in progress in this room. Try again when it ends.",
   "msg.hello": "Hello",
   "msg.wellPlayed": "Well played",
   "msg.thanks": "Thanks",

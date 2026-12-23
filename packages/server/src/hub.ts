@@ -89,11 +89,12 @@ export class Client {
     const now = this.#hub.now;
     if (!this.#all.take(now)) { this.fail('rateLimited'); return; }
     if (typeof data !== 'string') { this.#binary(data); return; }
-    if (!this.#control.take(now)) { this.fail('rateLimited'); return; }
     if (data.length > 256) { this.#bad(); return; }
     let m: ClientMessage | null = null;
     try { m = parse(JSON.parse(data)); } catch { /* message illisible */ }
     if (!m) { this.#bad(); return; }
+    // Les messages rapides ont leur propre quota : une touche maintenue ne doit pas coûter la partie.
+    if (m.t !== 'msg' && !this.#control.take(now)) { this.fail('rateLimited'); return; }
     this.#handle(m, now);
   }
 
@@ -120,7 +121,7 @@ export class Client {
       if (name === null) { this.fail('badName'); return; }
       const room = m.t === 'join' ? hub.find(m.code) : m.t === 'host' ? hub.open(m.mode, false) : hub.publicRoom();
       if (!room) { this.fail(m.t === 'join' ? 'roomNotFound' : 'serverFull'); return; }
-      if (!room.enter(this, name)) this.fail('roomFull');
+      if (!room.enter(this, name)) this.fail(room.game && room.humans < room.seats.length ? 'matchRunning' : 'roomFull');
       return;
     }
     const room = this.room;

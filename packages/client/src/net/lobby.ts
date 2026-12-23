@@ -53,6 +53,8 @@ const BROWSER: Env = {
 const PING_MS = 500;
 const RETRY_MS = 1000;
 const CONNECT_MS = 6000;
+/** Refus passagers : la place est encore réservée, on la redemande. */
+const TRANSIENT: readonly ErrorCode[] = ['rateLimited', 'tooManyConnections'];
 
 export class NetLobby implements Lobby {
   status: Lobby['status'] = 'idle';
@@ -197,7 +199,7 @@ export class NetLobby implements Lobby {
       }); break;
       case 'ev': this.#later(() => this.session?.confirm(m.e)); break;
       case 'msg': this.onMessage?.(m.from, m.m); break;
-      case 'err': this.#fail(m.code); break;
+      case 'err': if (this.#token && TRANSIENT.includes(m.code)) this.#closed(); else this.#fail(m.code); break;
     }
   }
 }

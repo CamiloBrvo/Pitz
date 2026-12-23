@@ -19,7 +19,7 @@ export const QUICK_MESSAGES = ['hello', 'wellPlayed', 'thanks', 'sorry', 'mine',
 export type QuickMessage = (typeof QUICK_MESSAGES)[number];
 
 export type ErrorCode =
-  | 'badName' | 'roomNotFound' | 'roomFull' | 'serverFull' | 'tooManyConnections' | 'version' | 'badMessage'
+  | 'badName' | 'roomNotFound' | 'roomFull' | 'matchRunning' | 'serverFull' | 'tooManyConnections' | 'version' | 'badMessage'
   | 'rateLimited' | 'expired' | 'idle' | 'replaced' | 'unreachable' | 'connectionLost';
 
 export interface SeatInfo { name: string; team: Team; bot: boolean; ready: boolean }
