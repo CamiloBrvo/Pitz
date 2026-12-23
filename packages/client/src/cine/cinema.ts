@@ -139,6 +139,10 @@ export class Cinema {
     this.#walkers = new Crowd(this.#host.crowdModels, spots, { x: 0, z: -40 }); this.#host.root.add(this.#walkers.group);
   }
 
+  /** Bande-annonce (tools/trailer.ts) : prête le plateau du menu, puis joue un plan écrit ailleurs. */
+  studio(hour: Hour): Set { this.leave(); this.#host.stage.setAmbience(hour); this.#rise = hour === 'rise'; return this.#menuSet(); }
+  roll(scene: Scene): void { this.#play(scene, 'off'); }
+
   // --- Partie ----------------------------------------------------------------
 
   /** Une partie commence. `again` : même adversaire que la précédente. Renvoie vrai si une entrée est jouée. */

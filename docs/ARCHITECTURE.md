@@ -78,3 +78,7 @@ En ligne, le serveur juge la frappe au tick déclaré par le client, dans une li
 | @gltf-transform/cli | 4.5.1 | MIT |
 
 Versions figées par `package-lock.json`.
+
+## Bande-annonce
+
+`tools/trailer.ts` filme le vrai jeu image par image, à pas fixe : l'horloge de la page (images, minuteries, animations, hasard) n'avance que sur ordre. `tools/trailer-shots.ts` tient le découpage (120 battements par minute, chaque coupe sur un temps) ; `packages/client/src/cine/trailer.ts` tient les plans, la partition et le mixage, et n'entre pas dans la version construite. Les plans de jeu sont de vraies parties entre bots, retrouvées par graine (`find`), avec un score affiché harmonisé d'un extrait à l'autre. Étapes : `film`, `sound`, `cut`.
