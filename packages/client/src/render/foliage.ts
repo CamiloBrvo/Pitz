@@ -3,11 +3,14 @@ import * as THREE from 'three/webgpu';
 import { BRDF_Lambert, Fn, atan, attribute, cameraPosition, cameraViewMatrix, dFdx, dFdy, diffuseColor, float, interleavedGradientNoise, mix, normalLocal, positionGeometry, positionViewDirection, positionWorld, screenCoordinate, smoothstep, texture, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import type { QualityPreset } from '../app/contracts.ts';
 import { REMOTE } from './fx-shadow.ts';
+import { air } from './sky.ts';
 import { gustNode, swayNode } from './wind.ts';
 
 type F = THREE.Node<'float'>; type V3 = THREE.Node<'vec3'>; type V4 = THREE.Node<'vec4'>;
 const { hypot, max, min, sin, PI } = Math;
 
+/** Part du soleil qui traverse la couronne et éclaire ses feuilles à l'ombre. */
+const FILTER = 1.05;
 const matte = (): V3 => BRDF_Lambert({ diffuseColor: diffuseColor.rgb }) as unknown as V3;
 type Ctx = { context: { irradiance: V3; ambientOcclusion: F; reflectedLight: { indirectDiffuse: V3 } } };
 /** Éclairage du feuillage : bord d'ombre large, lumière qui passe à travers le limbe à contre-jour, léger vernis. */
@@ -20,7 +23,10 @@ class LeafLight extends THREE.LightingModel {
     r.directDiffuse.addAssign(c.mul(front.mul(this.#open.mul(0.55).add(0.45)).add(vec3(1.25, 1.12, 0.36).mul(back))).mul(matte()));
     if (this.#gloss) r.directSpecular.addAssign(c.mul(this.#n.dot(d.add(positionViewDirection).normalize()).clamp().pow(18).mul(front).mul(this.#open).mul(this.#gloss).mul(smoothstep(30, 6, positionWorld.sub(cameraPosition).length())).mul(diffuseColor.g.mul(8).min(1.5))));
   }
-  override indirect(b: THREE.NodeBuilder): void { const { irradiance, ambientOcclusion, reflectedLight } = (b as unknown as Ctx).context; reflectedLight.indirectDiffuse.addAssign(irradiance.mul(ambientOcclusion ?? 1).mul(this.#open.mul(0.4).add(this.#thin ? 1.35 : 0.95)).mul(matte())); }
+  override indirect(b: THREE.NodeBuilder): void { const { irradiance, ambientOcclusion, reflectedLight } = (b as unknown as Ctx).context; reflectedLight.indirectDiffuse.addAssign(irradiance.mul(ambientOcclusion ?? 1).mul(this.#open.mul(0.4).add(this.#thin ? 1.35 : 0.95)).mul(matte()));
+    // Dessous des couronnes : le jour filtré par les feuilles du dessus, vert-jaune, plus fort là où le feuillage s'ouvre.
+    if (this.#thin) { const under = smoothstep(0.35, -0.55, this.#n.dot(vec3(0, 1, 0).transformDirection(cameraViewMatrix)) as unknown as F); reflectedLight.indirectDiffuse.addAssign(air.sun.mul(air.sunDir.y.clamp(0, 1)).mul(vec3(0.62, 0.8, 0.26)).mul(under.mul(0.75).add(0.25)).mul(this.#open.mul(0.55).add(0.45)).mul(this.#thin).mul(FILTER).mul(matte())); }
+  }
 }
 class LeafMaterial extends THREE.MeshLambertNodeMaterial {
   model: (() => THREE.LightingModel) | null = null;
@@ -45,7 +51,7 @@ function nearMaterial(src: THREE.MeshStandardMaterial, leaf: boolean, tree: bool
     const p = turnY(positionGeometry.mul(A.w) as unknown as V3, B.x as unknown as F); normalLocal.assign(turnY(normalLocal, B.x as unknown as F)); const w = p.add(A.xyz).toVar(); return w.add(swayNode(w as unknown as V3, c.a as unknown as F, tree ? 0.2 : 0.11));
   })();
   const n = varying(normalLocal).transformDirection(cameraViewMatrix).normalize() as unknown as V3; m.normalNode = n; m.maskNode = seen(varying(B.z) as unknown as F);
-  const tx = texture(src.map!); const o = smoothstep(0.2, 0.95, c.g) as unknown as F; const col = tint(tx.rgb.mul(c.rgb).mul(leaf ? 1.5 : 1.15) as unknown as V3, varying(B.w) as unknown as F, leaf && tree);
+  const tx = texture(src.map!); const o = smoothstep(0.2, 0.95, c.g) as unknown as F; const col = tint(tx.rgb.mul(leaf && tree ? c.rgb.mul(0.8).add(vec3(0.17, 0.2, 0.1)) : c.rgb).mul(leaf ? 1.5 : 1.15) as unknown as V3, varying(B.w) as unknown as F, leaf && tree);
   if (leaf) {
     // Une carte vue par la tranche ne montre que des traits : elle s'efface.
     const flat = dFdx(positionWorld).cross(dFdy(positionWorld)).normalize().dot(cameraPosition.sub(positionWorld).normalize()).abs(); m.colorNode = vec4(col, tx.a.mul(tree ? smoothstep(0.06, 0.34, flat) : smoothstep(0.02, 0.16, flat))); m.alphaTest = 0.4; m.alphaToCoverage = cover; } else m.colorNode = vec4(col.mul(texture(src.normalMap!).xy.sub(0.5).dot(vec2(0.55, 0.9)).add(1)), 1);
@@ -78,7 +84,7 @@ function castShape(): THREE.BufferGeometry {
 /** Distances de relais : premier niveau, deuxième, puis effacement (0 = image de substitution). */
 interface Spec { a: number; b: number; end: number; tree: boolean }
 const TREE = (a: number, b: number): Spec => ({ a, b, end: 0, tree: true }); const LOW = (a: number, b: number, end: number): Spec => ({ a, b, end, tree: false });
-const SPECS = { ceiba: TREE(34, 85), amate: TREE(26, 62), guanacaste: TREE(26, 62), caoba: TREE(26, 62), corozo: TREE(30, 75), coyol: TREE(26, 60), pino: TREE(26, 60), cacao: LOW(16, 45, 170), flor: LOW(18, 50, 190), mata: LOW(13, 34, 150), carbon: LOW(13, 34, 150), helecho: LOW(9, 24, 70), heliconia: LOW(14, 38, 120), milpa: LOW(13, 34, 170), maguey: LOW(12, 32, 100), malanga: LOW(11, 30, 90), bromelia: LOW(8, 20, 50), zacate: LOW(7, 20, 62), pasto: LOW(9, 24, 60), espiga: LOW(11, 28, 95), cempasuchil: LOW(9, 24, 70), liana: LOW(16, 45, 130) } satisfies Record<string, Spec>;
+const SPECS = { ceiba: TREE(34, 85), amate: TREE(26, 62), guanacaste: TREE(26, 62), caoba: TREE(26, 62), corozo: TREE(30, 75), coyol: TREE(26, 60), pino: TREE(26, 60), cacao: LOW(16, 45, 170), flor: LOW(18, 50, 190), mata: LOW(13, 34, 150), carbon: LOW(13, 34, 150), helecho: LOW(9, 24, 70), heliconia: LOW(14, 38, 120), milpa: LOW(13, 34, 170), maguey: LOW(12, 32, 100), malanga: LOW(11, 30, 42), bromelia: LOW(8, 20, 50), zacate: LOW(7, 20, 62), pasto: LOW(9, 24, 60), espiga: LOW(11, 28, 95), cempasuchil: LOW(9, 24, 70), liana: LOW(16, 45, 130) } satisfies Record<string, Spec>;
 export type Plant = keyof typeof SPECS;
 /** Ordre des rangées de la planche lointaine. */
 const FAR: readonly string[] = ['ceiba', 'amate', 'guanacaste', 'caoba', 'corozo', 'coyol', 'pino', 'bosque'];

@@ -59,7 +59,7 @@ export class Landscape {
     const [a, b] = await Promise.all([loadModel('plants.glb'), loadModel('plants_far.glb')]); if (!a || !b || this.#gone) return;
     const f = new Flora(a, b, q); for (const p of this.#near2) f.plant(...p); for (const w of this.#woods) f.wood(...w); f.build(); this.#flora = f; this.group.add(f.group);
   }
-  #tree(k: Plant, x: number, z: number, s = 1, y = this.height(x, z) - 0.12): void { this.#near2.push([k, x, y, z, s, this.#rnd() * 6.283, grain(x, z)]); }
+  #tree(k: Plant, x: number, z: number, s = 1, y = this.height(x, z) - (k === 'pasto' || k === 'cempasuchil' || k === 'espiga' || k === 'zacate' ? 0.035 : 0.12)): void { this.#near2.push([k, x, y, z, s, this.#rnd() * 6.283, grain(x, z)]); }
 
   #rnd(): number { this.#seed = (this.#seed * 16807) % 2147483647; return this.#seed / 2147483647; }
   /** Distance au bord de la zone bâtie, négative dedans. */
@@ -185,8 +185,13 @@ export class Landscape {
     // Bordures fleuries, à portée de vue des joueurs mais hors de l'aire de jeu.
     const beds: [Plant, number, number][] = [['cempasuchil', 0.9, 1.3], ['zacate', 0.8, 1.3], ['pasto', 0.9, 1.3], ['espiga', 0.6, 0.95], ['pasto', 0.9, 1.3], ['helecho', 0.6, 0.9], ['cempasuchil', 0.8, 1.2]];
     for (const s of [-1, 1]) { for (let i = 0; i < 150 * k; i++) { const e = this.#rnd() < 0.5 ? -1 : 1; const x = e * R(8.5, 24); const z = s * R(23.6, 31); const [n, a, b] = beds[floor(this.#rnd() * beds.length)]; put(n, x, z, R(a, b)); } for (let i = 0; i < 7; i++) put(i % 2 ? 'heliconia' : 'maguey', s * R(9.5, 23), (i % 3 ? -1 : 1) * R(24.5, 31), R(0.8, 1.15)); }
-    // Herbe rase en nappes, sauf sur les sentiers battus.
-    for (let i = 0, t = 0; i < 2900 * k && t < 12000; t++) { const a = R(0, 6.283); const q = 22 + 62 * this.#rnd() ** 0.8; const x = mcos(a) * q; const z = msin(a) * q; if (this.#out(x, z) < 0.6 || Math.abs(x) < 3.4 + noise(z * 0.1, 3) * 2 || noise(x * 0.09, z * 0.09) < 0.4 || !clear(x, z)) continue; i++; this.#tree(this.#rnd() < 0.86 ? 'pasto' : this.#rnd() < 0.6 ? 'zacate' : 'cempasuchil', x, z, R(0.85, 1.35)); }
+    // Herbe rase en nappes, sauf sur les sentiers battus. Une touffe sur deux est ramenée au bout des talus, devant les caméras, par un tirage à part : le reste de la vallée garde sa place.
+    let own = 91; const Q = (p: number, q: number): number => { own = (own * 16807) % 2147483647; return p + (own / 2147483647) * (q - p); }; const worn = (x: number, z: number, m: number): boolean => Math.abs(x) < m + noise(z * 0.1, 3) * 2;
+    for (let i = 0, t = 0; i < 2900 * k && t < 12000; t++) {
+      const a = R(0, 6.283); const q = 22 + 62 * this.#rnd() ** 0.8; let x = mcos(a) * q; let z = msin(a) * q; if (this.#out(x, z) < 0.6 || worn(x, z, 3.4) || noise(x * 0.09, z * 0.09) < 0.4 || !clear(x, z)) continue; i++;
+      if (i % 2) for (let n = 0; n < 6; n++) { const u = Q(-26, 26); const v = Q(23.4, 37) * (Q(0, 1) < 0.5 ? -1 : 1); if (worn(u, v, 2.2) || noise(u * 0.09, v * 0.09) < 0.3 || !clear(u, v)) continue; x = u; z = v; break; }
+      this.#tree(this.#rnd() < 0.86 ? 'pasto' : this.#rnd() < 0.6 ? 'zacate' : 'cempasuchil', x, z, R(0.85, 1.35));
+    }
     for (const [x, z] of [[-31, -20], [-34, -14], [-29, -9], [-35, -5], [-30, 1], [-36, 6]]) put('cacao', x, z, R(0.95, 1.25));
     this.#spots.push([-17, -26], [16, -27], [-14, 27], [19, -45], [-30, -8]);
   }
