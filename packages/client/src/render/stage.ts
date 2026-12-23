@@ -10,7 +10,7 @@ import { stepWind } from './wind.ts';
 /** `pixels` : plafond affiché ; `inner` : pixels calculés au départ ; `start` : part de départ ; `most` : part la plus haute de la résolution affichée. */
 interface Preset { post: boolean; ao: boolean; steps: number; pixels: number; inner: number; start: number; most: number }
 const PRESET: Record<QualityPreset, Preset> = {
-  low: { post: false, ao: false, steps: 0, pixels: 2.1e6, inner: 2.1e6, start: 1, most: 1 }, medium: { post: true, ao: true, steps: 10, pixels: 6e6, inner: 1.6e6, start: 0.75, most: 0.8 }, high: { post: true, ao: true, steps: 14, pixels: 8.3e6, inner: 2.75e6, start: 0.9, most: 1 },
+  low: { post: false, ao: false, steps: 0, pixels: 2.1e6, inner: 2.1e6, start: 1, most: 1 }, medium: { post: true, ao: true, steps: 10, pixels: 6e6, inner: 1.45e6, start: 0.7, most: 0.75 }, high: { post: true, ao: true, steps: 14, pixels: 8.3e6, inner: 2.75e6, start: 0.9, most: 1 },
 };
 const QUERY = new URLSearchParams(location.search);
 
@@ -38,14 +38,16 @@ export class Stage {
     this.renderer = renderer; this.camera = camera; this.#settings = settings;
     const s = this.sun; s.castShadow = true; this.#shadow = new SunShadow(s, s.shadow); s.shadow.shadowNode = this.#shadow; s.shadow.autoUpdate = false;
     // WebGL 2 : three surveille chaque programme en cours de préparation. Le supprimer pendant ce temps (changement de lieu) laisserait l'attente sans fin.
-    const gl = (renderer.backend as unknown as { gl?: WebGL2RenderingContext }).gl; if (gl) { const gone = new WeakSet<WebGLProgram>(); const free = gl.deleteProgram.bind(gl); const drop = (p: WebGLProgram | null): void => { if (p) gone.add(p); free(p); }; this.#drop = drop; gl.deleteProgram = (p) => { if (this.#warming && p) this.#doomed.push(p); else drop(p); };
+    const gl = (renderer.backend as unknown as { gl?: WebGL2RenderingContext }).gl; if (gl) { const gone = new WeakSet<WebGLProgram>(); const ask = gl.getProgramParameter.bind(gl); const free = gl.deleteProgram.bind(gl); const asked = new WeakMap<WebGLProgram, number>();
+      // Tant qu'une question « prêt ? » reste sans réponse, la suppression attend : la carte graphique la refuserait.
+      const late = (p: WebGLProgram): void => { if (asked.has(p) && !gl.isContextLost() && !ask(p, 0x91b1)) setTimeout(() => { late(p); }, 400); else free(p); }; const drop = (p: WebGLProgram | null): void => { if (!p || gone.has(p)) return; gone.add(p); late(p); }; this.#drop = drop; gl.deleteProgram = (p) => { if (this.#warming && p) this.#doomed.push(p); else drop(p); };
       // Même cas côté three : l'objet a été libéré avant la fin, il n'y a plus rien à terminer.
       const back = renderer.backend as unknown as { get(o: object): { programGPU?: WebGLProgram }; _completeCompile(o: unknown, p: object): void }; const finish = back._completeCompile; back._completeCompile = (o, p) => { if (back.get(p).programGPU) finish.call(back, o, p); };
       // Demander « ce programme est-il prêt ? » attend la carte graphique. Pour cent programmes à chaque image, la page se bloquait : une réponse négative vaut 150 ms, et 3 ms de questions par image au plus.
-      const ask = gl.getProgramParameter.bind(gl); const asked = new WeakMap<WebGLProgram, number>(); let turn = 0; let spent = 0;
+      let turn = 0; let spent = 0;
       gl.getProgramParameter = (p: WebGLProgram, what: number): unknown => {
         if (gone.has(p)) return true; if (what !== 0x91b1) return ask(p, what); const t = performance.now(); if (t - turn > 14) { turn = t; spent = 0; } if (spent > 3 || t - (asked.get(p) ?? -1e3) < 150) return false;
-        const ok: unknown = ask(p, what); spent += performance.now() - t; if (!ok) asked.set(p, t); return ok;
+        const ok: unknown = ask(p, what); spent += performance.now() - t; if (ok) asked.delete(p); else asked.set(p, t); return ok;
       }; }
     // Un programme demandé en pleine image bloque la page le temps de sa compilation (jusqu'à plusieurs secondes en WebGL 2). Il se prépare plutôt à côté : l'objet apparaît quelques images plus tard.
     // Les images calculées une seule fois (reflets du ciel) et la chaîne d'image hors préparation restent immédiates, sinon elles manqueraient.
@@ -75,7 +77,7 @@ export class Stage {
 
   /** Applique le préréglage courant à la chaîne d'image, unique et gardée. Les cartes d'ombre, elles, vivent aussi longtemps que la scène. */
   rebuild(): void {
-    const p = PRESET[this.#preset]; if (p.post) { const c = (this.#chain ??= new Post(this.renderer, this.scene, this.camera, this.#shadow)); c.u.steps.value = p.steps; c.u.ao.value = p.ao && this.ambientOcclusion ? 1 : 0; this.#post = c; } else { this.#post = null; this.#chain?.rest(); } if (this.#scale) this.#post?.detail(this.#scale); this.#tune();
+    const p = PRESET[this.#preset]; if (p.post) { const c = (this.#chain ??= new Post(this.renderer, this.scene, this.camera, this.#shadow)); c.u.steps.value = p.steps; this.#shadow.every = this.#preset === 'high' ? 2 : 3; c.u.ao.value = p.ao && this.ambientOcclusion ? 1 : 0; this.#post = c; } else { this.#post = null; this.#chain?.rest(); } if (this.#scale) this.#post?.detail(this.#scale); this.#tune();
   }
 
   /** Réglages momentanés d'une scène filmée : mise au point (mètres), flou 0 à 1, exposition (1 = normale), fondu au noir 0 à 1. Absents : normaux. */
@@ -137,10 +139,10 @@ export class Stage {
     if (!n.isNodeMaterial || n.mrtNode) return; const body = (o as THREE.SkinnedMesh).isSkinnedMesh || !!(o as THREE.Mesh).morphTargetInfluences?.length || o.userData.moves === true;
     const move = n.transparent ? veil : body ? live : n.positionNode || (o as THREE.InstancedMesh).isInstancedMesh ? still : null; if (move) { n.mrtNode = move; n.needsUpdate = true; }
   }
-  /** Libère la carte graphique de ce qui a quitté la scène depuis dix secondes (ancien lieu, ancienne qualité, corps d'un match fini). Tout se recrée seul si l'objet revient. */
+  /** Libère la carte graphique de ce qui a quitté la scène depuis dix secondes (ancien lieu, ancienne qualité, corps d'un match fini). Tout se recrée seul si l'objet revient. Une géométrie `userData.shared` prête ses tampons à d'autres : son propriétaire la libère. */
   #sweep(): void {
     const old = performance.now() - 10000; const kept = new Set<THREE.BufferGeometry>(); for (const [o, t] of this.#known) if (t > old) kept.add(o.geometry);
-    for (const [o, t] of this.#known) if (t <= old) { this.#known.delete(o); (o as THREE.Object3D<THREE.Object3DEventMap & { dispose: object }>).dispatchEvent({ type: 'dispose' }); if (!kept.has(o.geometry)) o.geometry.dispose(); }
+    for (const [o, t] of this.#known) if (t <= old) { this.#known.delete(o); (o as THREE.Object3D<THREE.Object3DEventMap & { dispose: object }>).dispatchEvent({ type: 'dispose' }); if (!kept.has(o.geometry) && !o.geometry.userData.shared) o.geometry.dispose(); }
   }
   #arrange(): void { this.#now = performance.now(); if (this.#age++ % 15 === 14) this.#sweep(); const n = this.#remote; this.#remote = 0; for (const c of this.scene.children) if (!(c as THREE.Light).isLight) this.#sort(c, false); if (n !== this.#remote) this.#shadow.refresh(); }
   /** À attendre sous l'écran de chargement : prépare les programmes de tout ce qui est dans la scène, même hors champ, page réactive. L'image est figée pendant ce temps. */

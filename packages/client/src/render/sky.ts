@@ -83,7 +83,9 @@ export function haze(): THREE.Node {
 }
 
 export class Sky {
-  readonly mesh: THREE.Mesh; readonly #ground: THREE.Mesh; #env: THREE.RenderTarget | null = null; readonly #only = new THREE.Scene(); readonly #soil = col();
+  /** Gardé d'une heure à l'autre : le recréer recompilait ses programmes en plein lancement de match (3 s de blocage en WebGL 2). */
+  #maker: THREE.PMREMGenerator | null = null;
+  readonly mesh: THREE.Mesh; readonly #ground: THREE.Mesh; #env: ReturnType<THREE.PMREMGenerator['fromScene']> | null = null; readonly #only = new THREE.Scene(); readonly #soil = col();
 
   constructor() {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, fog: false }); const map = wisps(); const at = (p: V2): THREE.Node<'vec4'> => texture(map, p).level(float(0)) as unknown as THREE.Node<'vec4'>;
@@ -122,7 +124,7 @@ export class Sky {
     const a = (m.az * Math.PI) / 180; const e = (m.el * Math.PI) / 180; air.sunDir.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
     for (const k of ['zenith', 'mid', 'horizon', 'glow', 'cloud', 'shade', 'haze', 'toward', 'away', 'shaft', 'sun'] as const) air[k].value.set(m[k]);
     for (const k of ['glowI', 'cover', 'reach', 'mist', 'shaftI', 'fire', 'rim'] as const) air[k].value = m[k]; air.rimCool.value.set(m.sky).multiplyScalar(m.hemi); this.#soil.value.set(m.ground);
-    this.#only.add(this.mesh, this.#ground); const pm = new THREE.PMREMGenerator(renderer); const old = this.#env; this.#env = pm.fromScene(this.#only, 0.02, 1, 2500); pm.dispose(); old?.dispose();
+    this.#only.add(this.mesh, this.#ground); this.#env = (this.#maker ??= new THREE.PMREMGenerator(renderer)).fromScene(this.#only, 0.02, 1, 2500, { renderTarget: this.#env });
     scene.environment = this.#env.texture; scene.environmentIntensity = m.env; scene.add(this.mesh);
   }
 }

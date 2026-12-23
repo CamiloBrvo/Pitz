@@ -47,13 +47,15 @@ export class SunShadow extends THREE.ShadowBaseNode {
       return lit.mul(mix(float(1), this.valley as unknown as F, smoothstep(226, 185, p.sub(vec3c(0, 0, 20)).length())));
     })() as unknown as THREE.Node;
   }
+  /** Le terrain entier est redessiné une image sur `every` ; le joueur suivi l'est toujours à chaque image. */
+  every = 2;
   /** Changement d'heure ou de décor : la vallée sera redessinée. */
   refresh(): void { this.#stale = 2; }
   /** `reach` : distance du sujet devant la caméra. */
   follow(cam: THREE.Camera, dir: THREE.Vector3, reach: number): void {
     const r = this.#right.set(0, 1, 0).cross(dir).normalize(); const u = this.#up.crossVectors(dir, r); this.#dir.value.copy(dir); const f = cam.getWorldDirection(this.#look); const h = Math.hypot(f.x, f.z) || 1; const k = Math.min(6.2, reach) / h;
     this.near.aim(cam.position.x + f.x * k, 1, cam.position.z + f.z * k, r, u, dir); this.#at.value.copy(this.near.centre);
-    if (this.#tick++ % 2 === 0) this.court.aim(0, 0, 2, r, u, dir); if (this.#stale > 0) { this.#stale--; this.valley.aim(0, 0, 20, r, u, dir); }
+    if (this.#tick++ % this.every === 0) this.court.aim(0, 0, 2, r, u, dir); if (this.#stale > 0) { this.#stale--; this.valley.aim(0, 0, 20, r, u, dir); }
   }
 }
 const vec3c = (x: number, y: number, z: number): THREE.UniformNode<'vec3', THREE.Vector3> => uniform(new THREE.Vector3(x, y, z));

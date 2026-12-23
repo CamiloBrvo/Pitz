@@ -76,7 +76,7 @@ export class App implements AppApi, Host {
 
   /** Corps du niveau de qualité courant. Les motifs d'équipe, eux, sont lus à la création de chaque corps. */
   async #dress(): Promise<void> {
-    const light = this.settings.quality === 'low'; const key = String(light); if (this.#bodyKey === key) return; this.#bodyKey = key;
+    const light = this.settings.quality !== 'high'; const key = String(light); if (this.#bodyKey === key) return; this.#bodyKey = key;
     const made = await loadBodies(light, () => this.settings.teamPatterns); if (this.#bodyKey === key) this.bodies = made ?? greyBodies;
   }
 

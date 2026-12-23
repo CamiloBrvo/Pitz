@@ -57,7 +57,8 @@ async function open(small: boolean): Promise<Kit | null> {
     const H = Math.ceil((people.length * most * FARV) / FARW); const T = new Float32Array(FARW * H * 4);
     fars.forEach((f, p) => { const ix = f.index!; people[p].farAt = p * most; const A = f.attributes; for (let i = 0; i < most; i++) { const v = ix.getX(min(i, ix.count - 1)); const o = (p * most + i) * FARV * 4; const L = A.aLoad; const w = L.getX(v) + L.getY(v) || 1; T.set([A.position.getX(v), A.position.getY(v), A.position.getZ(v), A.uv.getX(v), A.normal.getX(v), A.normal.getY(v), A.normal.getZ(v), A.uv.getY(v), A.aData.getX(v) * 255, A.aData.getY(v) * 255, A.aData.getZ(v) * 255, A.aData.getW(v) * 255, A.aBone.getX(v) * 255, A.aBone.getY(v) * 255, L.getX(v) / w, 0], o); } f.dispose(); });
     const far = new THREE.DataTexture(T, FARW, H, THREE.RGBAFormat, THREE.FloatType); far.minFilter = far.magFilter = THREE.NearestFilter; far.needsUpdate = true;
-    const to = small ? info.px / 2 : info.px; const [motion, col, nrm] = await Promise.all([Motion.bake(people), sheet('crowd_col.avif', info.layers.length, info.cols, info.px, to, true), sheet('crowd_nrm.avif', info.layers.length, info.cols, info.px, to, false)]);
+    // Le relief se contente de la moitié : 80 Mo de moins en mémoire graphique, sans différence à la distance du public.
+    const to = small ? info.px / 2 : info.px; const [motion, col, nrm] = await Promise.all([Motion.bake(people), sheet('crowd_col.avif', info.layers.length, info.cols, info.px, to, true), sheet('crowd_nrm.avif', info.layers.length, info.cols, info.px, info.px / 2, false)]);
     const casts = people.map((p, i): Cast => { const k = trade(p.name).kit; return { name: p.name, tracks: motion.tracks[i], column: i * NB * 2, H: p.frame.H, neck: p.frame.joints[5], seat: p.frame.seat, free: k.l === 'free' && k.r === 'free' }; });
     return { people, casts, motion, col, nrm, far, farCount: most, layers: info.layers, move: info.move ?? 0.03 };
   } catch (e) { console.warn('Public animé absent', e); return null; }
@@ -144,14 +145,15 @@ function materials(k: Kit, data: THREE.DataTexture, cover: boolean): Look {
 class Batch {
   readonly mesh: THREE.Mesh; readonly #a: THREE.InstancedBufferAttribute; readonly #g: THREE.InstancedBufferGeometry; n = 0; readonly tris: number; #sum = -1;
   constructor(g: THREE.BufferGeometry, m: THREE.Material, cap: number, name: string) {
-    const q = (this.#g = new THREE.InstancedBufferGeometry()); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); this.#a = new THREE.InstancedBufferAttribute(new Float32Array(max(1, cap) * 2), 2); this.#a.setUsage(THREE.DynamicDrawUsage); q.setAttribute('who', this.#a); q.instanceCount = 0; this.tris = (g.index?.count ?? g.attributes.position.count) / 3;
+    const q = (this.#g = new THREE.InstancedBufferGeometry()); q.index = g.index; for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); this.#a = new THREE.InstancedBufferAttribute(new Float32Array(max(1, cap) * 2), 2); this.#a.setUsage(THREE.DynamicDrawUsage); q.setAttribute('who', this.#a); q.instanceCount = 0; q.userData.shared = true; this.tris = (g.index?.count ?? g.attributes.position.count) / 3;
     this.mesh = new THREE.Mesh(q, m); this.mesh.name = name; this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = true; this.mesh.visible = false;
   }
   push(i: number, fade: number): void { const a = this.#a.array as Float32Array; a[this.n * 2] = i; a[this.n * 2 + 1] = fade; this.n++; }
   flush(): void {
     this.#g.instanceCount = this.n; this.mesh.visible = this.n > 0; if (!this.n) { this.#sum = -1; return; } let s = this.n; const a = this.#a.array; for (let i = 0; i < this.n * 2; i++) s = (s * 31 + a[i] * 97) % 1e9; if (s === this.#sum) return; this.#sum = s; this.#a.clearUpdateRanges(); this.#a.addUpdateRange(0, this.n * 2); this.#a.needsUpdate = true;
   }
-  dispose(): void { this.#g.index = null; for (const k of Object.keys(this.#g.attributes)) if (k !== 'who') this.#g.deleteAttribute(k); this.#g.dispose(); }
+  /** Les sommets appartiennent au fichier chargé, commun à tous les matchs : seule la liste des places est libérée. La géométrie reste entière, car son programme peut être encore en préparation. */
+  dispose(): void { const g = this.#g; const a = g.attributes; const ix = g.index; g.attributes = { who: this.#a }; g.index = null; g.dispose(); g.attributes = a; g.index = ix; }
 }
 
 /** Relais des niveaux, en mètres pour une focale de 60 degrés. Au-delà du second, niveau lointain. */
@@ -237,7 +239,9 @@ export class Crowd {
     this.#scale += tris > R.budget ? -0.02 : tris < R.budget * 0.85 && this.#scale < 1 ? 0.01 : 0; this.#scale = min(1, max(0.35, this.#scale));
   }
   dispose(): void {
-    this.#dead = true; for (const b of [...this.#near, ...this.#mid]) b.dispose(); this.#far?.dispose(); this.#shade?.dispose(); this.#feet?.dispose(); this.#data?.dispose(); const l = this.#look; if (l) setTimeout(() => { l.near.dispose(); l.far.dispose(); l.shade.dispose(); }, 8000); /* une matière libérée pendant sa compilation fait échouer WebGL 2 */ this.#probe.geometry.dispose(); (this.#probe.material as THREE.Material).dispose(); this.group.removeFromParent();
+    this.#dead = true; this.group.removeFromParent(); const batches = [...this.#near, ...this.#mid, this.#far, this.#shade]; const l = this.#look; const probe = this.#probe;
+    // La mémoire se rend plus tard : vider une géométrie ou une matière pendant que son programme se prépare donne des avertissements, et des erreurs en WebGL 2.
+    setTimeout(() => { for (const b of batches) b?.dispose(); this.#feet?.dispose(); this.#data?.dispose(); l?.near.dispose(); l?.far.dispose(); l?.shade.dispose(); probe.geometry.dispose(); (probe.material as THREE.Material).dispose(); }, 20000);
   }
 }
 
