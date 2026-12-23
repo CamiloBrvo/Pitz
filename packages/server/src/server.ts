@@ -25,7 +25,7 @@ const DIST = fileURLToPath(new URL('../../../dist', import.meta.url));
 const MAX_CLIENTS = 400;
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
-  '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ktx2': 'image/ktx2',
+  '.wasm': 'application/wasm', '.glb': 'model/gltf-binary', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.avif': 'image/avif', '.ktx2': 'image/ktx2',
   '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.woff2': 'font/woff2', '.ico': 'image/x-icon',
 };
 
@@ -37,8 +37,11 @@ async function serve(req: IncomingMessage, res: ServerResponse, root: string | n
     if (!file.startsWith(root + sep)) throw new Error('hors du dossier');
     const info = await stat(file);
     if (!info.isFile()) throw new Error('pas un fichier');
+    // L'empreinte évite de renvoyer un fichier que le navigateur a déjà.
+    const etag = `"${info.size.toString(36)}-${Math.trunc(info.mtimeMs).toString(36)}"`;
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, { etag, 'cache-control': 'no-cache' }); res.end(); return; }
     res.writeHead(200, {
-      'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'content-length': info.size,
+      etag, 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', 'content-length': info.size,
       'cache-control': 'no-cache', 'x-content-type-options': 'nosniff',
     });
     if (req.method === 'HEAD') res.end(); else pipeline(createReadStream(file), res, () => { /* téléchargement interrompu : le fichier est refermé */ });
