@@ -35,7 +35,7 @@ async function masks(id: BodyId, light: boolean): Promise<Pick<Dress, 'mask' | '
 
 /** Corps des joueurs. Les modèles légers servent en qualité basse. */
 export async function loadBodies(light: boolean, patterns: () => boolean): Promise<Bodies | null> {
-  const file = (id: BodyId): string => `${id}${light && id.startsWith('player') ? '_lod1' : ''}.glb`; const ready = new Map<BodyId, THREE.Group>(); const asked = new Map<BodyId, Promise<boolean>>(); const paint = new Map<BodyId, Pick<Dress, 'mask' | 'faceMask'>>();
+  const file = (id: BodyId): string => `${id}${light ? '_lod1' : ''}.glb`; const ready = new Map<BodyId, THREE.Group>(); const asked = new Map<BodyId, Promise<boolean>>(); const paint = new Map<BodyId, Pick<Dress, 'mask' | 'faceMask'>>();
   const get = (id: BodyId): Promise<boolean> => { let p = asked.get(id); if (!p) asked.set(id, (p = load(file(id)).then(async (g) => { if (g) { paint.set(id, await masks(id, light)); ready.set(id, g); } else asked.delete(id); return !!g; }))); return p; };
   await Promise.all([get('player_a'), get('player_b')]);
   if (!ready.size) return null;

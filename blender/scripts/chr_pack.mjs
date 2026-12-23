@@ -10,6 +10,12 @@ await MeshoptEncoder.ready; await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
 const doc = await io.read(src);
 for (const m of doc.getRoot().listMaterials()) { m.setMetallicFactor(0); if (/hair|plume/.test(m.getName())) m.setAlphaMode('MASK').setAlphaCutoff(0.42); }
+// Version légère : la tête réutilise la planche du corps, dont l'occlusion n'est jamais cuite à cet endroit (zéro, visage noir).
+if (/_lod1/.test(dst)) for (const t of doc.getRoot().listTextures()) if (/skin_orm$/.test(t.getName())) {
+  const { data, info } = await sharp(t.getImage()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += info.channels) { const x = data[i], k = Math.min(1, Math.max(0, (x - 12) / 50)); data[i] = Math.round(235 * (1 - k) + x * k); }
+  t.setImage(await sharp(data, { raw: info }).png().toBuffer()).setMimeType('image/png');
+}
 const tc = (pattern, max, quality) => textureCompress({ encoder: sharp, targetFormat: 'webp', resize: [Math.min(S, max), Math.min(S, max)], pattern, quality, effort: 6 });
 await doc.transform(
   dedup({ propertyTypes: ['Accessor', 'Texture', 'Material'] }), prune({ keepAttributes: true, keepLeaves: true }), weld(),
