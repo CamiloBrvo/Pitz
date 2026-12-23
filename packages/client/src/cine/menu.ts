@@ -12,7 +12,7 @@ const LOOP = GAZE.reduce((n, g) => n + g[0], 0);
 
 export const menuScene = (fade: number): SceneMaker => (s, end) => {
   const eyes = { x: -1.45, y: 0.95, z: 3.3 }; let last = 0;
-  const frame = rail([[-0.9, 1.2, 1.75], [-1.2, 1.32, 2.08]], [[-0.96, 1.56, 5.2], [-1.13, 1.5, 5.2]], { fov: [45, 47], blur: 0.22, focus: [2.2, 1.85] });
+  const frame = rail([[-0.9, 1.2, 1.75], [-1.2, 1.32, 2.08]], [[-0.96, 1.56, 5.2], [-1.13, 1.5, 5.2]], { fov: [45, 47], blur: 0.45, focus: [2.2, 1.85] });
   const move: Move = (v, u, t) => {
     frame(v, u, t); v.x += Math.sin(t * 0.17) * 0.05; v.y += Math.sin(t * 0.23 + 1) * 0.02;
     const dt = Math.max(0, Math.min(0.1, t - last)); last = t; let k = (t + 1) % LOOP; let i = 0; while (k > GAZE[i][0]) k -= GAZE[i++][0];
