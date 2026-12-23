@@ -168,7 +168,10 @@ export class App implements AppApi, Host {
     s.beforeStep = (m) => tuto.beforeStep(m); tuto.start(s.match); return s;
   }
 
-  quit(): void { this.#clear(); this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); }
+  quit(): void {
+    this.#clear(); if (this.#venue !== 'copan') { this.#want = 'copan'; void this.scenery.loadNear('copan', this.settings.quality).then(() => { if (this.#want === 'copan') this.#seat('copan'); }); }
+    this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu();
+  }
   pause(paused: boolean): void {
     if (!this.session) return;
     if (!this.session.online) { this.session.paused = paused; this.stage.idle = paused; }
