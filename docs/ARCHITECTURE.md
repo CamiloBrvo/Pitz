@@ -59,6 +59,7 @@ En ligne, le serveur juge la frappe au tick déclaré par le client, dans une li
 - `FollowCamera` suit la course (pas le bassin) par des ressorts à amortissement critique, avec une légère avance ; la souris agit à l'image suivante. `push` donne du poids à une frappe, `shake` est réservé à l'ara.
 - `FollowCamera.blend` et `arrive` raccordent les plans au jeu. Au-delà de 9 m, la coupe est franche.
 - Réglage `cinematics` : `full`, `short`, `off`. Mouvements réduits : plans fixes, entrées brèves.
+- Accueil : en qualité Élevée, `hero_hd.glb` remplace `player_a` pour le seul héros de l'affiche s'il existe. Il arrive sous l'image de chargement et sa mémoire est rendue au départ d'un match. `?plan=proche` le cadre à la taille.
 - Adresse : `?cine=0` coupe tout, `?cine=full` force tout, `?cine=menu|opening|entrance|short|point|matchpoint|macaw|victory|defeat` montre une scène, avec `&amb=noon`, `&venue=village`, `&mode=duel`, `&rival=`. `?auto` coupe les scènes, sauf avec `cine=full`.
 
 ## Réseau
