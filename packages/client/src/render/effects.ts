@@ -1,12 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, positionLocal, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
+import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
 import { ALLEY_X, ALLEY_Z, SLOPE_ANGLE, SLOPE_X, slopeHeight } from '@pitz/game-core';
 import { hits, steps } from './actors.ts';
 import { carry } from './performance.ts';
 import { DT, PHYSICS, Path, halfAt, type GameSessionLike } from './session-like.ts';
 import type { Settings } from '../app/contracts.ts';
 
-const N = 260; const UP = new THREE.Vector3(0, 1, 0);
+const N = 260; const CHIPS = 48;
 /** Prochain point de chute prévu, lu par la caméra. Une seule partie à la fois. */
 export const landing = { x: 0, z: 0, t: 0, known: false };
 
@@ -14,26 +14,34 @@ export const landing = { x: 0, z: 0, t: 0, known: false };
 class Dust {
   readonly mesh: THREE.InstancedMesh;
   readonly #vel = new Float32Array(N * 3); readonly #pos = new Float32Array(N * 3); readonly #age = new Float32Array(N).fill(9); readonly #life = new Float32Array(N).fill(1); readonly #size = new Float32Array(N);
-  readonly #fade: THREE.InstancedBufferAttribute; readonly #tint: THREE.InstancedBufferAttribute;
+  readonly #fade: THREE.InstancedBufferAttribute; readonly #tint: THREE.InstancedBufferAttribute; readonly #tone: THREE.InstancedBufferAttribute;
+  readonly chips = new Chips();
   #n = 0; readonly #m = new THREE.Matrix4(); readonly #s = new THREE.Vector3(); readonly #p = new THREE.Vector3();
   constructor() {
     const g = new THREE.PlaneGeometry(1, 1);
     this.#fade = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); this.#fade.setUsage(THREE.DynamicDrawUsage); g.setAttribute('fade', this.#fade);
     this.#tint = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); this.#tint.setUsage(THREE.DynamicDrawUsage); g.setAttribute('tint', this.#tint);
+    this.#tone = new THREE.InstancedBufferAttribute(new Float32Array(N), 1); this.#tone.setUsage(THREE.DynamicDrawUsage); g.setAttribute('tone', this.#tone);
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
     const d = length(uv().sub(0.5)).mul(2);
     const gold = attribute<'float'>('tint', 'float');
-    // Poussière mate et floue, ou éclat doré plus net pour une frappe parfaite.
-    m.colorNode = mix(color(0xd9bd94), color(0xff9a1f).mul(1.5), gold); m.opacityNode = smoothstep(1, mix(float(0.1), float(0.65), gold), d).mul(attribute<'float'>('fade', 'float')).mul(mix(float(0.42), float(0.95), gold));
+    // Bouffée de stuc : contour bosselé, dessus au soleil, dessous dans l'ombre. Sans cela, elle se confond avec le sol. Rouge sur les pentes peintes. Éclat doré net pour une frappe parfaite.
+    const at = uv().sub(0.5); const an = atan(at.y, at.x); const seed = float(instanceIndex).mul(2.399); const bump = sin(an.mul(3).add(seed)).mul(0.13).add(sin(an.mul(5).sub(seed.mul(1.7))).mul(0.08)); const e = mix(d.add(bump), d, gold); const lit = smoothstep(-0.32, 0.3, at.y.add(at.x.mul(0.35)).add(sin(an.mul(4).add(seed)).mul(0.05)));
+    const stucco = mix(color(0x9a7f5a), color(0xf2e4c6), lit); const paint = mix(color(0x9a5a40), color(0xf0cdb0), lit); const tone = attribute<'float'>('tone', 'float');
+    m.colorNode = mix(mix(stucco, paint, tone), color(0xff9a1f).mul(1.5), gold); m.opacityNode = smoothstep(0.98, mix(float(0.18), float(0.65), gold), e).mul(attribute<'float'>('fade', 'float')).mul(mix(float(0.5), float(0.95), gold));
     this.mesh = new THREE.InstancedMesh(g, m, N); this.mesh.frustumCulled = false; this.mesh.renderOrder = 3;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.#s.setScalar(0); for (let i = 0; i < N; i++) this.mesh.setMatrixAt(i, this.#m.makeScale(0, 0, 0));
   }
   burst(x: number, y: number, z: number, n: number, speed: number, size: number, gold = 0): void {
+    // Choc au sol ou sur une pente : la poussière part à ras de la surface, et le stuc s'écaille si le coup est fort.
+    const ax = Math.abs(x); const slope = ax > ALLEY_X && ax < SLOPE_X && Math.abs(z) < ALLEY_Z; const flat = gold === 0 && (y < 0.12 || slope); const tone = slope ? 1 : 0; if (flat && n >= 9 && speed > 0.8) this.chips.throw(x, y, z, Math.min(9, 2 + Math.round((n - 8) * 0.5)), 1.1 + speed * 0.8, slope ? -Math.sign(x) : 0, tone);
+    // Sur la peinture rouge, une bouffée ordinaire disparaît.
+    if (flat && slope) { n = Math.round(n * 1.7); size *= 1.35; }
     for (let i = 0; i < n; i++) {
       const k = this.#n; this.#n = (k + 1) % N; const a = Math.random() * 6.283; const r = speed * (0.3 + Math.random() * 0.7); const j = k * 3;
-      this.#pos[j] = x; this.#pos[j + 1] = y; this.#pos[j + 2] = z;
-      this.#vel[j] = Math.cos(a) * r; this.#vel[j + 1] = Math.random() * speed * 0.55; this.#vel[j + 2] = Math.sin(a) * r;
+      const o = flat ? size * 0.35 : 0; this.#pos[j] = x + Math.cos(a) * o; this.#pos[j + 1] = y; this.#pos[j + 2] = z + Math.sin(a) * o; this.#tone.array[k] = tone;
+      this.#vel[j] = Math.cos(a) * r; this.#vel[j + 1] = Math.random() * speed * (flat ? 0.32 : 0.55); this.#vel[j + 2] = Math.sin(a) * r;
       this.#age[k] = 0; this.#life[k] = 0.45 + Math.random() * 0.75; this.#size[k] = size * (0.6 + Math.random() * 0.8); this.#tint.array[k] = gold; if (gold > 0) { this.#life[k] *= 0.6; this.#vel[j + 1] = (Math.random() - 0.3) * speed; }
     }
   }
@@ -46,7 +54,35 @@ class Dust {
       this.#fade.array[i] = (1 - u) * (1 - u); this.#s.setScalar(this.#size[i] * (this.#tint.array[i] > 0 ? 1.1 - u * 0.7 : 0.5 + u * 1.7));
       this.mesh.setMatrixAt(i, this.#m.compose(this.#p.fromArray(this.#pos, j), cam.quaternion, this.#s));
     }
-    this.mesh.instanceMatrix.needsUpdate = true; this.#fade.needsUpdate = true; this.#tint.needsUpdate = true;
+    this.mesh.instanceMatrix.needsUpdate = true; this.#fade.needsUpdate = true; this.#tint.needsUpdate = true; this.#tone.needsUpdate = true; this.chips.update(dt);
+  }
+}
+
+/** Écailles de stuc arrachées par la balle : peu nombreuses, minuscules, vite retombées. Un seul maillage, toujours présent. */
+class Chips {
+  readonly mesh: THREE.InstancedMesh; readonly #v = new Float32Array(CHIPS * 3); readonly #p = new Float32Array(CHIPS * 3); readonly #age = new Float32Array(CHIPS).fill(9); readonly #size = new Float32Array(CHIPS); readonly #low = new Float32Array(CHIPS); #n = 0;
+  readonly #m = new THREE.Matrix4(); readonly #q = new THREE.Quaternion(); readonly #ax = new THREE.Vector3(); readonly #at = new THREE.Vector3(); readonly #s = new THREE.Vector3(); readonly #c = [new THREE.Color(0xe2cfa6), new THREE.Color(0xb5553a)] as const;
+  constructor() {
+    this.mesh = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1), new THREE.MeshStandardNodeMaterial({ roughness: 0.95, flatShading: true }), CHIPS); this.mesh.name = 'FX_ecailles'; this.mesh.frustumCulled = false; this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.#m.makeScale(0, 0, 0); for (let i = 0; i < CHIPS; i++) { this.mesh.setMatrixAt(i, this.#m); this.mesh.setColorAt(i, this.#c[0]); } this.mesh.instanceColor!.setUsage(THREE.DynamicDrawUsage);
+  }
+  throw(x: number, y: number, z: number, n: number, speed: number, side: number, tone: number): void {
+    for (let i = 0; i < n; i++) {
+      const k = this.#n; this.#n = (k + 1) % CHIPS; const j = k * 3; const a = Math.random() * 6.283; const h = speed * (0.35 + Math.random() * 0.65); this.#p[j] = x; this.#p[j + 1] = y; this.#p[j + 2] = z; this.#v[j] = Math.cos(a) * h + side * speed * 0.6; this.#v[j + 1] = speed * (0.6 + Math.random() * 0.9); this.#v[j + 2] = Math.sin(a) * h;
+      this.#age[k] = 0; this.#size[k] = 0.007 + Math.random() * 0.013; this.#low[k] = 0; this.mesh.setColorAt(k, this.#c[tone === 1 && Math.random() < 0.6 ? 1 : 0]);
+    }
+    this.mesh.instanceColor!.needsUpdate = true;
+  }
+  update(dt: number): void {
+    let any = false;
+    for (let i = 0; i < CHIPS; i++) {
+      if (this.#age[i] >= 1) { if (this.#low[i] >= 0) { this.#low[i] = -1; this.mesh.setMatrixAt(i, this.#m.makeScale(0, 0, 0)); any = true; } continue; } any = true;
+      const u = (this.#age[i] += dt / 0.9); const j = i * 3; this.#v[j + 1] -= 9.8 * dt; for (let c = 0; c < 3; c++) this.#p[j + c] += this.#v[j + c] * dt;
+      const ax = Math.abs(this.#p[j]); const g = 0.008 + (ax > ALLEY_X && Math.abs(this.#p[j + 2]) < ALLEY_Z ? slopeHeight(Math.min(ax, SLOPE_X)) : 0); if (this.#p[j + 1] < g) { this.#p[j + 1] = g; this.#v[j + 1] *= -0.32; this.#v[j] *= 0.5; this.#v[j + 2] *= 0.5; }
+      const s = this.#size[i] * Math.min(1, (1 - u) * 5); this.#q.setFromAxisAngle(this.#ax.set(this.#v[j + 2] + 0.01, 0.4, -this.#v[j]).normalize(), i + u * 14 * (1 - u * 0.5));
+      this.mesh.setMatrixAt(i, this.#m.compose(this.#at.fromArray(this.#p, j), this.#q, this.#s.set(s, s * 0.45, s)));
+    }
+    if (any) this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -56,13 +92,14 @@ class Flash {
   constructor() {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false }); const p = uv().sub(0.5).mul(2); const r = length(p); const a = atan(p.y, p.x).add(this.#turn);
     const u = this.#age; const out = float(1).sub(float(1).sub(u).pow(3)); const fade = float(1).sub(u).pow(1.4);
-    const edge = r.sub(out.mul(0.5).add(0.06)).abs(); const thin = float(0.05).sub(u.mul(0.036));
-    const ring = smoothstep(thin, thin.mul(0.35), edge);
+    const edge = r.sub(out.mul(0.5).add(0.06)).abs(); const thin = float(0.05).sub(u.mul(0.03));
+    // Onde de choc : trait fin, plus marqué d'un côté, au bord extérieur net et à l'intérieur fondu.
+    const ring = smoothstep(thin, 0, edge).pow(1.7).mul(sin(a.add(1.1)).mul(0.3).add(0.7));
     // Gerbe : traits inégaux, tous hors de l'anneau, qui s'effilent en s'éloignant.
     const uneven = sin(a.mul(3).add(0.8)).mul(0.14).add(sin(a.mul(5)).mul(0.1)).add(0.84); const tip = out.mul(uneven); const root = out.mul(0.56).add(0.08); const along = r.sub(root).div(tip.sub(root).max(0.02));
-    const rays = smoothstep(along.mul(0.09).add(0.86), 0.985, cos(a.mul(6)).abs()).mul(smoothstep(0, 0.08, along)).mul(smoothstep(1, 0.75, along));
-    const core = smoothstep(0.2, 0.04, r).mul(smoothstep(0.22, 0, u)).mul(0.8);
-    const broken = ring.mul(smoothstep(-0.1, 0.25, cos(a.mul(3))));
+    const rays = smoothstep(along.mul(0.05).add(0.945), 1, cos(a.mul(4.5)).abs()).mul(smoothstep(0, 0.08, along)).mul(smoothstep(1, 0.75, along));
+    const core = smoothstep(0.3, 0, r).pow(2).mul(smoothstep(0.2, 0, u)).mul(0.5);
+    const broken = smoothstep(thin.mul(1.25), thin.mul(0.3), edge).mul(smoothstep(-0.1, 0.25, cos(a.mul(3))));
     const lobes = sin(a.mul(5)).mul(0.08).add(sin(a.mul(3).add(1.7)).mul(0.1)); const puff = smoothstep(out.mul(0.75).add(lobes).add(0.12), out.mul(0.2), r).mul(0.6);
     m.colorNode = mix(mix(color(0xff9a1f).mul(1.5), color(0xfff4dc), this.#good), color(0x8d7355), this.#poor);
     m.opacityNode = max(ring.add(rays).add(core).min(1).mul(this.#perfect), max(broken.mul(0.9).add(core.mul(0.35)).mul(this.#good), puff.mul(this.#poor))).mul(fade);
@@ -70,10 +107,10 @@ class Flash {
   }
   fire(x: number, y: number, z: number, q: string): void {
     this.#x = x; this.#y = y; this.#z = z; this.#age.value = 0; this.#turn.value = Math.random() * 6; this.#perfect.value = q === 'perfect' ? 1 : 0; this.#good.value = q === 'good' || q === 'dig' ? 1 : 0; this.#poor.value = q === 'poor' ? 1 : 0;
-    this.mesh.scale.setScalar(q === 'perfect' ? 2.3 : q === 'good' ? 1.9 : q === 'dig' ? 1.5 : 1.1); this.mesh.visible = true;
+    this.mesh.scale.setScalar(q === 'perfect' ? 1.7 : q === 'good' ? 1.45 : q === 'dig' ? 1.1 : 0.95); this.mesh.visible = true;
   }
   update(dt: number, cam: THREE.Camera): void {
-    if (!this.mesh.visible) return; this.#age.value += dt / (this.#perfect.value > 0 ? 0.36 : 0.28); if (this.#age.value >= 1) { this.mesh.visible = false; return; }
+    if (!this.mesh.visible) return; this.#age.value += dt / (this.#perfect.value > 0 ? 0.3 : 0.24); if (this.#age.value >= 1) { this.mesh.visible = false; return; }
     // Devant le corps, tourné vers la caméra.
     const p = this.mesh.position.set(this.#x, this.#y, this.#z); const c = cam.position; const d = Math.max(0.5, p.distanceTo(c)); p.lerp(c, Math.min(0.4, 0.4 / d)); this.mesh.quaternion.copy(cam.quaternion);
   }
@@ -87,9 +124,9 @@ export class Effects {
   readonly #mk = uniform(0); readonly #timing = uniform(0); readonly #shadowK = uniform(1); readonly #macawK = uniform(0);
   readonly #slope: THREE.Mesh; readonly #slopeK = uniform(0); #slopeOn = false; readonly #flash = [new Flash(), new Flash(), new Flash()]; #hits = hits.count; #steps = steps.count; #heat = 0; readonly #heatU = uniform(0); #slide = 0;
   readonly #path = new Path(220); #next = 0;
-  readonly #trail: THREE.InstancedMesh; readonly #hist = new Float32Array(14 * 3); #ti = 0; readonly #trailK = uniform(0);
-  readonly #m = new THREE.Matrix4(); readonly #spin = new THREE.Quaternion(); readonly #ax = new THREE.Vector3();
-  readonly #lay = new THREE.Quaternion(); readonly #at = new THREE.Vector3(); readonly #sc = new THREE.Vector3();
+  readonly #trail: THREE.Mesh; readonly #ribbon = new THREE.BufferAttribute(new Float32Array(14 * 6), 3); readonly #hist = new Float32Array(14 * 3); #ti = 0; readonly #trailK = uniform(0);
+  readonly #spin = new THREE.Quaternion(); readonly #ax = new THREE.Vector3();
+  readonly #sc = new THREE.Vector3();
   readonly #goal = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 40), new THREE.MeshBasicNodeMaterial({ color: 0x7fe0c0 }));
   readonly land = { x: 0, z: 0, t: 0, on: false };
 
@@ -114,10 +151,12 @@ export class Effects {
     const om = new THREE.MeshBasicNodeMaterial({ color: 0xfff3d8, side: THREE.BackSide }); this.#outline = new THREE.Mesh(new THREE.SphereGeometry(PHYSICS.ball.radius * 1.22, 20, 14), om); this.ball.add(this.#outline);
     const am = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: false }); am.colorNode = color(0xffd98a); am.opacityNode = smoothstep(0.1, 0.02, r.sub(0.8).abs()).mul(this.#macawK);
     this.#macaw = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), am); this.#macaw.renderOrder = 5;
-    const tm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }); tm.positionNode = positionLocal; tm.colorNode = mix(vec3(0.95, 0.82, 0.62), vec3(1.7, 1.05, 0.32), this.#heatU); tm.opacityNode = float(instanceIndex).add(1).div(14).pow(1.5).mul(smoothstep(13.5, 10.5, float(instanceIndex))).mul(this.#trailK);
-    this.#trail = new THREE.InstancedMesh(new THREE.SphereGeometry(0.1, 10, 8), tm, 14); this.#trail.frustumCulled = false; this.#trail.renderOrder = 2;
+    // Traînée : un seul ruban tourné vers la caméra, effilé vers l'arrière, fondu sur ses bords. Il s'arrête avant la balle et ne la couvre jamais.
+    const tm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide }); const along = uv().x; const edge = smoothstep(1, 0.25, uv().y.sub(0.5).abs().mul(2)); tm.colorNode = mix(vec3(0.95, 0.82, 0.62), vec3(1.7, 1.05, 0.32), this.#heatU); tm.opacityNode = along.pow(1.6).mul(smoothstep(1, 0.86, along)).mul(edge).mul(this.#trailK).mul(1.5).min(1);
+    const tg = new THREE.BufferGeometry(); const tuv = new Float32Array(14 * 4); const ti: number[] = []; for (let k = 0; k < 14; k++) { tuv[k * 4] = tuv[k * 4 + 2] = k / 13; tuv[k * 4 + 3] = 1; if (k < 13) ti.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2); }
+    tg.setAttribute('position', this.#ribbon); tg.setAttribute('uv', new THREE.BufferAttribute(tuv, 2)); tg.setIndex(ti); this.#ribbon.setUsage(THREE.DynamicDrawUsage); this.#trail = new THREE.Mesh(tg, tm); this.#trail.name = 'FX_trainee'; this.#trail.frustumCulled = false; this.#trail.renderOrder = 2;
     this.#goal.visible = false;
-    this.group.add(this.#goal, this.ball, this.#shadow, this.#marker, this.#ring, this.#slope, this.#macaw, this.#trail, this.dust.mesh); for (const f of this.#flash) this.group.add(f.mesh);
+    this.group.add(this.#goal, this.ball, this.#shadow, this.#marker, this.#ring, this.#slope, this.#macaw, this.#trail, this.dust.mesh, this.dust.chips.mesh); for (const f of this.#flash) this.group.add(f.mesh);
   }
 
   /** Repère du didacticiel : à plat au sol, face à l'allée en hauteur. */
@@ -156,15 +195,19 @@ export class Effects {
     const v = Math.hypot(b.vx, b.vy, b.vz); this.#trailK.value += (Math.min(0.34, Math.max(0, (v - 8) * 0.05)) + this.#heat * 0.4 - this.#trailK.value) * Math.min(1, dt * 8);
     this.#ti += dt; if (this.#ti > 1 / 90) { this.#ti = 0; if ((ball.x - this.#hist[39]) ** 2 + (ball.z - this.#hist[41]) ** 2 > 4) for (let i = 0; i < 14; i++) { this.#hist[i * 3] = ball.x; this.#hist[i * 3 + 1] = ball.y; this.#hist[i * 3 + 2] = ball.z; }
       this.#hist.copyWithin(0, 3); this.#hist[39] = ball.x; this.#hist[40] = ball.y; this.#hist[41] = ball.z;
-      for (let i = 0; i < 14; i++) { const k = 0.2 + i * 0.055; this.#bead(i, k); } this.#trail.instanceMatrix.needsUpdate = true; }
+    }
+    this.#band(ball, cam);
     this.dust.update(dt, cam);
   }
 
-  /** Grain de traînée étiré jusqu'au suivant : un trait continu, pas un chapelet. */
-  #bead(i: number, k: number): void {
-    const h = this.#hist; const j = i * 3; const n = Math.min(13, i + 1) * 3; const d = this.#ax.set(h[n] - h[j], h[n + 1] - h[j + 1], h[n + 2] - h[j + 2]); const l = d.length();
-    const long = Math.max(k, l * 7.5); if (l > 1e-4) this.#lay.setFromUnitVectors(UP, d.divideScalar(l)); else this.#lay.identity();
-    this.#trail.setMatrixAt(i, this.#m.compose(this.#at.set(h[j], h[j + 1], h[j + 2]), this.#lay, this.#sc.set(k, long, k)));
+  /** Bords du ruban, d'un point de passage au suivant. Le dernier point est la balle elle-même : aucun retard d'une image. */
+  #band(ball: THREE.Vector3, cam: THREE.Camera): void {
+    const h = this.#hist; h[39] = ball.x; h[40] = ball.y; h[41] = ball.z; const o = this.#ribbon.array as Float32Array;
+    for (let i = 0; i < 14; i++) {
+      const j = i * 3; const n = Math.min(13, i + 1) * 3; const q = Math.max(0, i - 1) * 3; const d = this.#ax.set(h[n] - h[q], h[n + 1] - h[q + 1], h[n + 2] - h[q + 2]); const c = this.#sc.copy(cam.position); c.x -= h[j]; c.y -= h[j + 1]; c.z -= h[j + 2]; d.cross(c); const l = d.length(); const w = 0.015 + 0.075 * (i / 13); if (l > 1e-5) d.multiplyScalar(w / l); else d.set(0, 0, 0);
+      const k = i * 6; o[k] = h[j] + d.x; o[k + 1] = h[j + 1] + d.y; o[k + 2] = h[j + 2] + d.z; o[k + 3] = h[j] - d.x; o[k + 4] = h[j + 1] - d.y; o[k + 5] = h[j + 2] - d.z;
+    }
+    this.#ribbon.needsUpdate = true;
   }
 
   /** Premier choc sur une pente avant le sol, d'après la trajectoire déjà calculée. */
@@ -182,7 +225,7 @@ export class Effects {
     const d = this.dust; this.#hits = Math.max(this.#hits, hits.count - 3); this.#steps = Math.max(this.#steps, steps.count - 8);
     for (; this.#hits < hits.count; this.#hits++) {
       const h = hits.ring[this.#hits % hits.ring.length]; this.#flash[this.#hits % 3].fire(h.x, h.y, h.z, h.quality); this.#heat = h.quality === 'perfect' ? 1 : 0;
-      if (h.quality === 'perfect') { d.burst(h.x, h.y, h.z, 22, 5.2, 0.075, 1); d.burst(h.x, 0.05, h.z, 12, 2.6, 0.32); }
+      if (h.quality === 'perfect') { d.burst(h.x, h.y, h.z, 20, 4.6, 0.042, 1); d.burst(h.x, 0.05, h.z, 12, 2.6, 0.32); }
       else if (h.quality === 'good') d.burst(h.x, h.y, h.z, 6, 2.6, 0.1);
       else if (h.quality === 'poor') d.burst(h.x, h.y - 0.05, h.z, 9, 0.8, 0.3);
     }

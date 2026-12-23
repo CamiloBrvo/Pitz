@@ -33,6 +33,7 @@ class Chain {
   /** Prochaine image : la chaîne repart de son équilibre, sans rien garder de l'image précédente. */
   settle(): void { this.#ready = false; }
 
+  #h = STEP;
   update(dt: number, time: number): void {
     const n = this.#bones.length; const p = this.#p; const o = this.#o; const t = this.#t; const s = this.#spec;
     // Forme au repos, portée par le corps.
@@ -45,9 +46,11 @@ class Chain {
     const calm = this.#calm > 0; if (calm) this.#calm--;
     const steps = calm ? 90 : Math.min(4, Math.max(1, Math.round(dt / STEP))); const h = calm ? STEP : dt / steps;
     if (h > 0) {
+      // L'élan est gardé en déplacement par pas : au ralenti, le pas raccourcit et l'élan avec lui, sinon le tissu bondit.
+      const same = Math.min(4, h / this.#h); this.#h = h;
       was.copy(p[0]); // attache à l'image précédente, dans un vecteur à elle : `a` sert aussi aux collisions
       for (let k = 1; k <= steps; k++) {
-        p[0].lerpVectors(was, t[0], k / steps); const keep = Math.exp(-s.drag * h); windAt(p[0].x, p[0].z, heure, gust); const force = Math.hypot(gust.x, gust.z); w.set(gust.x, force * 0.15, gust.z).multiplyScalar(s.wind);
+        p[0].lerpVectors(was, t[0], k / steps); const keep = Math.exp(-s.drag * h) * (k === 1 ? same : 1); windAt(p[0].x, p[0].z, heure, gust); const force = Math.hypot(gust.x, gust.z); w.set(gust.x, force * 0.15, gust.z).multiplyScalar(s.wind);
         for (let i = 1; i <= n; i++) {
           const x = p[i]; b.copy(x); x.x += (x.x - o[i].x) * keep + (w.x + Math.sin(time * 6 + i * 1.3 + this.#phase) * s.wind * force * 0.35) * h * h; x.y += (x.y - o[i].y) * keep + (w.y - G * s.weight) * h * h; x.z += (x.z - o[i].z) * keep + w.z * h * h; o[i].copy(b);
           // Rappel vers le repos, plus ferme près de l'attache.

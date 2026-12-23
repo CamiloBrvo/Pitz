@@ -6,7 +6,6 @@
 import * as THREE from 'three/webgpu';
 import { PHYSICS } from '@pitz/game-core';
 
-const R = PHYSICS.ball.radius;
 /** Jeu laissé entre la peau et la balle : la peau pliée s'écarte un peu de ses os. */
 const GAP = 0.002;
 const NAMES = ['index', 'middle', 'ring', 'pinky', 'thumb'] as const;
@@ -20,8 +19,12 @@ export interface HandGrip {
   tight: Map<THREE.Object3D, THREE.Quaternion>; loose: Map<THREE.Object3D, THREE.Quaternion>;
 }
 
-/** `axis` : axe de flexion local de chaque phalange. */
-export function solveGrip(model: THREE.Object3D, s: 'l' | 'r', axis: Map<THREE.Object3D, THREE.Vector3>): HandGrip | null {
+/** Sphère sur laquelle se moule une main posée à plat : un dos large, presque plat. */
+export const BACK = 1.2;
+
+/** `axis` : axe de flexion local de chaque phalange. `R` : rayon de ce que la main épouse. */
+export function solveGrip(model: THREE.Object3D, s: 'l' | 'r', axis: Map<THREE.Object3D, THREE.Vector3>, R: number = PHYSICS.ball.radius): HandGrip | null {
+  const flat = R > 0.2;
   const bone = (n: string): THREE.Object3D | null => model.getObjectByName(n) ?? null; const hand = bone(`hand_${s}`); const ix = bone(`index_01_${s}`); const pk = bone(`pinky_01_${s}`); const md = bone(`middle_01_${s}`); if (!hand || !ix || !pk || !md) return null;
   model.updateMatrixWorld(true); const inv = model.matrixWorld.clone().invert(); const at = (o: THREE.Object3D): THREE.Vector3 => o.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
   const w = at(hand); const along = at(md).sub(w).normalize(); const across = at(ix).sub(at(pk)).multiplyScalar(s === 'l' ? -1 : 1); across.addScaledVector(along, -across.dot(along)).normalize(); const normal = across.clone().cross(along).normalize();
@@ -36,10 +39,10 @@ export function solveGrip(model: THREE.Object3D, s: 'l' | 'r', axis: Map<THREE.O
     // Peau de chaque phalange dans le repère de son os, au repos.
     const local = chain.map((b) => { m.copy(b!.matrixWorld).invert().multiply(model.matrixWorld); return (skin.get(b!) ?? []).map((x) => x.clone().applyMatrix4(m)); });
     chain.forEach((b, k) => {
-      const rest = b!.quaternion.clone(); const ax = axis.get(b!)!; if (k === 0 && SPREAD[n]) { const side = normal.clone().transformDirection(model.matrixWorld).applyQuaternion(b!.getWorldQuaternion(q).invert()).normalize(); rest.multiply(q.setFromAxisAngle(side, SPREAD[n] * (s === 'l' ? -1 : 1))); }
+      const rest = b!.quaternion.clone(); const ax = axis.get(b!)!; if (k === 0 && SPREAD[n]) { const side = normal.clone().transformDirection(model.matrixWorld).applyQuaternion(b!.getWorldQuaternion(q).invert()).normalize(); rest.multiply(q.setFromAxisAngle(side, SPREAD[n] * (flat ? 0.4 : 1) * (s === 'l' ? -1 : 1))); }
       const near = (a: number): number => { b!.quaternion.copy(rest).multiply(q.setFromAxisAngle(ax, a)); b!.updateMatrixWorld(true); let d = 9; for (let i = k; i < 3; i++) { m.copy(inv).multiply(chain[i]!.matrixWorld); for (const x of local[i]) d = Math.min(d, p.copy(x).applyMatrix4(m).distanceTo(c)); } return d; };
       // De la main ouverte vers la balle : la première position qui touche est la bonne. Les phalanges suivantes sont encore tendues.
-      let a = f === 'thumb' ? -1.1 : k ? -0.25 : -0.7; const end = f === 'thumb' ? 0.9 : 1.3; while (a < end && near(a) > R + GAP) a += 0.01; a -= 0.01; near(a);
+      let a = flat ? -0.75 : f === 'thumb' ? -1.1 : k ? -0.25 : -0.7; const end = f === 'thumb' ? 0.9 : 1.3; while (a < end && near(a) > R + GAP) a += 0.01; a -= 0.01; near(a);
       tight.set(b!, b!.quaternion.clone()); loose.set(b!, rest.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ax, a - (k === 0 ? 0.12 : 0.03))));
     });
   });

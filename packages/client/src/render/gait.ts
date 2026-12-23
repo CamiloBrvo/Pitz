@@ -88,7 +88,7 @@ export class Gait {
         const h = min(left, FORESEE) * 0.5; const ex = (vx + this.#ax * h) * left; const ez = (vz + this.#az * h) * left; const gx = go ? ux * reach : vx * 0.04; const gz = go ? uz * reach : vz * 0.04;
         // L'endroit visé, dans le monde, change avec la direction : il glisse vers sa nouvelle place, puis se fige avant la pose. Le pied freine le corps, il ne revient pas le chercher.
         const ax = x + nx + ex + gx; const az = z + nz + ez + gz; if (!(g.ax === g.ax)) { g.ax = ax; g.az = az; g.avx = g.avz = 0; }
-        else { const W = 34 * (1 - ease((g.s - 0.4) / 0.3)); const e = exp(-W * dt); const ox = g.ax - ax; const oz = g.az - az; const cx = (g.avx + W * ox) * dt; const cz = (g.avz + W * oz) * dt; if (W > 0.5) { g.ax = ax + (ox + cx) * e; g.az = az + (oz + cz) * e; g.avx = (g.avx - W * cx) * e; g.avz = (g.avz - W * cz) * e; } else { g.ax += g.avx * dt; g.az += g.avz * dt; g.avx *= 0.6; g.avz *= 0.6; } }
+        else { const W = 34 * (1 - ease((g.s - 0.4) / 0.3)); const e = exp(-W * dt); const ox = g.ax - ax; const oz = g.az - az; const cx = (g.avx + W * ox) * dt; const cz = (g.avz + W * oz) * dt; if (W > 0.5) { g.ax = ax + (ox + cx) * e; g.az = az + (oz + cz) * e; g.avx = (g.avx - W * cx) * e; g.avz = (g.avz - W * cz) * e; } else { g.ax += g.avx * dt; g.az += g.avz * dt; g.avx *= 0.25; g.avz *= 0.25; } }
         // Le corps a ralenti entre-temps : tant que le pied est en l'air, il se rapproche, sans grand écart ; près du sol, il ne bouge plus.
         const fx = g.ax - x; const fz = g.az - z; const far = Math.hypot(fx, fz);
         if (far > 0.48) { const q = (1 - (0.48 + 0.1 * (1 - exp((0.48 - far) / 0.1))) / far) * (1 - ease((g.s - 0.55) / 0.3)) * (1 - exp(-26 * dt)); g.ax -= fx * q; g.az -= fz * q; }
