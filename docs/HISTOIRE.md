@@ -60,7 +60,7 @@ Celles du prompt : allée 28 × 7 m, zones de fond 14 × 6 m, bordure 0,5 m, pen
 |---|---|---|
 | Grand tambour vertical, à hauteur de poitrine, joué à mains nues | JAUNE | Bonampak, salle 1, fête datée de 791. Photo observée : `references/cour/commons-bonampak-musiciens-2.jpg`. Lu : [mayaruins](https://mayaruins.com/bonampak/bonampak_map.html) |
 | Carapaces de tortue frappées au bois de cerf, grands hochets, trompes | JAUNE | Même fresque, même page |
-| Tambour de bois à fente (*tunkul*) | **ROUGE** | N'apparaîtrait qu'après la période classique, donc après 755 : [Wikipédia](https://en.wikipedia.org/wiki/Maya_music), affirmation sans source. Reste discret dans le jeu, à retirer si l'on veut être strict |
+| Tambour de bois à fente (*tunkul*) | **Absent du jeu** | N'apparaîtrait qu'après la période classique, donc après 755 : [Wikipédia](https://en.wikipedia.org/wiki/Maya_music), affirmation sans source. Retiré par prudence, remplacé par la carapace et le petit tambour |
 | Petit tambour tenu à la main | **ROUGE** | `SOURCE MANQUANTE` |
 | Musique pendant un match, rythmes, signaux de point, « cœur » de la balle de match | **ROUGE** | Inventés pour le jeu |
 

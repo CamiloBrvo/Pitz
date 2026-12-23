@@ -10,13 +10,15 @@ import type { Samples } from './dsp.ts';
 import { Drums, type Strike } from './drums.ts';
 import { RECIPES, variants, type SoundName } from './sounds.ts';
 
-/** Voix des effets, puis voix de la foule et des tambours. Deux réserves : un roulement ne peut jamais prendre la voix d'une frappe. */
-const OWN = 24; const VOICES = OWN + 48;
+/** Trois réserves de voix : un roulement ne prend jamais la voix d'une frappe, et chaque voix reste branchée au même endroit. */
+const POOL = { effects: { base: 0, size: 24 }, crowd: { base: 24, size: 22 }, music: { base: 46, size: 38 } } as const;
+/** Part renvoyée par la pierre de la cour. */
+const ECHO = { effects: 0.34, crowd: 0.22 };
 /** Ce qui reste de la foule et des tambours au moment d'une frappe : d'un autre joueur, puis la sienne. */
 const DIP = 0.34; const OWN_DIP = 0.16;
 const HUSH = 0.07;
 type Bus = 'effects' | 'crowd' | 'music';
-interface Slot { gain: GainNode; pan: PannerNode; bus: Bus | null; source: AudioBufferSourceNode | null; start: number; end: number; level: number; /** Signal qui suit l'oreille : décalage à droite, en mètres. */ near: number | null }
+interface Slot { gain: GainNode; pan: PannerNode; bus: Bus; source: AudioBufferSourceNode | null; start: number; end: number; level: number; /** Signal qui suit l'oreille : décalage à droite, en mètres. */ near: number | null }
 interface Bed { gain: GainNode; level: number }
 
 /** Limiteur commun au jeu et à la page de mesure. */
@@ -28,18 +30,20 @@ export function masterChain(ac: BaseAudioContext): { input: GainNode; level: Gai
   const clip = ac.createWaveShaper(); const curve = new Float32Array(2049);
   for (let i = 0; i < curve.length; i++) { const x = i / 1024 - 1; const a = Math.abs(x); curve[i] = Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.27 * Math.tanh((a - 0.7) / 0.27)); }
   clip.curve = curve;
-  input.connect(comp).connect(trim).connect(clip).connect(level).connect(ac.destination);
+  // Sous 34 Hz, un haut-parleur s'agite sans qu'on entende rien : on rend cette réserve au reste.
+  const floor = ac.createBiquadFilter(); floor.type = 'highpass'; floor.frequency.value = 34; floor.Q.value = 0.7;
+  input.connect(floor).connect(comp).connect(trim).connect(clip).connect(level).connect(ac.destination);
   return { input, level };
 }
 
 /** Compteurs du banc de mesure : réserve pleine, son refusé. */
-export const usage = { full: 0, refused: 0 };
+export const usage = { full: 0, refused: 0, effects: 0 };
 let active: AudioEngine | null = null;
 /** Moteur créé en dernier : l'interface s'y relie seule. */
 export const activeAudio = (): AudioEngine | null => active;
 
-type Bank = Record<'perfect' | 'good' | 'poor' | 'dig' | 'slap' | 'sub' | 'body' | 'bounceHard' | 'bounceSoft' | 'earthHard' | 'earthSoft' | 'slope' | 'wall' | 'macaw' | 'stepStone' | 'stepEarth' | 'scuffStone' | 'scuffEarth' | 'slideStone' | 'slideEarth' | 'cloth' | 'whoosh' | 'breath' | 'huff' | 'shout' | 'cheer' | 'groan' | 'explode' | 'ooh' | 'heckle' | 'bird' | 'boom' | 'pax' | 'skin' | 'heart' | 'dull' | 'shiver' | 'stab' | 'high' | 'horn' | 'shell' | 'rattle', { names: SoundName[]; last: number }>;
-const bank = Object.fromEntries((['perfect', 'good', 'poor', 'dig', 'slap', 'sub', 'body', 'bounceHard', 'bounceSoft', 'earthHard', 'earthSoft', 'slope', 'wall', 'macaw', 'stepStone', 'stepEarth', 'scuffStone', 'scuffEarth', 'slideStone', 'slideEarth', 'cloth', 'whoosh', 'breath', 'huff', 'shout', 'cheer', 'groan', 'explode', 'ooh', 'heckle', 'bird', 'boom', 'pax', 'skin', 'heart', 'dull', 'shiver', 'stab', 'high', 'horn', 'shell', 'rattle'] as const).map((k) => [k, { names: variants(k), last: -1 }])) as Bank;
+type Bank = Record<'perfect' | 'good' | 'poor' | 'dig' | 'slap' | 'sub' | 'body' | 'bounceHard' | 'bounceSoft' | 'earthHard' | 'earthSoft' | 'slope' | 'wall' | 'macaw' | 'stepStone' | 'stepEarth' | 'scuffStone' | 'scuffEarth' | 'slideStone' | 'slideEarth' | 'cloth' | 'whoosh' | 'breath' | 'huff' | 'shout' | 'cheer' | 'groan' | 'explode' | 'ooh' | 'heckle' | 'bird' | 'boom' | 'pax' | 'skin' | 'heart' | 'dull' | 'shiver' | 'stab' | 'high' | 'horn' | 'shell' | 'rattle' | 'grunt' | 'effort' | 'beads' | 'creak' | 'grit' | 'aside' | 'far', { names: SoundName[]; last: number }>;
+const bank = Object.fromEntries((['perfect', 'good', 'poor', 'dig', 'slap', 'sub', 'body', 'bounceHard', 'bounceSoft', 'earthHard', 'earthSoft', 'slope', 'wall', 'macaw', 'stepStone', 'stepEarth', 'scuffStone', 'scuffEarth', 'slideStone', 'slideEarth', 'cloth', 'whoosh', 'breath', 'huff', 'shout', 'cheer', 'groan', 'explode', 'ooh', 'heckle', 'bird', 'boom', 'pax', 'skin', 'heart', 'dull', 'shiver', 'stab', 'high', 'horn', 'shell', 'rattle', 'grunt', 'effort', 'beads', 'creak', 'grit', 'aside', 'far'] as const).map((k) => [k, { names: variants(k), last: -1 }])) as Bank;
 /** Variante au hasard, jamais deux fois la même de suite. */
 function pick(k: keyof Bank): SoundName { const b = bank[k]; const n = b.names.length; b.last = b.last < 0 ? Math.floor(Math.random() * n) : (b.last + 1 + Math.floor(Math.random() * (n - 1))) % n; return b.names[b.last]; }
 
@@ -52,13 +56,13 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
   let ac: BaseAudioContext | null = null; let samples: Map<SoundName, Samples> | null = new Map(); let waiting = false;
   const live = (): boolean => ac !== null && (offline !== undefined || ac.state === 'running'); let master: GainNode | null = null;
   const buses = {} as Record<Bus, GainNode>; const dips = {} as Record<'crowd' | 'music', GainNode>;
-  const slots: Slot[] = []; const buffers = new Map<SoundName, AudioBuffer>();
+  let court: ConvolverNode | null = null; let wet: GainNode; let dry: AudioNode; const slots: Slot[] = []; const buffers = new Map<SoundName, AudioBuffer>();
   const beds: Partial<Record<'murmurE' | 'murmurW' | 'murmurN' | 'tenseE' | 'tenseW' | 'wind', Bed>> = {};
   let scene: 'menu' | 'match' = 'menu'; let venue: Venue = 'copan'; let ambience: Ambience = 'dawn';
-  let nextOwn = 0; let nextRest = 0; let nextBird = 0; let nextBreath = 0; let inhale = false; let nextHeckle = 0; let duck = 1; let bedTimer = 0; let hush = false; let excited = 0; let warm = 0;
-  let fanfare = -1; let solemn = false; let heard = steps.count; let earYaw = 0;
+  const turn = { effects: 0, crowd: 0, music: 0 }; let nextBird = 0; let nextBreath = 0; let inhale = false; let nextHeckle = 0; let nextAside = 0; let nextFar = 0; let filmed = -9; let duck = 1; let bedTimer = 0; let hush = false; let excited = 0; let warm = 0;
+  let fanfare = -1; let solemn = false; let heard = steps.count; let earYaw = 0; const ear = { x: 1e9, y: 0, z: 0, yaw: 1e9 };
   const strikeDrum: Strike = (voice, gain, seat, rate, at, close) => {
-    const name = voice === 'sag' || voice === 'drone' || voice === 'slitLow' || voice === 'slitHigh' ? voice : pick(voice); const village = venue === 'copan' ? 1 : 0.7;
+    const name = voice === 'sag' || voice === 'drone' ? voice : pick(voice); const village = venue === 'copan' ? 1 : 0.7;
     // Signal : tout près, à peine étalé. Accompagnement : l'estrade des musiciens, au sud.
     if (close) play(name, 'music', gain * 0.78 * village, 0, 0, 0, rate, at, seat * 1.4); else play(name, 'music', gain * village, seat * 5, 2.5, scene === 'menu' ? -6 : BACK_Z + 4, rate, at);
   };
@@ -72,16 +76,15 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
     if (!ac || !b || gain < 0.004 || !live()) return;
     const now = ac.currentTime;
     // Voix libre, sinon celle à qui il reste le moins à dire. Un son mineur ne coupe jamais un son plus fort.
-    const own = bus === 'effects'; const base = own ? 0 : OWN; const size = own ? OWN : VOICES - OWN; const from = own ? (nextOwn = (nextOwn + 1) % size) : (nextRest = (nextRest + 1) % size);
+    const { base, size } = POOL[bus]; const from = turn[bus] = (turn[bus] + 1) % size;
     let s = slots[base + from]; let least = Infinity;
     for (let i = 0; i < size; i++) {
       const c = slots[base + ((from + i) % size)];
       if (c.end <= now) { s = c; least = 0; break; }
       const left = (c.end - now) * c.level; if (left < least) { least = left; s = c; }
     }
-    if (least > 0) { usage.full++; if (gain < s.level * 0.5) { usage.refused++; return; } }
+    if (least > 0) { usage.full++; if (gain < s.level * 0.5) { usage.refused++; if (bus === 'effects') usage.effects++; return; } }
     if (s.source) { try { s.source.stop(); } catch { /* déjà arrêtée */ } s.source.disconnect(); s.source = null; }
-    if (s.bus !== bus) { s.pan.disconnect(); s.pan.connect(buses[bus]); s.bus = bus; }
     s.near = near; if (near === null) { s.pan.positionX.value = x; s.pan.positionY.value = y; s.pan.positionZ.value = z; } else follow(s);
     s.gain.gain.value = gain; s.level = gain;
     const src = ac.createBufferSource(); src.buffer = b; src.playbackRate.value = rate; src.connect(s.gain);
@@ -110,8 +113,17 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
   function store(name: SoundName, data: Samples): void {
     if (!ac) { samples?.set(name, data); return; }
     const b = ac.createBuffer(1, data.length, RECIPES[name].rate); b.copyToChannel(data, 0); buffers.set(name, b);
+    if (name === 'echoL' || name === 'echoR') { stone(); return; }
     if (name === 'wind') beds.wind = bed('wind', 0, 9, -10, 0, 1);
     else if (name === 'murmur') { beds.murmurE = bed('murmur', 13, 6, 0, 0, 1); beds.murmurW = bed('murmur', -13, 6, 0, 2.7, 0.95); beds.murmurN = bed('murmur', 0, 4, -27, 5.1, 1.05); } else if (name === 'tense') { beds.tenseE = bed('tense', 13, 6, 2, 0, 1); beds.tenseW = bed('tense', -13, 6, -2, 2.2, 0.94); }
+  }
+  /** Branche l'écho de la cour quand ses deux oreilles sont prêtes. Le village, en terre et ouvert, n'en a pas. */
+  function stone(): void {
+    const l = buffers.get('echoL'); const r = buffers.get('echoR'); if (!ac || !l || !r || court) return;
+    // La convolution exige la fréquence du contexte, qui dépend de la carte son : on rééchantillonne.
+    const both = ac.createBuffer(2, Math.floor(Math.min(l.duration, r.duration) * ac.sampleRate) - 2, ac.sampleRate); const k = l.sampleRate / ac.sampleRate;
+    for (let c = 0; c < 2; c++) { const from = (c ? r : l).getChannelData(0); const to = both.getChannelData(c); for (let i = 0; i < to.length; i++) { const p = i * k; const n = Math.floor(p); to[i] = (from[n] + (from[Math.min(from.length - 1, n + 1)] - from[n]) * (p - n)) * Math.sqrt(k); } }
+    court = ac.createConvolver(); court.normalize = false; court.buffer = both; wet.connect(court).connect(dry);
   }
   /** Calcul dans un fil à part, dès la création : tout est prêt au premier geste. À défaut, par tranches entre deux images. */
   function compute(): void {
@@ -131,6 +143,8 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
     buses.effects.gain.setTargetAtTime(v.effects, t, 0.03); buses.crowd.gain.setTargetAtTime(v.crowd * 1.55, t, 0.03); buses.music.gain.setTargetAtTime(v.music * 1.6, t, 0.03);
   }
 
+  /** Hauteur de voix d'un joueur, un peu mouvante. */
+  const timbre = (i: number): number => (0.92 + ((i * 0.37) % 1) * 0.2) * vary(0.97, 1.04);
   const crowdSize = (): number => (venue === 'copan' ? 1 : 0.4);
   /** Les partisans de l'équipe du sud sont à l'est, les autres à l'ouest. */
   const stand = (team: Team): number => (team === 0 ? 12 : -12);
@@ -162,13 +176,14 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
   const soil = (z: number): boolean => venue !== 'copan' || Math.abs(z) > BACK_Z + 6;
 
   /** Appuis réels : `Actors` note chaque pied au moment où il se pose. */
-  function feet(session: GameSession): void {
+  function feet(session: GameSession | null): void {
     heard = Math.max(heard, steps.count - 8);
     for (; heard < steps.count; heard++) {
-      const q = steps.ring[heard % steps.ring.length]; if (q.player < 0) continue; const mine = q.player === session.localId; const v = Math.min(8, q.speed);
+      const q = steps.ring[heard % steps.ring.length]; if (q.player < 0) continue; const mine = session !== null && q.player === session.localId; const v = Math.min(8, q.speed);
       // Marche presque muette, sprint bien posé. Le pied gauche et le droit ne sonnent pas pareil.
       play(pick(soil(q.z) ? 'stepEarth' : 'stepStone'), 'effects', (0.16 + 0.8 * (v / 7) ** 1.5) * (mine ? 1 : 0.75) * vary(0.82, 1.08), q.x, 0, q.z, vary(0.94, 1.05) * (q.foot ? 1.03 : 0.98) * (1.06 - v * 0.018));
       if (v > 2.6) play(pick('cloth'), 'effects', (mine ? 0.1 : 0.05) + (v - 2.6) * (mine ? 0.04 : 0.02), q.x, 0.9, q.z, vary(0.9, 1.12));
+      if (v > 2) play(pick('beads'), 'effects', (mine ? 0.12 : 0.07) + v * (mine ? 0.03 : 0.018), q.x, 1.2, q.z, vary(0.88, 1.12));
     }
   }
 
@@ -185,7 +200,7 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
         // La foule se retient dès que l'on arme son geste, juste avant le contact.
         if (mine && p.action === 'swing') dip(0.55, 0.3);
         if (p.action === 'swing') play(pick('whoosh'), 'effects', (mine ? 0.4 : 0.25) + p.charge * 0.25, p.x, 1, p.z, vary(0.92, 1.05) + p.charge * 0.12);
-        else if (p.action === 'getUp') { play(pick('cloth'), 'effects', 0.4, p.x, 0.5, p.z, 0.85); play(pick(soil(p.z) ? 'stepEarth' : 'stepStone'), 'effects', 0.3, p.x, 0, p.z, 0.85, now + 0.16); } else if (p.action === 'charge') play(pick('cloth'), 'effects', mine ? 0.28 : 0.15, p.x, 0.9, p.z, 0.9);
+        else if (p.action === 'getUp') { play(pick('cloth'), 'effects', 0.4, p.x, 0.5, p.z, 0.85); play(pick(soil(p.z) ? 'stepEarth' : 'stepStone'), 'effects', 0.3, p.x, 0, p.z, 0.85, now + 0.16); } else if (p.action === 'charge') { play(pick('cloth'), 'effects', mine ? 0.28 : 0.15, p.x, 0.9, p.z, 0.9); play(pick('creak'), 'effects', mine ? 0.5 : 0.25, p.x, 0.95, p.z, vary(0.9, 1.1), now + 0.05); }
         c.action = p.action;
       }
     }
@@ -196,10 +211,20 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
 
   /** Des gens crient dans la foule, plus souvent quand l'échange dure. */
   function hecklers(now: number, heat: number): void {
-    if (now < nextHeckle || duck < 1) return;
-    nextHeckle = now + vary(0.6, 2) / (0.22 + heat) / crowdSize(); const s = Math.random();
-    const x = s < 0.42 ? 12 : s < 0.84 ? -12 : vary(-7, 7); play(pick('heckle'), 'crowd', (0.3 + heat * 0.65) * vary(0.55, 1), x, 5, s < 0.84 ? vary(-13, 13) : -26, vary(0.88, 1.14));
+    if (duck < 1) { nextHeckle = Math.max(nextHeckle, now + 0.4); return; }
+    if (now >= nextHeckle) {
+      nextHeckle = now + vary(0.5, 1.8) / (0.25 + heat) / crowdSize(); const s = Math.random();
+      // Du premier rang au dernier : la distance change le niveau et l'aigu, donc la hauteur du siège aussi.
+      const deep = Math.random(); const x = s < 0.42 ? 9 + deep * 7 : s < 0.84 ? -9 - deep * 7 : vary(-8, 8); play(pick('heckle'), 'crowd', (0.34 + heat * 0.7) * vary(0.5, 1), x, 3.5 + deep * 4, s < 0.84 ? vary(-14, 14) : -24 - deep * 5, vary(0.86, 1.16));
+    }
+    if (now >= nextAside) {
+      nextAside = now + vary(1.1, 3.6) * (1 + heat * 1.6) / crowdSize(); const l = ac!.listener; const side = Math.random() < 0.5 ? 1 : -1;
+      play(pick('aside'), 'crowd', vary(0.2, 0.4) * (1 - heat * 0.5), side * vary(8, 10), 3.4, (l.positionZ?.value ?? 0) + vary(-7, 4), vary(0.9, 1.12));
+    }
+    if (now >= nextFar) { nextFar = now + vary(7, 19); if (venue === 'copan') play(pick('far'), 'crowd', vary(0.5, 0.9), vary(-30, 30), 8, Math.random() < 0.6 ? -55 : 48, vary(0.9, 1.08)); }
   }
+  /** Houle propre à une tribune : la rumeur n'est jamais étale. */
+  const swell = (now: number, k: number): number => 1 + 0.16 * Math.sin(now * (0.23 + k * 0.05) + k * 2.1) + 0.1 * Math.sin(now * (0.61 + k * 0.07) + k * 4.7);
 
   const engine: AudioEngine = {
     unlock() {
@@ -209,10 +234,10 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
       ac = offline ? offline.context : new Ctor!({ latencyHint: 'interactive' }); const c = ac;
       const chain = masterChain(c); master = chain.level;
       for (const b of ['effects', 'crowd', 'music'] as const) buses[b] = c.createGain();
-      buses.effects.connect(chain.input);
+      buses.effects.connect(chain.input); dry = chain.input; wet = c.createGain(); wet.gain.value = venue === 'copan' ? 1 : 0; for (const b of ['effects', 'crowd'] as const) { const send = c.createGain(); send.gain.value = ECHO[b]; buses[b].connect(send).connect(wet); }
       for (const b of ['crowd', 'music'] as const) { dips[b] = c.createGain(); dips[b].connect(chain.input); }
       buses.crowd.connect(dips.crowd); buses.music.connect(dips.music);
-      for (let i = 0; i < VOICES; i++) { const gain = c.createGain(); const pan = panner(c); gain.connect(pan); slots.push({ gain, pan, bus: null, source: null, start: 0, end: 0, level: 0, near: null }); }
+      for (const bus of ['effects', 'crowd', 'music'] as const) for (let i = 0; i < POOL[bus].size; i++) { const gain = c.createGain(); const pan = panner(c); gain.connect(pan); pan.connect(buses[bus]); slots.push({ gain, pan, bus, source: null, start: 0, end: 0, level: 0, near: null }); }
       volumes(); const ready = samples; samples = null; ready?.forEach((d, n) => { store(n, d); });
       if (scene === 'match') drums.reset(c.currentTime, true); if (fanfare > 0) fanfare = c.currentTime + 0.4; if (waiting) { waiting = false; drums.march(c.currentTime); }
       if (offline) return;
@@ -222,36 +247,40 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
     },
     settingsChanged: volumes,
     setScene(s, v, a) {
-      scene = s; venue = v; ambience = a; hush = false; excited = 0; waiting = false; if (ac) { forget(); drums.reset(ac.currentTime, s === 'match'); } heard = steps.count; for (const c of traces) { c.vx = c.vz = c.ax = c.az = c.rest = 0; c.action = 'idle'; }
+      scene = s; venue = v; ambience = a; hush = false; excited = 0; waiting = false; if (ac) { wet.gain.value = v === 'copan' ? 1 : 0; forget(); drums.reset(ac.currentTime, s === 'match'); } heard = steps.count; for (const c of traces) { c.vx = c.vz = c.ax = c.az = c.rest = 0; c.action = 'idle'; }
       fanfare = s === 'match' && v === 'copan' ? (ac ? ac.currentTime + 0.9 : 1) : -1;
     },
     events(events, session) {
       if (!ac) return;
+      if (scene === 'menu') filmed = ac.currentTime;
       const m = session.match; const s = m.state; const mine = s.players[session.localId].team;
       for (const e of events) {
         switch (e.type) {
           case 'strike': {
             const p = s.players[e.player]; const local = e.player === session.localId; const b = s.ball;
             const power = 0.72 + 0.28 * Math.min(1, e.speed / 15);
-            const q = e.quality; const full = q === 'perfect'; const loud = power * (local ? 1.12 : 0.95) * (q === 'dig' ? 0.72 : q === 'good' ? 1.12 : 1) * carry(b.x, b.z); const rate = vary(0.96, 1.045) * (1.04 - e.charge * 0.09);
+            const q = e.quality; const full = q === 'perfect'; const loud = power * (local ? 1.12 : q === 'poor' ? 1.45 : 0.98) * (q === 'dig' ? 0.72 : q === 'good' ? 1.12 : 1) * carry(b.x, b.z); const rate = vary(0.96, 1.045) * (1.04 - e.charge * 0.09);
             // Trois couches tirées séparément : cœur, claquement, masse. Seule la parfaite a les trois à plein.
             play(pick(q), 'effects', loud, b.x, b.y, b.z, rate);
             if (q !== 'dig') play(pick('slap'), 'effects', loud * (full ? 0.62 : q === 'good' ? 0.17 : 0.1) * vary(0.8, 1.1), b.x, b.y, b.z, vary(0.9, 1.12) * (q === 'poor' ? 0.75 : 1));
-            if (full) play(pick('sub'), 'effects', loud * (0.45 + e.charge * 0.35), b.x, b.y, b.z, vary(0.95, 1.05));
+            if (full || q === 'good') play(pick('sub'), 'effects', loud * (full ? 0.45 + e.charge * 0.35 : 0.22 + e.charge * 0.16), b.x, b.y, b.z, vary(0.95, 1.05));
             // Ses propres frappes creusent davantage, même manquées : c'est la réponse du jeu au geste.
-            if (local) dip(OWN_DIP, 0.13); else dip(full ? DIP : q === 'good' ? 0.5 : 0.65);
+            if (local) dip(OWN_DIP, 0.13); else dip(DIP);
             if (e.atMacaw) drums.freeze(ac.currentTime); else { drums.thaw(); if (full && e.charge > 0.6 && s.phase === 'rally') drums.answer(ac.currentTime, e.charge); }
             play(pick('cloth'), 'effects', 0.3, p.x, 0.9, p.z, vary(0.85, 1));
-            if (e.charge > 0.5) play(pick('huff'), 'effects', 0.35 + e.charge * 0.25, p.x, 1.4, p.z, vary(0.9, 1.1));
+            // L'effort suit la force ; chaque joueur garde sa voix.
+            if (e.charge > 0.3) play(pick(e.charge > 0.72 ? 'effort' : 'grunt'), 'effects', (0.3 + e.charge * 0.3) * (local ? 1 : 0.8), p.x, 1.5, p.z, timbre(e.player), ac.currentTime + 0.012); else play(pick('huff'), 'effects', 0.3, p.x, 1.4, p.z, timbre(e.player));
+            play(pick('beads'), 'effects', 0.3 + e.charge * 0.25, p.x, 1.2, p.z, vary(0.92, 1.1), ac.currentTime + 0.02);
             if (full) { excited = Math.min(1, excited + 0.25); if (s.rallyTouches > 3 && Math.random() < 0.6) play(pick('ooh'), 'crowd', 0.5 * crowdSize(), stand(p.team), 5, vary(-8, 8), vary(0.94, 1.06), ac.currentTime + 0.22); }
             break;
           }
-          case 'whiff': { const p = s.players[e.player]; play(pick('huff'), 'effects', 0.5, p.x, 1.3, p.z, 1.15); break; }
+          case 'whiff': { const p = s.players[e.player]; play(pick('huff'), 'effects', 0.5, p.x, 1.3, p.z, 1.15 * timbre(e.player)); play(pick('beads'), 'effects', 0.35, p.x, 1.2, p.z, vary(0.95, 1.1)); break; }
           case 'body': { const p = s.players[e.player]; play(pick('body'), 'effects', 0.8, p.x, 1, p.z, vary(0.95, 1.05)); break; }
           case 'bounce': {
             drums.thaw();
             // Un choc lent est rond et mat, un choc rapide claque.
             const h = Math.min(1, Math.max(0, (e.speed - 2.5) / 7)); const g = Math.min(1, (e.speed / 11) ** 1.2); const dirt = soil(e.z); const rate = vary(0.95, 1.05) + Math.min(0.08, e.speed * 0.005);
+            if (h > 0.45 && !dirt) play(pick('grit'), 'effects', (h - 0.3) * 0.8, e.x, 0, e.z, vary(0.9, 1.15));
             play(pick(dirt ? 'earthSoft' : 'bounceSoft'), 'effects', g * 1.1 * Math.sqrt(1 - h * 0.8), e.x, 0, e.z, rate); play(pick(dirt ? 'earthHard' : 'bounceHard'), 'effects', g * Math.sqrt(h), e.x, 0, e.z, rate); break;
           }
           case 'surface': {
@@ -261,10 +290,10 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
               play(pick('macaw'), 'effects', 0.6 + g * 0.6, s.ball.x, s.ball.y, s.ball.z, vary(0.96, 1.04)); dip(0.5);
               // Touché sans marquer : la foule retient son souffle.
               if (!events.some((o) => o.type === 'point')) play('gasp', 'crowd', 0.7 * crowdSize(), Math.sign(s.ball.x) * 12, 5, s.ball.z, vary(0.95, 1.05), ac.currentTime + 0.1);
-            } else play(pick(e.what === 'wall' ? 'wall' : 'slope'), 'effects', g * 0.9, s.ball.x, s.ball.y, s.ball.z, vary(0.94, 1.06));
+            } else { play(pick(e.what === 'wall' ? 'wall' : 'slope'), 'effects', g * 0.9, s.ball.x, s.ball.y, s.ball.z, vary(0.94, 1.06)); if (g > 0.4) play(pick('grit'), 'effects', g * 0.4, s.ball.x, s.ball.y, s.ball.z, vary(0.85, 1.05)); }
             break;
           }
-          case 'dive': { const p = s.players[e.player]; play(pick(soil(p.z) ? 'slideEarth' : 'slideStone'), 'effects', 0.8, p.x, 0.2, p.z, vary(0.93, 1.08)); play(pick('cloth'), 'effects', 0.5, p.x, 0.5, p.z, 0.9); play(pick('huff'), 'effects', 0.5, p.x, 1, p.z); break; }
+          case 'dive': { const p = s.players[e.player]; play(pick(soil(p.z) ? 'slideEarth' : 'slideStone'), 'effects', 0.8, p.x, 0.2, p.z, vary(0.93, 1.08)); play(pick('cloth'), 'effects', 0.5, p.x, 0.5, p.z, 0.9); play(pick('effort'), 'effects', 0.55, p.x, 0.8, p.z, timbre(e.player) * 1.04); play(pick('huff'), 'effects', 0.4, p.x, 0.4, p.z, timbre(e.player), ac.currentTime + 0.42); play(pick('beads'), 'effects', 0.7, p.x, 0.5, p.z, vary(0.9, 1), ac.currentTime + 0.2); break; }
           case 'call': { const p = s.players[e.player]; play(pick('shout'), 'effects', 0.6, p.x, 1.5, p.z, vary(0.94, 1.08)); break; }
           case 'serve': {
             const w = m.pointsToWin - 1; const was = hush; hush = !m.config.endless && (s.score[0] === w || s.score[1] === w || s.golden);
@@ -295,27 +324,28 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
     frame(dt, session, tension, listener) {
       if (!ac || !live()) return;
       const now = ac.currentTime; const L = ac.listener;
-      earYaw = listener.yaw; solemn = scene === 'match' && session?.match.state.phase === 'pause';
+      let moved = false; earYaw = listener.yaw; solemn = scene === 'match' && session?.match.state.phase === 'pause';
       if (L.positionX) {
-        L.positionX.value = listener.x; L.positionY.value = listener.y; L.positionZ.value = listener.z;
-        L.forwardX.value = Math.sin(listener.yaw); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(listener.yaw); L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0;
-      } else { L.setPosition(listener.x, listener.y, listener.z); L.setOrientation(Math.sin(listener.yaw), 0, -Math.cos(listener.yaw), 0, 1, 0); }
-      for (const v of slots) if (v.near !== null && v.end > now) follow(v);
+        // Chaque écriture attend le fil du son : on n'écrit que ce qui a bougé.
+        if (Math.abs(ear.x - listener.x) + Math.abs(ear.y - listener.y) + Math.abs(ear.z - listener.z) > 0.01) { L.positionX.value = ear.x = listener.x; L.positionY.value = ear.y = listener.y; L.positionZ.value = ear.z = listener.z; moved = true; }
+        if (Math.abs(ear.yaw - listener.yaw) > 0.002) { ear.yaw = listener.yaw; L.forwardX.value = Math.sin(ear.yaw); L.forwardY.value = 0; L.forwardZ.value = -Math.cos(ear.yaw); moved = true; }
+      } else { L.setPosition(listener.x, listener.y, listener.z); L.setOrientation(Math.sin(listener.yaw), 0, -Math.cos(listener.yaw), 0, 1, 0); moved = true; }
+      if (moved) for (const v of slots) if (v.near !== null && v.end > now) follow(v);
       excited = Math.max(0, excited - dt * 0.22);
       if ((bedTimer -= dt) <= 0) {
-        bedTimer = 0.12; const size = crowdSize(); const match = scene === 'match';
+        bedTimer = 0.12; const size = crowdSize(); const film = scene === 'menu' && now - filmed < 4; const match = scene === 'match' || film;
         // Silence avant la balle de match, puis la foule remonte avec l'échange.
         const quiet = hush && session?.match.state.phase === 'serve'; duck = quiet ? HUSH : 1; const k = Math.min(1, Math.max(0, tension) * 0.8 + excited * 0.6);
         const low = match ? (0.23 - k * 0.06) * size * duck : 0.13; const high = match ? k ** 1.5 * 0.95 * size * duck * (hush ? 0.6 : 1) : 0;
         // Chaque tribune pousse quand son camp tient la balle.
         const st = session?.match.state; const lead = st && st.phase === 'rally' && st.lastTouchTeam !== null ? (st.lastTouchTeam === 0 ? 1 : -1) : 0;
-        setBed(beds.murmurE, low, quiet ? 0.18 : 0.4); setBed(beds.murmurW, low, quiet ? 0.18 : 0.4); setBed(beds.murmurN, match && venue === 'copan' ? low * 0.9 : 0, quiet ? 0.18 : 0.4);
-        setBed(beds.tenseE, high * (1 + lead * 0.3), quiet ? 0.15 : 0.45); setBed(beds.tenseW, high * (1 - lead * 0.3), quiet ? 0.15 : 0.45);
+        setBed(beds.murmurE, low * swell(now, 0), quiet ? 0.18 : 0.6); setBed(beds.murmurW, low * swell(now, 1), quiet ? 0.18 : 0.6); setBed(beds.murmurN, match && venue === 'copan' ? low * 0.9 * swell(now, 2) : 0, quiet ? 0.18 : 0.4);
+        setBed(beds.tenseE, high * (1 + lead * 0.3) * swell(now, 3), quiet ? 0.15 : 0.45); setBed(beds.tenseW, high * (1 - lead * 0.3) * swell(now, 4), quiet ? 0.15 : 0.45);
         warm = k; setBed(beds.wind, (match ? 0.11 : 0.26) * (ambience === 'dawn' ? 1 : 0.75), 1);
       }
       nature(now); music(now, session);
       if (scene === 'match' && !session?.paused) hecklers(now, warm);
-      if (session && !session.paused) players(now, dt, session); else heard = steps.count;
+      if (session && !session.paused) players(now, dt, session); else if (scene === 'menu') feet(null); else heard = steps.count;
     },
     ui(sound) {
       if (!ac || !live()) return;
@@ -329,7 +359,7 @@ export function createAudio(settings: Settings, offline?: Offline): AudioEngine 
     const t = ac.currentTime; const g = crowdSize();
     if (sound === 'trumpets') trumpets(0.9, t);
     // Le coup de tambour ferme la marche. En plein match, il annonce la balle de match : `solemn` ajoute le frisson et le cœur.
-    else if (sound === 'drum') drums.close(t, solemn); else if (sound === 'cheer') { play(pick('cheer'), 'crowd', 0.9 * g, 12, 5, 0, vary(0.96, 1.04)); play(pick('cheer'), 'crowd', 0.75 * g, -12, 5, 0, vary(0.9, 0.97), t + 0.06); } else if (sound === 'gasp') { play('gasp', 'crowd', g, 12, 5, 0); play('gasp', 'crowd', 0.8 * g, -12, 5, 0, 0.94, t + 0.05); } else { if (scene === 'menu') drums.opening(t); const l = ac.listener; play('gust', 'crowd', 0.9, (l.positionX?.value ?? 0) - 3, l.positionY?.value ?? 0, l.positionZ?.value ?? 0, vary(0.92, 1.05)); }
+    else if (sound === 'drum') { if (!drums.accent(t)) { forget(); drums.close(t, solemn); } } else if (sound === 'cheer') { play(pick('cheer'), 'crowd', 0.9 * g, 12, 5, 0, vary(0.96, 1.04)); play(pick('cheer'), 'crowd', 0.75 * g, -12, 5, 0, vary(0.9, 0.97), t + 0.06); } else if (sound === 'gasp') { play('gasp', 'crowd', g, 12, 5, 0); play('gasp', 'crowd', 0.8 * g, -12, 5, 0, 0.94, t + 0.05); } else { if (scene === 'menu') drums.opening(t); const l = ac.listener; play('gust', 'crowd', 0.9, (l.positionX?.value ?? 0) - 3, l.positionY?.value ?? 0, l.positionZ?.value ?? 0, vary(0.92, 1.05)); }
   };
   compute();
   if (offline) return engine;

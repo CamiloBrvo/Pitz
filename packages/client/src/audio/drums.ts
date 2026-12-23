@@ -8,7 +8,7 @@
 import type { GameSession } from '../app/contracts.ts';
 
 /** Familles de sons ; le moteur tire une variante à chaque coup. */
-export type Voice = 'boom' | 'pax' | 'skin' | 'heart' | 'dull' | 'shiver' | 'stab' | 'high' | 'horn' | 'sag' | 'drone' | 'slitLow' | 'slitHigh' | 'shell' | 'rattle';
+export type Voice = 'boom' | 'pax' | 'skin' | 'heart' | 'dull' | 'shiver' | 'stab' | 'high' | 'horn' | 'sag' | 'drone' | 'shell' | 'rattle';
 /** Fait sonner un instrument. `seat` : place du musicien, de -1 (gauche) à 1. `close` : signal au creux de l'oreille, et non sur l'estrade. */
 export type Strike = (voice: Voice, gain: number, seat: number, rate: number, at: number, close: boolean) => void;
 
@@ -19,14 +19,16 @@ interface Groove { readonly bpm: number; readonly gain: number; readonly lines: 
 const RALLY: readonly Groove[] = [
   { bpm: 74, gain: 0.55, lines: [['pax', 1, -0.6, 0, ['x.......x.......', 'x.......x.....o.']]] },
   { bpm: 86, gain: 0.64, lines: [['pax', 1, -0.6, 0, ['x...x...x...x...', 'x...x...x..ox...']], ['shell', 0.42, 0.9, 0.006, ['......x.......x.', '..o...x.......x.', '......x...o...x.']]] },
-  { bpm: 98, gain: 0.74, lines: [['pax', 1, -0.6, 0, ['x...x.o.x...x.o.', 'x..ox...x..ox.o.']], ['skin', 0.52, 0.5, 0.008, ['....x..o....x..x', '....x..o.o..x...', '..o.x.......x.ox']], ['shell', 0.42, 0.9, 0.006, ['..x...x...x...x.', '..x..x..x..x..x.']], ['slitLow', 0.3, -0.3, 0.011, ['......x.......x.', '...x......x.....']]] },
-  { bpm: 111, gain: 0.86, lines: [['pax', 1, -0.6, 0, ['x.o.x.o.x.o.x.o.', 'x.oox.o.x.oox.o.', 'x.o.x.oox.o.x.xx']], ['pax', 0.6, 0.2, 0.013, ['....x.......x...', '....x.....x.x...']], ['skin', 0.6, 0.5, 0.008, ['..x.o.x...x.o.xx', '..xoo.x...xo.oxx']], ['shell', 0.45, 0.9, 0.006, ['..x..x..x..x..xx', '..x.x.x...x.x.x.']], ['rattle', 0.55, 0.7, 0.004, ['x.x.x.x.x.x.x.x.', 'x.xxx.x.x.xxx.x.']], ['slitHigh', 0.28, -0.3, 0.011, ['...x..x....x..x.']]] },
+  { bpm: 98, gain: 0.74, lines: [['pax', 1, -0.6, 0, ['x...x.o.x...x.o.', 'x..ox...x..ox.o.']], ['skin', 0.52, 0.5, 0.008, ['....x..o....x..x', '....x..o.o..x...', '..o.x.......x.ox']], ['shell', 0.42, 0.9, 0.006, ['..x...x...x...x.', '..x..x..x..x..x.']], ['skin', 0.34, -0.3, 0.011, ['......x.......x.', '...x......x.....']]] },
+  { bpm: 111, gain: 0.86, lines: [['pax', 1, -0.6, 0, ['x.o.x.o.x.o.x.o.', 'x.oox.o.x.oox.o.', 'x.o.x.oox.o.x.xx']], ['pax', 0.6, 0.2, 0.013, ['....x.......x...', '....x.....x.x...']], ['skin', 0.6, 0.5, 0.008, ['..x.o.x...x.o.xx', '..xoo.x...xo.oxx']], ['shell', 0.45, 0.9, 0.006, ['..x..x..x..x..xx', '..x.x.x...x.x.x.']], ['rattle', 0.55, 0.7, 0.004, ['x.x.x.x.x.x.x.x.', 'x.xxx.x.x.xxx.x.']], ['shell', 0.3, -0.4, 0.011, ['...x..x....x..x.']]] },
   { bpm: 126, gain: 1, lines: [['boom', 0.62, 0, 0, ['x...............', 'x.........x.....']], ['pax', 1, -0.6, 0, ['x.x.x.x.x.x.x.xx', 'x.xox.x.x.xox.xx']], ['pax', 0.7, 0.2, 0.013, ['..x.x...x.x.x...', '....x.x.....x.xx']], ['skin', 0.62, 0.5, 0.008, ['xooxooxoxooxooxx', 'xoxoxoxoxoxoxxxx']], ['skin', 0.45, -0.2, 0.015, ['..x...x...x...x.', '..x..x..x..x..xx']], ['shell', 0.48, 0.9, 0.006, ['x.x.x.x.x.x.x.xx']], ['rattle', 0.65, 0.7, 0.004, ['xoxoxoxoxoxoxoxx']]] },
 ];
-/** Menu : un grand tambour lointain, un peu de bois, beaucoup de vide. */
-const CALM: Groove = { bpm: 54, gain: 0.78, lines: [['boom', 0.62, -0.2, 0, ['x...............', '................', '................']], ['pax', 0.7, -0.6, 0.005, ['......o.x.......', '..........o.x...', 'x.....o.........']], ['slitLow', 0.4, 0.4, 0.01, ['......x.........', '..............x.', '................']], ['shell', 0.28, 0.9, 0.006, ['..............x.', '................', '..........x...o.']]] };
+/** Menu : un grand tambour lointain, une carapace, beaucoup de vide. */
+const CALM: Groove = { bpm: 54, gain: 0.78, lines: [['boom', 0.62, -0.2, 0, ['x...............', '................', '................']], ['pax', 0.7, -0.6, 0.005, ['......o.x.......', '..........o.x...', 'x.....o.........']], ['skin', 0.42, 0.4, 0.01, ['......x.........', '..............x.', '................']], ['shell', 0.28, 0.9, 0.006, ['..............x.', '................', '..........x...o.']]] };
 /** Entrée des joueurs : le pas d'une marche, qui se remplit voix par voix. */
 const MARCH: Groove = { bpm: 84, gain: 1, lines: [['pax', 1, -0.6, 0, ['x...x...x...x...', 'x...x...x...x.o.']], ['rattle', 0.7, 0.7, 0.004, ['..x...x...x...x.']], ['skin', 0.6, 0.5, 0.008, ['......x.......xx', '......x.....x.xx']], ['shell', 0.45, 0.9, 0.006, ['..xx..xx..xx..xx', '..xx..xx..xxxxxx']], ['boom', 0.6, 0, 0, ['x...............', 'x.......x.......']], ['skin', 0.45, -0.2, 0.014, ['x.ox.oxox.ox.oxo']]] };
+/** Ouverture du jeu : une voix de plus à chaque étape du récit. Les échanges montrés à l'écran gardent la place d'être entendus. */
+const PROLOGUE: Groove = { bpm: 58, gain: 0.8, lines: [['boom', 0.75, -0.2, 0, ['x...............']], ['pax', 0.8, -0.6, 0.004, ['x.....o.x.......', 'x.......x...o...']], ['shell', 0.34, 0.9, 0.006, ['....x.......x...', '....x.......x.o.']], ['skin', 0.5, 0.5, 0.008, ['......x.......x.', '...o..x......ox.']], ['rattle', 0.5, 0.7, 0.004, ['x...x...x...x...', 'x...x...x...x.x.']], ['pax', 0.6, 0.2, 0.013, ['....x.......x.x.', '....x.....x.x...']]] };
 /** Fête du vainqueur : la même formation, qui danse. */
 const FEAST: Groove = { bpm: 108, gain: 0.9, lines: [['boom', 0.6, 0, 0, ['x...............', 'x.......x.......']], ['pax', 1, -0.6, 0, ['x..x..x.x..x..x.', 'x..x..x.x.x.x.x.']], ['skin', 0.6, 0.5, 0.008, ['..x..xx...x..xxo', '..xo.xx...xo.xxx']], ['rattle', 0.6, 0.7, 0.004, ['x.xox.xox.xox.xo']], ['shell', 0.42, 0.9, 0.006, ['x..x..x.x..x..x.']]] };
 
@@ -35,6 +37,8 @@ const FIGURES: readonly (readonly number[])[] = [[3, 4, 5], [2, 4, 5], [3, 4, 4.
 /** Pas de la signature, en secondes : « BOUM — ta ta ta — BOUM ». */
 const STEP = 0.135;
 const CLOSE = 60;
+/** Le récit de l'ouverture dure plus longtemps que cela ; tout coup de tambour plus tardif est celui du titre. */
+const TITLE = 36;
 
 /** Tempo entendu en ce moment, en battements par minute ; 0 quand les tambours se taisent. Le public le lit pour frapper en mesure. */
 export const pulse = { bpm: 0 };
@@ -58,8 +62,13 @@ export class Drums {
   }
   /** Le défilé commence avec les trompes et se remplit. */
   march(now: number): void { this.#march = now; this.#groove = null; this.#next = 0; }
-  /** Ouverture : de grands coups espacés, qui se rapprochent jusqu'au face-à-face. */
-  opening(now: number): void { this.#opening = now; this.#groove = null; this.#next = now + 3; this.#step = 0; }
+  /** Ouverture : de grands coups espacés, qui se remplissent jusqu'au titre. */
+  opening(now: number): void { this.#opening = now; this.#groove = null; }
+  /** Gros plan sur le tambour pendant l'ouverture : un coup pile à l'image, et la mesure repart de là. Faux hors de l'ouverture, ou au titre. */
+  accent(now: number): boolean {
+    if (this.#opening < 0 || now - this.#opening > TITLE) return false;
+    this.#one('boom', 0.95, now, 0); this.#one('pax', 0.5, now + 0.012, 0.4); this.#groove = PROLOGUE; this.#bars.fill(0); this.#step = 1; this.#next = now + 15 / PROLOGUE.bpm; return true;
+  }
   stopOpening(): void { this.#opening = -1; }
   /** Coup qui ferme une scène : le silence qui suit appartient à l'image. */
   close(now: number, solemn: boolean): void {
@@ -149,12 +158,10 @@ export class Drums {
     if (this.#next < now) this.#next = now + 0.05;
     while (this.#next < now + 0.14) { const wave = 0.5 - 0.5 * Math.cos(this.#step * 0.26); this.#hit('skin', (0.12 + Math.min(0.45, (touches - 5) * 0.045)) * (0.45 + wave * 0.75), this.#step % 2 ? 0.45 : -0.45, this.#near(0.86, 0.02), this.#next + this.#random() * 0.012, false); this.#step++; this.#next += 0.118; }
   }
-  /** Ouverture : un coup toutes les trois secondes et demie, puis de plus en plus serré. */
   #build(now: number): void {
-    const since = now - this.#opening; if (since > 40) { this.#opening = -1; return; }
-    if (now < this.#next) return; const k = Math.min(1, since / 33);
-    this.#hit(this.#step % 2 ? 'pax' : 'boom', 0.45 + 0.4 * k, this.#step % 2 ? 0.4 : -0.2, this.#near(1, 0.02), now + 0.05, false); if (k > 0.35) this.#hit('heart', 0.35 + 0.4 * k, 0, 0.96, now + 0.4, false); if (k > 0.6) this.#hit('rattle', 0.8, 0.8, 1, now + 0.06, false);
-    this.#step++; this.#next = now + 3.6 - 2.5 * k;
+    const since = now - this.#opening; if (since > 52) { this.#opening = -1; return; }
+    if (since < 2.4 || now < this.#quietUntil) { this.#groove = null; return; }
+    const k = Math.min(1, since / 40); this.#play(now, PROLOGUE, PROLOGUE.bpm + 26 * k, 0.6 + 0.35 * k, 1 + Math.floor(k * 5.5));
   }
   #celebrate(now: number): void {
     if (this.#feast < 0 || now < this.#feast) return; const since = now - this.#feast; const fade = Math.max(0, 1 - since / 11); if (fade <= 0) { this.#groove = null; return; }

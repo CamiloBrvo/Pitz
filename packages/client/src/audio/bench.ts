@@ -7,26 +7,28 @@ import { createAudio, usage } from './index.ts';
 import { RECIPES, type SoundName } from './sounds.ts';
 
 const RATE = 48000; const HOP = 768; const FRAME = HOP / RATE;
-export type Scenario = 'match' | 'tension' | 'ours' | 'theirs' | 'macaw' | 'launch' | 'victory' | 'defeat' | 'opening' | 'strikes' | 'bounces' | 'moves' | 'jingles' | 'entrance' | 'menu' | 'crowd' | 'cues';
+export type Scenario = 'match' | 'long' | 'tension' | 'ours' | 'theirs' | 'macaw' | 'launch' | 'victory' | 'defeat' | 'opening' | 'strikes' | 'bounces' | 'moves' | 'jingles' | 'entrance' | 'menu' | 'crowd' | 'cues';
 interface Mark { t: number; what: string }
 let bank: Map<SoundName, Samples> | null = null;
 const db = (v: number): number => Math.round(200 * Math.log10(Math.max(1e-6, v))) / 10;
 
 export async function mixdown(kind: Scenario, seconds: number, volume: Partial<typeof DEFAULT_SETTINGS.volume> = {}, seed = 7, level: ConstructorParameters<typeof Bot>[1] = 'champion', local = 0): Promise<{ wav: string; stats: Record<string, unknown>; left: Float32Array; right: Float32Array; marks: Mark[] }> {
   bank ??= new Map((Object.keys(RECIPES) as SoundName[]).map((n) => [n, RECIPES[n].make()]));
-  usage.full = usage.refused = 0; const random = Math.random; const dice = rng(seed); Math.random = dice;
+  usage.full = usage.refused = usage.effects = 0; const random = Math.random; const dice = rng(seed); Math.random = dice;
   try {
     const settings = structuredClone(DEFAULT_SETTINGS); Object.assign(settings.volume, volume);
     const oc = new OfflineAudioContext(2, Math.round(seconds * RATE), RATE); const audio = createAudio(settings, { context: oc, samples: bank });
     const m = new Match({ mode: 'quick' }, seed); const st = m.state; const n = st.players.length; const bots = st.players.map((p) => new Bot(p.id, level, seed + p.id));
     const names = st.players.map(() => ''); const session = { match: m, localId: local, alpha: 0, ballOffset: { x: 0, y: 0, z: 0 }, online: false, names, paused: false, timeScale: 1, advance() { /* mené ici */ }, dispose() { m.dispose(); } } as GameSession;
-    const quiet = kind === 'menu' || kind === 'opening'; const marks: Mark[] = []; const walked = new Float32Array(8); let acc = 0; let tension = 0; const live = kind === 'match'; let done = 0;
+    const quiet = kind === 'menu' || kind === 'opening'; const marks: Mark[] = []; const walked = new Float32Array(8); let acc = 0; let tension = 0; const live = kind === 'match' || kind === 'long'; let done = 0;
     const mark = (t: number, e: MatchEvent): void => { if (e.type === 'strike') marks.push({ t, what: `${e.player === local ? 'moi' : 'autre'} ${e.quality}` }); else if (e.type === 'point') marks.push({ t, what: `point ${e.reason}` }); };
     const emit = (t: number, e: MatchEvent): void => { mark(t, e); audio.events([e], session); };
     const each = (t: number, every: number, from = 1): number => { const i = Math.floor((t - from) / every); if (t < from || i < done) return -1; done = i + 1; return i; };
     const frame = (t: number): void => {
       if (live) {
         acc += FRAME; while (acc >= DT) { acc -= DT; m.step(bots.map((b) => b.think(m) ?? NO_INPUT)); if (m.events.length) { for (const e of m.events) mark(t, e); audio.events(m.events, session); } }
+        // Longue durée : la partie repart de zéro dès qu'elle est finie.
+        if (kind === 'long' && st.phase === 'over' && st.tick - st.phaseTick > 480) { st.score[0] = st.score[1] = 0; st.winner = null; st.golden = false; st.clockTicks = 0; st.phase = 'pause'; st.phaseTick = st.tick; }
         const near = Math.max(st.score[0], st.score[1]) >= m.pointsToWin - 1 || st.golden; const want = Math.min(1, st.rallyTouches * 0.085 + (near ? 0.35 : 0)); tension += (want - tension) * Math.min(1, FRAME * 1.6);
       } else if (kind === 'tension') {
         // Une manche égale, montée à la main : service, vingt touches au rythme réel, puis la même chose en balle de match.
@@ -56,7 +58,7 @@ export async function mixdown(kind: Scenario, seconds: number, volume: Partial<t
     audio.unlock(); audio.setScene(quiet ? 'menu' : 'match', 'copan', 'dawn');
     for (let i = 1; i * HOP < oc.length; i++) void oc.suspend(i * FRAME).then(() => { frame(i * FRAME); void oc.resume(); });
     const out = await oc.startRendering(); const L = out.getChannelData(0); const R = out.getChannelData(1); m.dispose();
-    return { wav: wav(L, R), stats: { ...measure(L, R, marks), voixPleines: usage.full, refuses: usage.refused }, left: L, right: R, marks };
+    return { wav: wav(L, R), stats: { ...measure(L, R, marks), voixPleines: usage.full, refuses: usage.refused, effetsRefuses: usage.effects }, left: L, right: R, marks };
   } finally { Math.random = random; }
 }
 
