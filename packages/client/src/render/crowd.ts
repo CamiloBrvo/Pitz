@@ -13,7 +13,7 @@ import { air } from './sky.ts';
 import { swayNode } from './wind.ts';
 
 export type Role = 'noble' | 'villager' | 'servant' | 'musician' | 'priest' | 'guard' | 'king';
-export interface Spot { x: number; y: number; z: number; yaw: number; role: Role; seated: boolean; /** Enfant, placé près d'un adulte. */ child?: boolean; /** Vendeur ou porteur qui circule. */ path?: Path }
+export interface Spot { x: number; y: number; z: number; yaw: number; role: Role; seated: boolean; /** Enfant, placé près d'un adulte. */ child?: boolean; /** Vendeur ou porteur qui circule. */ path?: Path; /** Variante imposée. */ model?: string }
 /** Ancien format, encore fourni par loadCrowd. Le public animé charge ses propres fichiers et n'en a plus besoin. */
 export interface CrowdModel { near: THREE.BufferGeometry; far: THREE.BufferGeometry; roles: readonly Role[]; seated: boolean; source?: THREE.MeshStandardMaterial }
 export type { Ask, Mood } from './npc.ts';
@@ -23,7 +23,7 @@ const DIR = 'models/chars/'; const { min, max, hypot, tan, PI, abs } = Math;
 
 // ---------- fichiers ----------
 interface Variant { name: string; frame: Frame; female: boolean; near: THREE.BufferGeometry; mid: THREE.BufferGeometry; farAt: number; dom: string[] }
-interface Kit { people: Variant[]; casts: Cast[]; motion: Motion; col: THREE.DataArrayTexture; nrm: THREE.DataArrayTexture; far: THREE.DataTexture; farCount: number; layers: string[] }
+interface Kit { people: Variant[]; casts: Cast[]; motion: Motion; col: THREE.DataArrayTexture; nrm: THREE.DataArrayTexture; far: THREE.DataTexture; farCount: number; layers: string[]; move: number }
 const kits = new Map<number, Promise<Kit | null>>(); const pause = (): Promise<void> => new Promise((ok) => { setTimeout(ok, 0); });
 
 /** Planche de cases -> tableau de textures, par petites tranches pour ne pas figer l'image. */
@@ -39,7 +39,9 @@ function plain(m: THREE.Mesh): THREE.BufferGeometry {
   const g = m.geometry; const o = new THREE.BufferGeometry(); const v = new THREE.Vector3(); const n = g.attributes.position.count; const P = new Float32Array(n * 3); const N = new Float32Array(n * 3); const U = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(g.attributes.position, i).applyMatrix4(m.matrixWorld).toArray(P, i * 3); v.fromBufferAttribute(g.attributes.normal, i).normalize().toArray(N, i * 3); U[i * 2] = (g.attributes.uv.getX(i) - 0.5) * 128; U[i * 2 + 1] = (g.attributes.uv.getY(i) - 0.5) * 128; }
   const bytes = (k: string, norm: boolean): THREE.BufferAttribute => { const a = g.attributes[k]; const b = new Uint8Array(n * 4); for (let i = 0; i < n; i++) for (let c = 0; c < 4; c++) b[i * 4 + c] = Math.round(a.getComponent(i, c) * (norm ? 255 : 1)); return new THREE.BufferAttribute(b, 4, true); };
-  o.setIndex(g.index); o.setAttribute('position', new THREE.BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.BufferAttribute(N, 3)); o.setAttribute('uv', new THREE.BufferAttribute(U, 2)); o.setAttribute('aData', bytes('_data', false)); o.setAttribute('aBone', bytes('_bone', false)); o.setAttribute('aLoad', bytes('_load', true)); return o;
+  o.setIndex(g.index); o.setAttribute('position', new THREE.BufferAttribute(P, 3)); o.setAttribute('normal', new THREE.BufferAttribute(N, 3)); o.setAttribute('uv', new THREE.BufferAttribute(U, 2)); o.setAttribute('aData', bytes('_data', false)); o.setAttribute('aBone', bytes('_bone', false)); o.setAttribute('aLoad', bytes('_load', true));
+  // Visage : déplacement de chaque sommet, bouche ouverte (w > 0) ou paupières closes (w < 0).
+  const mv = g.attributes._move; const q = new Int8Array(n * 4); if (mv) for (let i = 0; i < n; i++) for (let c = 0; c < 4; c++) q[i * 4 + c] = Math.round(mv.getComponent(i, c) * 127); o.setAttribute('aMove', new THREE.BufferAttribute(q, 4, true)); return o;
 }
 /** Épaisseur du corps habillé, bras exclus, par tranche de 5 cm. */
 function girth(g: THREE.BufferGeometry): { front: Float32Array; side: Float32Array } {
@@ -48,7 +50,7 @@ function girth(g: THREE.BufferGeometry): { front: Float32Array; side: Float32Arr
 const FARW = 2048; const FARV = 4;
 async function open(small: boolean): Promise<Kit | null> {
   try {
-    const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${DIR}crowd_people.glb`); g.scene.updateMatrixWorld(true); const info = g.scene.userData as { layers: string[]; cols: number; px: number }; const mesh = new Map<string, THREE.Mesh>(); g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh.set(o.name, o as THREE.Mesh); });
+    const g = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${DIR}crowd_people.glb`); g.scene.updateMatrixWorld(true); const info = g.scene.userData as { layers: string[]; cols: number; px: number; move?: number }; const mesh = new Map<string, THREE.Mesh>(); g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh.set(o.name, o as THREE.Mesh); });
     const people: Variant[] = []; const fars: THREE.BufferGeometry[] = []; let most = 0;
     for (const [k, m] of mesh) { const r = /^CHR_(.+)_LOD0$/.exec(k); if (!r) continue; const u = m.userData as { seat: boolean; female: boolean; H: number; joints: Frame['joints']; ends: Frame['ends']; dom: string[] }; const far = plain(mesh.get(`CHR_${r[1]}_LOD2`)!); most = max(most, far.index!.count); fars.push(far); const near = plain(m); people.push({ name: r[1], frame: { joints: u.joints, ends: u.ends, seat: u.seat, H: u.H, ...girth(near) }, female: u.female, near, mid: plain(mesh.get(`CHR_${r[1]}_LOD1`)!), farAt: 0, dom: u.dom }); await pause(); }
     // Niveau lointain : tous les modèles dans une texture, tirés par numéro de sommet. Les triangles manquants sont repliés sur un point.
@@ -57,7 +59,7 @@ async function open(small: boolean): Promise<Kit | null> {
     const far = new THREE.DataTexture(T, FARW, H, THREE.RGBAFormat, THREE.FloatType); far.minFilter = far.magFilter = THREE.NearestFilter; far.needsUpdate = true;
     const to = small ? info.px / 2 : info.px; const [motion, col, nrm] = await Promise.all([Motion.bake(people), sheet('crowd_col.webp', info.layers.length, info.cols, info.px, to, true), sheet('crowd_nrm.webp', info.layers.length, info.cols, info.px, to, false)]);
     const casts = people.map((p, i): Cast => { const k = trade(p.name).kit; return { name: p.name, tracks: motion.tracks[i], column: i * NB * 2, H: p.frame.H, neck: p.frame.joints[5], seat: p.frame.seat, free: k.l === 'free' && k.r === 'free' }; });
-    return { people, casts, motion, col, nrm, far, farCount: most, layers: info.layers };
+    return { people, casts, motion, col, nrm, far, farCount: most, layers: info.layers, move: info.move ?? 0.03 };
   } catch (e) { console.warn('Public animé absent', e); return null; }
 }
 /** Charge une seule fois par finesse de texture. */
@@ -95,7 +97,7 @@ const relief = (at: V2, n: V3): V3 => { const p = positionView; const q0 = p.dFd
 
 interface Look { near: THREE.Material; far: THREE.Material; shade: THREE.Material }
 function materials(k: Kit, data: THREE.DataTexture, cover: boolean): Look {
-  const W = k.motion.width; const H = k.motion.height; const who = attribute<'vec2'>('who', 'vec2');
+  const W = k.motion.width; const H = k.motion.height; const FIRM = float((H - 0.5) / H) as unknown as F; const who = attribute<'vec2'>('who', 'vec2'); const cloths = k.layers.indexOf('m_stripe') + 1;
   const make = (pull: boolean, shade: boolean): THREE.Material => {
     const id = int(who.x.add(0.5)); const D = (i: number): V4 => textureLoad(data, ivec2(int(i), id)) as unknown as V4; const m = shade ? new THREE.MeshBasicNodeMaterial() : new FolkMaterial();
     // Sommet : lu dans la géométrie, ou dans la texture commune pour le niveau lointain.
@@ -103,11 +105,17 @@ function materials(k: Kit, data: THREE.DataTexture, cover: boolean): Look {
     if (pull) { const base = int(D(6).w.add(positionGeometry.x).add(0.5)).mul(FARV); const R = (i: number): V4 => { const n = base.add(int(i)); return textureLoad(k.far, ivec2(n.mod(int(FARW)), n.div(int(FARW)))) as unknown as V4; }; const a = R(0); const b = R(1); const d = R(3); P = a.xyz as unknown as V3; N = b.xyz as unknown as V3; UV = vec2(a.w, b.w) as unknown as V2; A = R(2); B = d; G = vec4(d.z, d.z.oneMinus(), 0, 0) as unknown as V4; }
     else { P = positionGeometry as unknown as V3; N = attribute<'vec3'>('normal', 'vec3') as unknown as V3; UV = uv() as unknown as V2; A = attribute<'vec4'>('aData', 'vec4').mul(255) as unknown as V4; B = attribute<'vec4'>('aBone', 'vec4').mul(255) as unknown as V4; G = attribute<'vec4'>('aLoad', 'vec4') as unknown as V4; }
     m.positionNode = Fn(() => {
-      const d0 = D(0).toVar(); const d1 = D(1).toVar(); const d2 = D(2).toVar(); const p0 = P.toVar(); const n0 = N.toVar(); const ya = d1.y.div(H); const yb = d1.z.div(H); const mixed = d1.w;
+      const d0 = D(0).toVar(); const d1 = D(1).toVar(); const d2 = D(2).toVar(); const p0 = P.toVar(); const n0 = N.toVar(); if (!pull) { const mv = attribute<'vec4'>('aMove', 'vec4'); const life = d2.w; p0.addAssign(mv.xyz.mul(k.move).mul(mv.w.greaterThan(0).select(life.fract(), life.floor().div(31).mul(mv.w.lessThan(-0.5).select(float(1), float(0)))))); } const ya = d1.y.div(H); const yb = d1.z.div(H); const mixed = d1.w;
       const bone = (b: F, p: V3, n: V3 | null): { p: V3; n: V3 | null } => {
         const x = d2.z.add(b.add(0.5).floor().mul(2)).add(0.5); const at = (o: number, y: F): V4 => texture(k.motion.tex, vec2(x.add(o).div(W), y)).level(float(0)) as unknown as V4;
         const qa = at(0, ya as unknown as F); const qb = at(0, yb as unknown as F); const s = qa.dot(qb).lessThan(0).select(float(-1), float(1)); const q = mix(qb.mul(s), qa, mixed).normalize().toVar() as unknown as V4; const t = mix(at(1, yb as unknown as F), at(1, ya as unknown as F), mixed).xyz as unknown as V3;
-        return { p: spin(q, p).add(t) as unknown as V3, n: n ? spin(q, n) : null };
+        const rest = at(0, FIRM).xyz as unknown as V3; const place = t.toVar();
+        // En plein fondu, le bras se reconstruit depuis l'épaule : coude et poignet restent attachés même entre deux gestes opposés.
+        const k0 = b.add(0.5).floor(); const root = k0.greaterThan(15).select(float(16), float(8)); const rank = k0.sub(root); if (n) If(mixed.lessThan(0.995).and(rank.greaterThan(0.5)).and(rank.lessThan(3.5)), () => {
+          const read = (i: number, o: number, y: F): V4 => texture(k.motion.tex, vec2(d2.z.add(root.add(i).mul(2)).add(0.5 + o).div(W), y)).level(float(0)) as unknown as V4; const turnOf = (i: number): V4 => { const a = read(i, 0, ya as unknown as F); const c = read(i, 0, yb as unknown as F); return mix(c.mul(a.dot(c).lessThan(0).select(float(-1), float(1))), a, mixed).normalize() as unknown as V4; };
+          const seg = (i: number): V3 => spin(turnOf(i), read(i + 1, 0, FIRM).xyz.sub(read(i, 0, FIRM).xyz) as unknown as V3); place.assign(mix(read(0, 1, yb as unknown as F), read(0, 1, ya as unknown as F), mixed).xyz.add(seg(0))); If(rank.greaterThan(1.5), () => { place.addAssign(seg(1)); }); If(rank.greaterThan(2.5), () => { place.addAssign(seg(2)); });
+        });
+        return { p: spin(q, p.sub(rest) as unknown as V3).add(place) as unknown as V3, n: n ? spin(q, n) : null };
       };
       const p = vec3(0).toVar(); const n = vec3(0).toVar(); const turn = float(0).toVar(); const list: [F, F][] = [[B.x as unknown as F, G.x as unknown as F], [B.y as unknown as F, G.y as unknown as F]]; if (!pull) list.push([B.z as unknown as F, G.z as unknown as F], [B.w as unknown as F, G.w as unknown as F]);
       for (const [b, g] of list) If(g.greaterThan(0.004), () => { const r = bone(b, p0 as unknown as V3, n0 as unknown as V3); p.addAssign(r.p.mul(g)); n.addAssign(r.n!.mul(g)); turn.addAssign(g.mul(b.sub(6).abs().lessThan(0.5).select(float(1), b.sub(5).abs().lessThan(0.5).select(float(0.5), b.sub(4).abs().lessThan(0.5).select(float(0.10), float(0)))))); });
@@ -119,10 +127,13 @@ function materials(k: Kit, data: THREE.DataTexture, cover: boolean): Look {
     if (shade) { m.colorNode = vec3(0); return m; }
     const f = m as FolkMaterial; const slot = A.w; const t1 = D(3); const t2 = D(4); const t3 = D(5); const is = (n: number): THREE.Node<'bool'> => slot.sub(n).abs().lessThan(0.5) as unknown as THREE.Node<'bool'>;
     const tint = varying(is(1).select(t1.xyz, is(2).select(t2.xyz, is(3).select(t3.xyz, vec3(1))))) as unknown as V3; const layer = varying(is(1).and(t1.w.greaterThan(-0.5)).select(t1.w, is(2).and(t2.w.greaterThan(-0.5)).select(t2.w, A.x))) as unknown as F; const kind = varying(vec4(is(3).select(float(1), float(0)), is(5).select(float(0.85), is(1).or(is(2)).select(float(0.30), float(0.08))), is(4).select(float(1), float(0)), A.y.div(255))) as unknown as V4; const wet = varying(is(6).select(float(1), float(0))) as unknown as F; const fade = varying(who.y) as unknown as F; const at = varying(UV) as unknown as V2;
-    const z = int(layer.add(0.5)); const c = texture(k.col, at).depth(z) as unknown as V4; const nr = texture(k.nrm, at).depth(z) as unknown as V4; const xy = nr.xy.mul(2).sub(1); const hair = kind.z.greaterThan(0.5); const ao = kind.w as unknown as F;
+    const z = int(layer.add(0.5)); const c = texture(k.col, at).depth(z) as unknown as V4; const nr = texture(k.nrm, at).depth(z) as unknown as V4; const hair = kind.z.greaterThan(0.5); const ao = kind.w as unknown as F;
     const noise = interleavedGradientNoise(screenCoordinate.xy); f.maskNode = fade.greaterThanEqual(0).select(noise.lessThanEqual(fade), noise.greaterThan(fade.negate())) as unknown as THREE.Node<'bool'>;
+    // De près, le fil se voit : trame et chaîne de 3 mm, effacées dès qu'un fil passe sous deux pixels.
+    const yarn = at.mul(170); const seen = smoothstep(0.75, 0.25, yarn.fwidth().length()).mul(layer.lessThan(cloths - 0.5).select(float(1), float(0))).toVar(); const cell = yarn.fract().sub(0.5); const over = yarn.x.floor().add(yarn.y.floor()).mod(2).abs().greaterThan(0.5); const bump = over.select(cell.x, cell.y); const thread = mix(float(1), float(1).sub(bump.mul(bump).mul(4)).mul(0.30).add(0.80), seen);
+    const lean = bump.mul(seen).mul(0.55); const xy = nr.xy.mul(2).sub(1).add(over.select(vec2(lean, 0), vec2(0, lean)));
     // Creux teintés de chaud sur la peau, de froid ailleurs : jamais de brun sale.
-    const deep = mix(mix(vec3(0.52, 0.55, 0.62), vec3(0.62, 0.42, 0.36), kind.x), vec3(1), smoothstep(0.12, 0.88, ao)); f.colorNode = vec4(c.rgb.mul(tint).mul(deep), hair.select(nr.b, float(1))); f.alphaTest = 0.42; f.alphaToCoverage = cover; f.side = THREE.DoubleSide; f.shadowSide = THREE.FrontSide;
+    const deep = mix(mix(vec3(0.52, 0.55, 0.62), vec3(0.62, 0.42, 0.36), kind.x), vec3(1), smoothstep(0.12, 0.88, ao)); f.colorNode = vec4(c.rgb.mul(tint).mul(deep).mul(thread), hair.select(nr.b, float(1))); f.alphaTest = 0.42; f.alphaToCoverage = cover; f.side = THREE.DoubleSide; f.shadowSide = THREE.FrontSide;
     f.normalNode = relief(at, vec3(xy, xy.dot(xy).oneMinus().max(0.05).sqrt()) as unknown as V3); f.roughnessNode = mix(hair.select(float(0.52), nr.b), float(0.10), wet.mul(0.9)); f.metalness = 0; f.aoNode = ao.mul(0.85).add(0.15); f.envMapIntensity = 0.8;
     f.mrtNode = mrt({ velocity: vec4((still.get('velocity') as unknown as V4).xy, 1, 1) }); f.light = () => new FolkLight(kind.x as unknown as F, kind.y as unknown as F, kind.z as unknown as F, ao); return f;
   };
@@ -147,7 +158,7 @@ class Batch {
 const REACH = { high: { near: 5.5, mid: 14, budget: 450e3, shade: 24 }, medium: { near: 3.5, mid: 9, budget: 230e3, shade: 16 } }; const BAND = 0.12;
 const PLAIN = ['ecru', 'white', 'red', 'rust', 'blue', 'ochre', 'dark', 'green']; const FIGURED = ['patA', 'patB', 'patC'];
 /** Étoffes par rang : le peuple porte surtout des tons de coton et de terre, la cour des rouges, des bleus et des motifs. */
-const TASTE: Record<string, readonly string[]> = { villager: ['ecru', 'ecru', 'ecru', 'white', 'rust', 'rust', 'ochre', 'red', 'dark', 'green', 'blue'], noble: ['white', 'white', 'red', 'blue', 'green', 'ochre', 'rust'], servant: ['ecru', 'ecru', 'white', 'rust'], musician: ['white', 'ecru', 'red', 'ochre', 'green'], priest: ['dark', 'dark', 'blue'], guard: ['ecru', 'rust'] };
+const TASTE: Record<string, readonly string[]> = { villager: ['ecru', 'ecru', 'ecru', 'white', 'rust', 'rust', 'ochre', 'red', 'dark', 'green', 'blue'], noble: ['white', 'white', 'red', 'blue', 'green', 'ochre', 'rust'], servant: ['ecru', 'ecru', 'white', 'rust'], musician: ['white', 'ecru', 'red', 'ochre', 'green'], priest: ['dark', 'white', 'ecru', 'red', 'dark', 'ochre'], guard: ['ecru', 'rust'] };
 const FR = new THREE.Frustum(); const SP = new THREE.Sphere();
 
 /** Foule animée. Mêmes appels qu'avant (`cheer`, `hush`, `update`), plus `watch`, `events`, `ask`. */
@@ -160,14 +171,14 @@ export class Crowd {
   constructor(_models: readonly CrowdModel[], spots: readonly Spot[], _focus: { x: number; z: number }, seed = 7) {
     this.count = spots.length; const small = spots.length < 400; this.#reach = small ? REACH.medium : REACH.high;
     // Un triangle vide dit quelle caméra filme : le niveau de détail suit l'image, plans rapprochés compris.
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); const probe = (this.#probe = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ colorWrite: false, depthWrite: false }))); probe.name = 'FX_crowd_probe'; probe.frustumCulled = false; probe.onBeforeRender = (_r, _s, cam) => { const c = cam as THREE.PerspectiveCamera; if (!c.isPerspectiveCamera) return; this.#seen = true; this.#view.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); this.#eye.setFromMatrixPosition(c.matrixWorld); this.#zoom = tan((c.fov * PI) / 360) / 0.57735; }; this.group.add(probe);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)); const probe = (this.#probe = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ colorWrite: false, depthWrite: false }))); probe.name = 'FX_crowd_probe'; probe.frustumCulled = false; probe.onBeforeRender = (_r, _s, cam) => { const c = cam as THREE.PerspectiveCamera; if (c.isPerspectiveCamera) this.#note(c); }; this.group.add(probe);
     void loadPeople(small && spots.length > 60).then((k) => { if (k && !this.#dead) this.#build(k, spots, seed); });
   }
 
   #build(k: Kit, spots: readonly Spot[], seed: number): void {
     this.#kit = k; const used = new Int16Array(k.people.length); const recent: { x: number; z: number; m: number }[] = []; const models: number[] = []; const role = (n: string): string => n.split('_')[0];
     const cast = (s: Spot, rnd: () => number): Cast | null => {
-      const fit: number[] = []; k.people.forEach((p, i) => { const r = role(p.name); const load = /villager_(m3|f2|f4)$/.test(p.name); if (s.child ? r !== 'child' : r !== (s.role === 'king' ? 'noble' : s.role) || p.frame.seat !== s.seated) return; if (s.path ? !load : load && rnd() < 0.72) return; fit.push(i); }); if (!fit.length) { const any = k.people.findIndex((p) => role(p.name) === s.role); if (any < 0) return null; fit.push(any); }
+      const fit: number[] = []; if (s.model) { const i = k.people.findIndex((p) => p.name === s.model); if (i >= 0) { used[i]++; models.push(i); recent.push({ x: s.x, z: s.z, m: i }); return k.casts[i]; } } k.people.forEach((p, i) => { const r = role(p.name); const load = /villager_(m3|f2|f4)$/.test(p.name); if (s.child ? r !== 'child' : r !== (s.role === 'king' ? 'noble' : s.role) || p.frame.seat !== s.seated) return; if (s.path ? !load : load && rnd() < 0.72) return; fit.push(i); }); if (!fit.length) { const any = k.people.findIndex((p) => role(p.name) === s.role); if (any < 0) return null; fit.push(any); }
       // Parmi trois tirages, on garde la variante la moins vue alentour.
       let best = fit[0]; let low = 1e9; for (let t = 0; t < 3; t++) { const c = fit[Math.floor(rnd() * fit.length)]; let n = used[c] * 0.02; for (const q of recent) if (q.m === c) { const d = hypot(q.x - s.x, q.z - s.z); if (d < 3) n += 3 - d; } if (n < low) { low = n; best = c; } }
       used[best]++; recent.push({ x: s.x, z: s.z, m: best }); models.push(best); return k.casts[best];
@@ -202,6 +213,10 @@ export class Crowd {
   /** Événements du pas de simulation : camps, balle de match, ara, plongeon. */
   events(ev: readonly MatchEvent[], m: Match): void { if (ev.length) this.society?.events(ev, m); }
   tempo(bpm: number): void { this.society?.tempo(bpm); }
+
+  #note(c: THREE.PerspectiveCamera): void { this.#seen = true; this.#view.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); this.#eye.setFromMatrixPosition(c.matrixWorld); this.#zoom = tan((c.fov * PI) / 360) / 0.57735; }
+  /** Caméra de l'image à venir. À appeler juste avant `update`, position et focale finales : sans cela le tri suit l'image précédente et les gradins manquent une image après une coupe. */
+  see(camera: THREE.PerspectiveCamera): void { camera.updateProjectionMatrix(); camera.updateMatrixWorld(); this.#note(camera); }
 
   update(dt: number, tension: number): void {
     const so = this.society; const k = this.#kit; if (!so || !k) return; const t0 = performance.now(); const g = this.group.position;

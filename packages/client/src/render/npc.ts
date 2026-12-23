@@ -31,6 +31,8 @@ const STILL: Track = { row: 0, frames: 1, len: 1 };
 export const TEXELS = 7; const F = TEXELS * 4;
 /** Allure du geste de marche, en mètres par seconde pour 1,60 m. */
 const PACE = 0.863;
+/** Voix par geste : ouverture moyenne de la bouche, battements par seconde. Absent : bouche fermée. */
+const VOICE: Partial<Record<ClipId, readonly [number, number]>> = { cheer0: [0.85, 1.1], cheer1: [0.8, 1.7], cheer2: [0.6, 2.1], cheer3: [0.9, 1.1], shout: [1, 0.9], awe: [0.75, 0.5], upawe: [0.75, 0.5], upcheer: [0.85, 1.1], upclap: [0.35, 1.3], groan: [0.6, 0.5], worry: [0.25, 0.3], talk0: [0.32, 3.1], talk1: [0.34, 2.7], point: [0.3, 2.3], bless: [0.35, 1.4] };
 
 export class Person {
   readonly i: number; readonly cast: Cast; readonly seat: Seat; x: number; y: number; z: number; readonly yaw0: number; yaw: number; readonly size: number;
@@ -41,6 +43,8 @@ export class Person {
   mood: Mood = 'calm'; until = 0; moodEnd = 0; pend: Mood | null = null; pendAt = 0; pendEnd = 0; power = 0;
   /** Point demandé par une mise en scène. */ spot: { readonly x: number; readonly y: number; readonly z: number } | null = null;
   /** 0 balle, 1 voisin, 2 au loin, 3 roi, 4 point demandé. */ gaze = 0; gazeEnd = 0; head = 0; tilt = 0; wantHead = 0; wantTilt = 0; wantYaw = 0; farX = 0; farZ = 0;
+  /** Assis de nature, debout pour l'instant. */ tall = false; /** Geste à ne pas couper avant cette heure : se lever, se rasseoir. */ hold = 0;
+  mouth = 0; blink = 0; blinkAt = 0;
   leg = 0; along = 0; halt = 0; led = false; way: 1 | -1 = 1; readonly walker: boolean;
   constructor(i: number, cast: Cast, seat: Seat, size: number, temper: number, quick: number) { this.i = i; this.cast = cast; this.seat = seat; this.x = seat.x; this.y = seat.y; this.z = seat.z; this.yaw0 = this.yaw = this.wantYaw = PI - seat.yaw; this.size = size; this.temper = temper; this.quick = quick; this.walker = !!seat.path; }
 }
@@ -53,7 +57,7 @@ export class Society {
     this.#s = seed; this.#king = king; const rnd = this.#rnd; let i = 0;
     for (const s of seats) {
       const c = pick(s, rnd, i); if (!c) continue; const noble = s.role === 'noble' || s.role === 'king' || s.role === 'priest' || s.role === 'guard'; const t = noble ? rnd() * 0.38 : 0.35 + rnd() * 0.65; const kid = c.H < 1.35;
-      const p = new Person(i++, c, s, kid ? 0.88 + rnd() * 0.24 : 0.955 + rnd() * 0.085, kid ? 0.7 + rnd() * 0.3 : t, 0.6 + rnd()); p.until = rnd() * 3; p.gazeEnd = rnd() * 4; if (p.walker) { p.leg = floor(rnd() * (s.path!.at.length / 3 - 1)); p.along = rnd(); p.way = rnd() < 0.5 ? 1 : -1; }
+      const p = new Person(i++, c, s, s.role === 'priest' ? 0.90 + rnd() * 0.17 : kid ? 0.88 + rnd() * 0.24 : 0.955 + rnd() * 0.085, kid ? 0.7 + rnd() * 0.3 : t, 0.6 + rnd()); p.until = rnd() * 3; p.gazeEnd = rnd() * 4; if (p.walker) { p.leg = floor(rnd() * (s.path!.at.length / 3 - 1)); p.along = rnd(); p.way = rnd() < 0.5 ? 1 : -1; }
       this.people.push(p);
     }
     this.data = new Float32Array(max(1, this.people.length) * F); this.#gather(); for (const p of this.people) { this.#choose(p); p.ta = rnd() * p.a.len; p.mix = 1; this.#still(p); }
@@ -62,10 +66,10 @@ export class Society {
 
   /** Petits groupes de voisins de même rang ; chaque groupe soutient un camp. */
   #gather(): void {
-    const free = this.people.filter((p) => !p.walker && (p.seat.role === 'noble' || p.seat.role === 'villager')); const taken = new Set<Person>();
+    const free = this.people.filter((p) => !p.walker && (p.seat.role === 'noble' || p.seat.role === 'villager' || p.seat.role === 'priest')); const taken = new Set<Person>();
     for (const p of free) {
       if (taken.has(p)) continue; const want = 2 + floor(this.#rnd() * 3); const g = [p]; taken.add(p);
-      const near = free.filter((q) => !taken.has(q) && q.seat.role === p.seat.role && abs(q.y - p.y) < 0.5 && hypot(q.x - p.x, q.z - p.z) < 1.35).sort((a, b) => hypot(a.x - p.x, a.z - p.z) - hypot(b.x - p.x, b.z - p.z)); for (const q of near.slice(0, want - 1)) { g.push(q); taken.add(q); }
+      const near = free.filter((q) => !taken.has(q) && (q.seat.role === p.seat.role || (q.seat.role !== 'villager' && p.seat.role !== 'villager')) && abs(q.y - p.y) < 0.5 && hypot(q.x - p.x, q.z - p.z) < 1.35).sort((a, b) => hypot(a.x - p.x, a.z - p.z) - hypot(b.x - p.x, b.z - p.z)); for (const q of near.slice(0, want - 1)) { g.push(q); taken.add(q); }
       // Les nobles de l'ouest penchent pour le sud, ceux de l'est pour le nord ; le peuple se partage.
       const r = this.#rnd(); const side = p.seat.role === 'noble' ? (r < 0.7 ? (p.x < 0 ? 0 : 1) : r < 0.85 ? -1 : p.x < 0 ? 1 : 0) : r < 0.46 ? 0 : r < 0.84 ? 1 : -1;
       const k = this.#groups.length; for (const q of g) { q.group = k; q.side = side; q.mate = g.length > 1 ? g[(g.indexOf(q) + 1) % g.length] : null; } this.#groups.push(g);
@@ -105,19 +109,27 @@ export class Society {
   get informed(): boolean { return this.time - this.#lastPoint < 0.4; }
 
   #play(p: Person, id: ClipId, rate = 3.2, speed = 1, from = -1): void {
-    const t = p.cast.tracks[id] ?? p.cast.tracks.idle0 ?? STILL; const same = p.a === t; p.clip = id; p.va = speed; if (same) return;
+    const t = p.cast.tracks[id] ?? p.cast.tracks.idle0 ?? STILL; const same = p.a === t; p.clip = id; if (same) { p.va = speed; if (t.once) p.ta = 0; return; }
     // La pose la plus présente reste dessous pendant que la nouvelle monte.
-    if (p.mix > 0.45) { p.b = p.a; p.tb = p.ta; p.vb = p.va; } p.a = t; p.ta = from >= 0 ? from : this.#rnd() * t.len; p.mix = 0; p.rate = rate;
+    if (p.mix > 0.45) { p.b = p.a; p.tb = p.ta; p.vb = p.va; } p.a = t; p.va = speed; p.ta = from >= 0 ? from : this.#rnd() * t.len; p.mix = 0; p.rate = rate;
   }
   #any(a: ClipId, b: ClipId, c: ClipId, d: ClipId = a): ClipId { const r = this.#rnd() * 4; return r < 1 ? a : r < 2 ? b : r < 3 ? c : d; }
 
+  /** Assis : un ara ou une victoire met debout ; le calme revenu, on se rassoit. Vrai si le geste est choisi. */
+  #seated(p: Person, r: number): boolean {
+    const t = this.time; const up = p.cast.tracks.up; const down = p.cast.tracks.down; if (!up || !down) return false; const glad = p.mood === 'awe' || p.mood === 'rise' || (p.mood === 'joy' && p.power * (0.55 + p.temper) > 1);
+    if (!p.tall) { if (!glad) return false; p.tall = true; this.#play(p, 'up', 4, 1, 0); p.hold = p.until = t + up.len * 0.94; p.gaze = 0; return true; }
+    if (!glad && p.mood !== 'joy') { p.tall = false; this.#play(p, 'down', 3, 1, 0); p.hold = p.until = t + down.len * 0.95; return true; }
+    this.#play(p, p.mood === 'rise' ? 'upidle' : p.mood === 'awe' && r < 0.35 ? 'upawe' : r < 0.55 && p.power * (0.4 + p.temper) > 0.5 ? 'upcheer' : r < 0.9 ? 'upclap' : 'upidle', 3, 0.9 + this.#rnd() * 0.2); p.until = t + 1.4 + r * 2; p.gaze = p.mate && r > 0.8 ? 1 : 0; return true;
+  }
+
   /** Choisit le prochain geste, quand le précédent a assez duré. */
   #choose(p: Person): void {
-    const r = this.#rnd(); const role = p.seat.role; const t = this.time; const v = 0.88 + this.#rnd() * 0.24; const noble = role === 'noble' || role === 'king'; p.until = t + 2.5 + r * 5;
+    const r = this.#rnd(); const role = p.seat.role; const t = this.time; const v = 0.88 + this.#rnd() * 0.24; const noble = role === 'noble' || role === 'king'; p.until = t + 2.5 + r * 5; if (p.cast.seat && this.#seated(p, this.#rnd())) return;
     if (role === 'musician') { this.#perform(p); return; }
     if (role === 'guard') { const on = p.mood !== 'calm'; this.#play(p, on ? 'alert' : 'watch', 2, v); p.gaze = on ? 0 : 2; return; }
     if (role === 'servant' && !p.walker) { const fan = !!p.cast.tracks.fan; this.#play(p, fan ? (p.mood === 'joy' && r < 0.5 ? 'clap' : 'fan') : 'shade', 2.4, fan ? v * (p.mood === 'joy' ? 1.3 : 1) : 1); p.gaze = r < 0.55 ? 0 : 3; return; }
-    if (role === 'priest') { const w = p.mood === 'awe' || p.mood === 'bow'; this.#play(p, w ? 'bless' : r < 0.62 ? 'censer' : 'idle3', 1.8, w ? 1 : v); p.gaze = r < 0.5 ? 0 : 2; if (w) p.until = t + 5; return; }
+    if (role === 'priest' && !(p.mood === 'calm' && (p.speaking > t || r > 0.45))) { const w = p.mood === 'awe' || p.mood === 'bow'; this.#play(p, w ? 'bless' : r < 0.62 ? 'censer' : 'idle3', 1.8, w ? 1 : v); p.gaze = r < 0.5 ? 0 : 2; if (w) p.until = t + 5; return; }
     switch (p.mood) {
       case 'joy': case 'awe': {
         const strong = p.power * (0.4 + p.temper); p.gaze = p.mate && r < 0.22 ? 1 : 0; p.until = t + 0.9 + r * 1.8;
@@ -147,7 +159,7 @@ export class Society {
 
   /** Une conversation : l'un parle, les autres l'écoutent, puis la parole tourne. */
   #talk(): void {
-    if (!this.#groups.length) return; const g = this.#groups[floor(this.#rnd() * this.#groups.length)]; if (g.length < 2) return; for (const p of g) if (p.mood !== 'calm' || p.pend || p.speaking > this.time) return;
+    if (!this.#groups.length) return; const g = this.#groups[floor(this.#rnd() * this.#groups.length)]; if (g.length < 2) return; for (const p of g) if (p.mood !== 'calm' || p.pend || p.speaking > this.time || p.tall || p.hold > this.time) return;
     const who = g[floor(this.#rnd() * g.length)]; const t = 4 + this.#rnd() * 5; who.speaking = this.time + t; who.until = 0; const show = this.#rnd() < 0.35; if (show) { this.#play(who, 'point', 3, 1, 0); who.until = this.time + 3.4; who.gaze = 0; who.gazeEnd = this.time + 3; }
     for (const p of g) if (p !== who) { p.mate = who; p.gaze = show ? 0 : 1; p.gazeEnd = this.time + t * (0.6 + this.#rnd() * 0.5); if (this.#rnd() < 0.55) { this.#play(p, 'listen', 2.2, 0.9 + this.#rnd() * 0.2); p.until = this.time + t; } } else p.mate = g[(g.indexOf(who) + 1) % g.length];
   }
@@ -176,8 +188,8 @@ export class Society {
     const people = this.people;
     for (let i = 0; i < people.length; i++) {
       const p = people[i];
-      if (p.pend && t >= p.pendAt) { const from = p.mood; p.mood = p.pend; p.moodEnd = p.pendEnd; p.pend = null; if (from !== p.mood || p.mood === 'joy' || p.mood === 'awe') { if (!p.walker || p.halt) p.until = 0; } }
-      if (p.mood !== 'calm' && t > p.moodEnd) { p.mood = 'calm'; p.spot = null; p.until = min(p.until, t + this.#rnd() * 0.8); }
+      if (p.pend && t >= p.pendAt) { const from = p.mood; p.mood = p.pend; p.moodEnd = p.pendEnd; p.pend = null; if (from !== p.mood || p.mood === 'joy' || p.mood === 'awe') { if (!p.walker || p.halt) p.until = p.hold > t ? p.hold : 0; } }
+      if (p.mood !== 'calm' && t > p.moodEnd) { p.mood = 'calm'; p.spot = null; p.until = max(p.hold, min(p.until, t + this.#rnd() * 0.8)); }
       if (p.walker) { if (!p.halt && (p.mood === 'joy' || p.mood === 'awe') && p.temper > 0.5) { p.halt = p.moodEnd; p.until = 0; } if (p.halt > t && p.mood !== 'calm' && t > p.until) this.#choose(p); this.#walk(p, dt); }
       else if (t > p.until) this.#choose(p); if (p.spot && p.mood !== 'calm') p.gaze = 4;
       if (t > p.gazeEnd && p.mood === 'calm') { const r = this.#rnd(); p.gazeEnd = t + 1.5 + r * 4; if (p.clip !== 'point' && !(p.speaking > t)) p.gaze = this.#rnd() < 0.62 + tension * 0.5 ? 0 : p.mate && this.#rnd() < 0.6 ? 1 : 2; if (p.gaze === 2) { p.farX = p.x + sin(p.yaw0 + (r - 0.5) * 2.4) * 9; p.farZ = p.z + cos(p.yaw0 + (r - 0.5) * 2.4) * 9; } }
@@ -188,8 +200,12 @@ export class Society {
         const calm = p.walker && !p.halt ? 0.35 : p.clip === 'listen' || p.clip === 'shout' || p.clip === 'tense' ? 0.45 : 1; p.wantHead = max(-1.05, min(1.05, wrap(to - p.yaw))) * calm; p.wantTilt = max(-0.4, min(0.5, atan2(eye - ty, hypot(dx, dz)))) * calm;
       }
       const e = 1 - exp(-dt * (3.2 + p.quick * 3.4)); p.head += (p.wantHead - p.head) * e; p.tilt += (p.wantTilt - p.tilt) * e; p.yaw += wrap(p.wantYaw - p.yaw) * (1 - exp(-dt * (p.walker ? 5 : 2.4)));
-      p.ta += dt * p.va; if (p.ta >= p.a.len) p.ta %= p.a.len; p.tb += dt * p.vb; if (p.tb >= p.b.len) p.tb %= p.b.len; p.mix = min(1, p.mix + dt * p.rate); const mx = p.mix * p.mix * (3 - 2 * p.mix);
+      p.ta += dt * p.va; if (p.ta >= p.a.len) p.ta = p.a.once ? p.a.len : p.ta % p.a.len; p.tb += dt * p.vb; if (p.tb >= p.b.len) p.tb = p.b.once ? p.b.len : p.tb % p.b.len; p.mix = min(1, p.mix + dt * p.rate); const mx = p.mix * p.mix * (3 - 2 * p.mix);
       const o = i * F; d[o] = p.x; d[o + 1] = p.y; d[o + 2] = p.z; d[o + 3] = p.yaw; d[o + 5] = p.a.row + (p.ta / p.a.len) * p.a.frames + 0.5; d[o + 6] = p.b.row + (p.tb / p.b.len) * p.b.frames + 0.5; d[o + 7] = mx; d[o + 8] = p.head; d[o + 9] = p.tilt;
+      // Visage : clignement toutes les 2 à 7 s, parfois double ; bouche menée par la voix du geste. Deux nombres dans un.
+      if (t > p.blinkAt) { p.blink = 1; p.blinkAt = t + (this.#rnd() < 0.15 ? 0.28 : 2 + this.#rnd() * 5); } else if (p.blink > 0) p.blink = max(0, p.blink - dt * 5.5);
+      const vo = VOICE[p.clip]; let open = 0; if (vo) { const beat = (t + i * 0.37) * vo[1] * 6.283; open = vo[0] * min(1, 0.55 + 0.45 * sin(beat) + 0.18 * sin(beat * 2.3 + i)); } p.mouth += (max(0, open) - p.mouth) * min(1, dt * 14);
+      const lid = p.blink > 0 ? min(1, (1 - abs(p.blink - 0.5) * 2) * 1.7) : 0; d[o + 11] = floor(lid * 31 + 0.5) + min(0.98, p.mouth);
     }
   }
 }

@@ -47,6 +47,17 @@ const LANES: readonly { at: readonly number[]; stops: readonly number[]; top: nu
   { at: [-13, 22.5, -9.5, 26.2, -3, 26.6, 4, 26.6, 9.5, 26.2, 13, 22.5], stops: [1, 3, 4], top: 2 },
 ];
 const LANE_Z = -25.3;
+/** Musiciens : x, z, modèle (m1 trompe, m2 tambour, m3 carapace, m4 hochets). */
+const BAND: readonly (readonly [number, number, string])[] = [[-5.2, 22.05, 'm2'], [-3.4, 22.05, 'm2'], [-1.6, 22.05, 'm2'], [-4.3, 22.75, 'm1'], [-2.5, 22.75, 'm1'], [-6.05, 22.2, 'm3'], [-0.75, 22.2, 'm3'], [-5.6, 23.05, 'm4'], [-1.15, 23.0, 'm4']];
+/** Sud-est : x, z, rang, modèle, point regardé (le milieu du groupe, tiré vers le terrain). */
+const COURT_SOUTH: readonly (readonly [number, number, Role, string, number, number])[] = [
+  [1.55, 22.5, 'priest', '', 2.6, 21.6], [2.25, 22.15, 'noble', 'noble_m2', 1.6, 21.2], [2.2, 22.95, 'priest', '', 1.9, 21.4],
+  [3.35, 23.5, 'servant', 'servant_f1', 3.6, 21],
+  [3.95, 22.3, 'noble', 'noble_m1', 4.9, 21.7], [4.75, 22.45, 'priest', '', 4.0, 21.6],
+  [4.6, 24.1, 'priest', '', 5.4, 23.2], [5.35, 23.95, 'noble', 'noble_f1', 4.7, 23],
+  [6.0, 22.75, 'servant', 'servant_m1', 6.2, 20],
+  [6.55, 22.25, 'priest', '', 7.3, 21.4], [7.3, 22.4, 'noble', 'noble_m2', 6.5, 21.6], [7.05, 23.05, 'priest', '', 6.9, 21.2], [7.45, 24.2, 'servant', 'servant_f1', 6.6, 22],
+];
 
 export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, seed = 11): Spot[] {
   let s = seed; const rnd = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -70,8 +81,10 @@ export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, s
   put(SLOPE_X + 0.95, 0, 'king', true, 5.6, 3); for (const z of [-2.6, 2.6]) put(SLOPE_X + 1.0, z, 'servant', false, 5.6, 3);
   fill(Math.round(wanted * 0.24), () => { const side = rnd() < 0.5 ? -1 : 1; const front = rnd() < 0.55; return [side * (SLOPE_X + (front ? 0.55 : 1.25) + rnd() * 0.25), (rnd() - 0.5) * 26, rnd() < 0.9 ? 'noble' : 'servant', front && rnd() < 0.4, 5.6, 3]; });
   fill(Math.round(wanted * 0.6), () => [(rnd() - 0.5) * 30, -(BACK_Z + 0.4 + rnd() * 9), 'villager', false, 9]);
-  fill(9, () => [-6 + rnd() * 5, BACK_Z + 1.6 + rnd() * 1.4, 'musician', false, 4]);
-  fill(Math.round(wanted * 0.05), () => [1.5 + rnd() * 6, BACK_Z + 1.8 + rnd() * 2.5, 'priest', false, 4]);
+  // Orchestre à places fixes, les mêmes à toutes les qualités : on peut le filmer de près. Tambours devant, trompes entre deux tambours.
+  for (const [x, z, m] of BAND) { const n = out.length; if (put(x, z, 'musician', false, 4) && out[n]) { out[n].model = `musician_${m}`; out[n].yaw = 0; } }
+  // Prêtres et dignitaires par petits groupes qui se parlent, un serviteur entre deux.
+  for (const [x, z, role, m, ex, ez] of COURT_SOUTH) { const n = out.length; if (put(x, z, role, false, 4) && out[n]) { if (m) out[n].model = m; out[n].yaw = Math.PI - Math.atan2(ex - x, ez - z); } }
   fill(Math.round(wanted * 0.05), () => [(rnd() < 0.5 ? -1 : 1) * (7.6 + rnd() * 2.5), BACK_Z + rnd() * 4, 'guard', false, 4]);
   // Enfants devant leurs parents, un pour douze villageois.
   const folk = out.filter((o) => o.role === 'villager'); for (let k = 0; k < folk.length; k += 12) { const o = folk[k]; const n = out.length; if (put(o.x + (rnd() < 0.5 ? -0.5 : 0.5), o.z + 0.12, 'villager', false, o.y + 0.3) && out[n]) out[n].child = true; }
