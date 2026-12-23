@@ -131,9 +131,11 @@ export function bodyMaterial(src: THREE.MeshStandardMaterial, d: Dress = {}): TH
   }
   if (kind === 'skin') {
     const px = grid(face); const g = texture(pores(), px); const base0 = src.normalMap ? texture(src.normalMap, uv()).xyz : vec3(0.5, 0.5, 1); const flat = amount ? float(1).sub(amount.mul(0.5)) : float(1);
-    m.normalMap = null; m.normalNode = normalMap(vec3(base0.xy.add(g.xy.sub(0.5).mul(flat).mul(0.36)), base0.z)); 
-    // La sueur brille par plaques : front, épaules, poitrine, là où la peau est déjà lisse.
-    const wet = smoothstep(0.62, 0.36, rough).mul(sweat).mul(flat); rough = mix(rough, rough.mul(0.62), wet).add(g.a.sub(0.43).mul(-0.10)).clamp(0.2, 1) as unknown as F; rgb = rgb.mul(g.a.sub(0.43).mul(0.22).add(1)) as unknown as V3;
+    m.normalMap = null;     // La sueur brille par plaques : front, épaules, poitrine, là où la peau est déjà lisse.
+    const wet = smoothstep(0.62, 0.36, rough).mul(sweat).mul(flat); rough = mix(rough, rough.mul(face ? 0.80 : 0.62), wet).add(g.a.sub(0.43).mul(-0.10)).clamp(0.2, 1) as unknown as F; rgb = rgb.mul(g.a.sub(0.43).mul(0.22).add(1)) as unknown as V3;
+    // Le film de sueur comble le relief moyen du visage : il reste les pores, pas des bosses.
+    const calm = face ? wet.mul(0.9).saturate().oneMinus().mul(0.55).add(0.25) : float(1);
+    m.normalNode = normalMap(vec3(base0.xy.sub(0.5).mul(calm).add(0.5).add(g.xy.sub(0.5).mul(flat).mul(face ? 0.44 : 0.36)), base0.z));
   }
   if (kind === 'cloth' && orm) {
     // Trame du coton : le canal de finesse désigne les étoffes tissées (0,2 à 0,85) ; cuir, jade et plumes n'en ont pas.
@@ -145,14 +147,19 @@ export function bodyMaterial(src: THREE.MeshStandardMaterial, d: Dress = {}): TH
   m.colorNode = vec4(rgb, base.a); m.roughnessNode = rough; return m;
 }
 
-/** Oeil : cornée lisse, iris qui garde de la lumière, deux reflets toujours présents. */
+/** Oeil : cornée lisse, iris qui garde de la lumière, un éclat toujours présent. */
 function eye(src: THREE.MeshStandardMaterial): THREE.Material {
   const m = new THREE.MeshStandardNodeMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(m, src); m.name = src.name; m.metalness = 0; m.metalnessMap = null; m.roughnessMap = null; m.normalMap = null; m.roughness = 0.09; m.envMapIntensity = 0.75;
   const r = (positionViewDirection as unknown as V3).negate().reflect(normalView as unknown as V3); const at = (x: number, y: number, z: number): F => { const l = Math.hypot(x, y, z); return r.dot(vec3(x / l, y / l, z / l)) as unknown as F; };
-  const alb = src.map ? (texture(src.map, uv()).rgb as unknown as V3) : (vec3(0.05) as unknown as V3);
+  const raw = src.map ? (texture(src.map, uv()).rgb as unknown as V3) : (vec3(0.05) as unknown as V3);
+  // Iris presque noir : le brun saturé virait à l'orange en plein soleil. Le blanc de l'oeil ne change pas.
+  const warm = smoothstep(0.35, 0.75, raw.r.sub(raw.b).div(raw.r.add(0.01))); const alb = mix(raw, mix(raw, vec3(raw.dot(vec3(0.3, 0.5, 0.2))), 0.35).mul(0.42), warm.mul(smoothstep(0.72, 0.69, uv().y))) as unknown as V3; m.colorNode = alb;
   // Le bas de la planche porte les dents et la langue : elles restent dans l'ombre de la bouche.
   const ball = smoothstep(0.72, 0.69, uv().y); m.roughnessNode = mix(float(0.62), float(0.09), ball); m.aoNode = ball.mul(0.78).add(0.22);
-  m.emissiveNode = vec3(0.70, 0.82, 0.95).mul(smoothstep(0.86, 0.985, at(-0.30, 0.72, 0.60))).mul(0.045).add(vec3(1, 0.96, 0.88).mul(smoothstep(0.985, 0.996, at(0.26, 0.60, 0.74))).mul(0.55)).add(alb.mul(0.05)).mul(ball);
+  // Tête penchée, tout reflet vrai passe sous la paupière : un éclat reste donc attaché à l'iris, du même côté pour les deux yeux.
+  const spot = (x: number, y: number, a: number): F => smoothstep(a, a * 0.45, uv().sub(vec2(0.5 + x, 0.34 - y)).length()) as unknown as F; const front = smoothstep(0.35, 0.75, (normalView as unknown as V3).dot(positionViewDirection as unknown as V3));
+  const glint = vec3(1, 0.96, 0.88).mul(spot(0.052, 0.020, 0.026).mul(0.62).mul(front).max(smoothstep(0.984, 0.994, at(0.29, 0.17, 0.94)).mul(0.7))).add(vec3(0.70, 0.82, 0.95).mul(spot(-0.055, -0.045, 0.045).mul(0.05).mul(front)));
+  m.emissiveNode = glint.add(vec3(0.70, 0.82, 0.95).mul(smoothstep(0.86, 0.985, at(-0.34, 0.12, 0.93))).mul(0.05)).add(alb.mul(0.05)).mul(ball);
   return m;
 }
 

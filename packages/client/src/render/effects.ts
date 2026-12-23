@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
+import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, normalView, positionViewDirection, sin, smoothstep, texture, uniform, uv, vec3 } from 'three/tsl';
 import { ALLEY_X, ALLEY_Z, MACAWS, SLOPE_ANGLE, SLOPE_X, slopeHeight } from '@pitz/game-core';
 import { hits, steps } from './actors.ts';
+import { gltf } from './characters.ts';
 import { carry } from './performance.ts';
 import { DT, PHYSICS, Path, halfAt, type GameSessionLike } from './session-like.ts';
 import type { Settings } from '../app/contracts.ts';
@@ -116,9 +117,19 @@ class Flash {
   }
 }
 
+/** Caoutchouc patiné : planche de Blender, et un reflet de contour doux qui détache la balle des fonds sombres. */
+function ballSkin(src: THREE.MeshStandardMaterial): THREE.MeshStandardNodeMaterial {
+  const m = new THREE.MeshStandardNodeMaterial({ map: src.map, normalMap: src.normalMap, normalScale: src.normalScale, roughnessMap: src.roughnessMap, aoMap: src.aoMap, metalness: 0 }); m.name = 'MAT_ball';
+  for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 8;
+  // À l'ombre, seul le ciel éclaire et le relief s'efface : bandes, creux et stuc se lisent alors par leur couleur.
+  if (m.map) { const c = texture(m.map, uv()).rgb; const l = c.dot(vec3(0.3, 0.55, 0.15)); m.colorNode = c.mul(l.div(0.02).pow(0.36).clamp(0.4, 2.0)).mul(vec3(1.50, 1.32, 1.18)); } m.envMapIntensity = 0.6;
+  const edge = float(1).sub(normalView.dot(positionViewDirection).saturate()).pow(3.2); const sky = normalView.y.mul(0.35).add(0.65);
+  m.emissiveNode = vec3(0.115, 0.082, 0.058).mul(edge).mul(sky); return m;
+}
+
 export class Effects {
   readonly group = new THREE.Group();
-  readonly ball: THREE.Group;
+  readonly ball: THREE.Group; readonly ready: Promise<void>; readonly #near: THREE.Mesh; #far: THREE.Mesh | null = null;
   readonly dust = new Dust();
   readonly #shadow: THREE.Mesh; readonly #marker: THREE.Mesh; readonly #ring: THREE.Mesh; readonly #outline: THREE.Mesh; readonly #macaw: THREE.Mesh;
   readonly #mk = uniform(0); readonly #timing = uniform(0); readonly #shadowK = uniform(1); readonly #macawK = uniform(0);
@@ -130,10 +141,16 @@ export class Effects {
   readonly #goal = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 40), new THREE.MeshBasicNodeMaterial({ color: 0x18b394 }));
   readonly land = { x: 0, z: 0, t: 0, on: false };
 
-  constructor(ballModel?: THREE.Object3D) {
+  constructor() {
     this.ball = new THREE.Group();
-    if (ballModel) this.ball.add(ballModel);
-    else { const b = new THREE.Mesh(new THREE.SphereGeometry(PHYSICS.ball.radius, 32, 20), new THREE.MeshStandardNodeMaterial({ color: 0x1c1613, roughness: 0.62 })); b.castShadow = true; this.ball.add(b); }
+    this.ball.name = 'PRP_balle'; this.ball.rotation.set(0.8, 0.8, 0); this.ball.rotateY(1.57);     // au repos, à l'accueil : bandes croisées et stuc face au regard
+    const near: THREE.Mesh = this.#near = new THREE.Mesh(new THREE.SphereGeometry(PHYSICS.ball.radius, 32, 20) as THREE.BufferGeometry, new THREE.MeshStandardNodeMaterial({ color: 0x2a1c14, roughness: 0.6 })); near.castShadow = true; this.ball.add(near);
+    // Balle de bandes enroulées : la sphère simple ne sert que si le fichier manque.
+    this.ready = gltf.loadAsync('models/env/ball.glb').then((g) => {
+      const get = (n: string): THREE.Mesh => g.scene.getObjectByName(n) as THREE.Mesh; const a = get('PRP_ball_LOD0'); const b = get('PRP_ball_LOD1'); const m = ballSkin(a.material as THREE.MeshStandardMaterial);
+      near.geometry.dispose(); near.geometry = a.geometry; near.material = m; near.position.copy(a.position); near.scale.copy(a.scale); near.quaternion.copy(a.quaternion);
+      this.#far = new THREE.Mesh(b.geometry, m); this.#far.position.copy(b.position); this.#far.scale.copy(b.scale); this.#far.quaternion.copy(b.quaternion); this.#far.castShadow = true; this.#far.visible = false; this.ball.add(this.#far);
+    }, (e: unknown) => { console.warn('Balle absente', e); });
     const flat = (size: number, order: number): [THREE.Mesh, THREE.MeshBasicNodeMaterial] => {
       const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       const g = new THREE.PlaneGeometry(size, size); g.rotateX(-Math.PI / 2); const me = new THREE.Mesh(g, m); me.renderOrder = order; me.position.y = 0.012; return [me, m];
@@ -175,6 +192,7 @@ export class Effects {
     const w = this.#ax.set(b.wx, b.wy, b.wz); const wl = w.length();
     if (wl > 0.01 && !s.paused) this.ball.quaternion.premultiply(this.#spin.setFromAxisAngle(w.divideScalar(wl), wl * dt));
     this.#outline.visible = set.ballOutline;
+    if (this.#far) { const away = ball.distanceToSquared(cam.position) > 64; this.#near.visible = !away; this.#far.visible = away; }
     const ax = Math.abs(ball.x); const onSlope = ax > ALLEY_X && Math.abs(ball.z) < ALLEY_Z; const g = onSlope ? slopeHeight(Math.min(ax, SLOPE_X)) : 0;
     this.#shadow.position.set(ball.x, g + (onSlope ? 0.06 : 0.012), ball.z); this.#shadow.rotation.z = onSlope ? Math.sign(ball.x) * SLOPE_ANGLE : 0; const h = Math.max(0, ball.y - g - 0.1);
     this.#shadow.scale.setScalar(0.34 + h * 0.13); this.#shadowK.value = Math.max(0.16, 0.72 - h * 0.12);

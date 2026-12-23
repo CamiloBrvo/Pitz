@@ -54,6 +54,7 @@ Celles du prompt : allée 28 × 7 m, zones de fond 14 × 6 m, bordure 0,5 m, pen
 - Vase Kimbell (700-800) : ceinture lourde en bois et cuir, genouillère, coiffe de cerf, gradins en fond. **Un joueur y a la main sur la balle.** La faute de main vient de l'*ulama* moderne, pas de l'image maya (JAUNE pour l'image, ROUGE pour la règle).
 - Vase Cleveland 1990.180 (600-1000) : joueur qui plonge, protection épaisse. Bonne base pour l'animation de plongeon.
 - Balle : 3 à 4 kg dans l'*ulama* de hanche actuel (Wikipédia). 3,5 kg pour 20 cm est cohérent avec du caoutchouc plein, environ 3,9 kg calculés. Les vases montrent parfois des balles bien plus grosses.
+- Balle en bandes de caoutchouc enroulées sur un noyau plein : **ROUGE** pour Copán en 755. Technique décrite pour la Mésoamérique, d'après Wikipédia (ouvrages d'origine non consultés). Couleur, bandes apparentes, craquelures et stuc : `SOURCE MANQUANTE`.
 
 ## Musique
 | Élément | Niveau | Source |

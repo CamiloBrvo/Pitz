@@ -16,6 +16,7 @@ const SIZES = {
   bank_col: [4096, 46], bank_nrm: [2048, 44], bank_orm: [1536, 40], floor_col: [1536, 46], floor_nrm: [1024, 42], floor_orm: [768, 40], court_ao: [2048, 46], marker_col: [512, 55], marker_nrm: [512, 52], marker_orm: [256, 45],
   facade_col: [2048, 50], facade_nrm: [2048, 46], facade_orm: [1024, 42], buildings_ao: [2048, 46], macaw_head_col: [2048, 56], macaw_head_nrm: [2048, 52], macaw_head_orm: [1024, 46],
   stucco_col: [1024, 50], stucco_nrm: [1024, 48], stucco_orm: [1024, 48], trim_col: [2048, 50], trim_nrm: [1024, 50], trim_orm: [512, 45], wood_col: [1024, 48], wood_nrm: [512, 50], cloth_col: [1024, 52], cloth_nrm: [512, 50], thatch_col: [768, 46], thatch_nrm: [512, 48], earth_col: [512, 48], earth_nrm: [512, 48], stone_col: [512, 48], stone_nrm: [512, 48],
+  ball_col: [1920, 46], ball_nrm: [1920, 34], ball_orm: [960, 38],
   bark_col: [2048, 46], bark_nrm: [2048, 42], atlas_col: [2048, 52], far_col: [2048, 50], far_nrm: [2048, 44],
 };
 const SHARED = /^MAT_(stucco|daub|trim3?|wood|thatch|cloth|prop_(earth|thatch|wood|trim|cloth))$/;
