@@ -4,8 +4,8 @@ import { atan, cameraPosition, float, fog, max, mix, normalize, positionWorld, p
 import type { Ambience } from '../app/contracts.ts';
 
 type F = THREE.Node<'float'>; type V2 = THREE.Node<'vec2'>; type V3 = THREE.Node<'vec3'>;
-/** Heures du jour. `dusk` n'est pas encore dans le contrat. */
-export type Hour = Ambience | 'dusk';
+/** Heures du jour. `dusk` n'est pas encore dans le contrat ; `rise`, le lever du soleil, sert au menu et à l'ouverture et compte comme une aube. */
+export type Hour = Ambience | 'dusk' | 'rise';
 
 export interface Mood {
   /** Soleil : couleur, force, azimut depuis le nord, hauteur (degrés). */
@@ -29,15 +29,20 @@ export const MOODS: Record<Hour, Mood> = {
     sky: 0xbccbd4, ground: 0xa98a6c, hemi: 2.9, env: 0.5, haze: 0x8ba3a6, toward: 0xdccdb8, away: 0x9dbfd0, reach: 2300, mist: 0.24,
     shaft: 0xffdcb8, shaftI: 0.5, exposure: 0.72, bloom: 0.2, bloomAt: 1.5, motes: 1, fire: 0.55, rim: 1,
   },
+  rise: {
+    sun: 0xffc592, sunI: 5.4, az: 14, el: 13, zenith: 0x4a7298, mid: 0xd2b3a0, horizon: 0xffcb98, glow: 0xffa25c, glowI: 0.9, cloud: 0xffd2ac, shade: 0xa08a92, cover: 0.5,
+    sky: 0xb7b6bf, ground: 0xa88464, hemi: 2.4, env: 0.45, haze: 0xa39a90, toward: 0xf4c592, away: 0xeebb98, reach: 1500, mist: 0.42,
+    shaft: 0xffbe86, shaftI: 0.6, exposure: 0.78, bloom: 0.24, bloomAt: 1.4, motes: 1, fire: 1.1, rim: 1.2,
+  },
   noon: {
-    sun: 0xfff6ea, sunI: 6.9, az: 200, el: 58, zenith: 0x0f4f9e, mid: 0x4b97cf, horizon: 0xc4e2ea, glow: 0xffffff, glowI: 0.35, cloud: 0xffffff, shade: 0x8fb0cb, cover: 0.62,
-    sky: 0xb2cbdc, ground: 0xa58d70, hemi: 2.3, env: 0.45, haze: 0x7fb0bd, toward: 0xd3e6e6, away: 0xa6cbdb, reach: 1900, mist: 0.12,
+    sun: 0xfff4e6, sunI: 6.3, az: 200, el: 58, zenith: 0x2f6bab, mid: 0x74acd0, horizon: 0xd2e4e6, glow: 0xffffff, glowI: 0.35, cloud: 0xffffff, shade: 0x8fb0cb, cover: 0.62,
+    sky: 0xb2cbdc, ground: 0xb09a80, hemi: 2.9, env: 0.55, haze: 0x7fb0bd, toward: 0xd3e6e6, away: 0xa6cbdb, reach: 1700, mist: 0.14,
     shaft: 0xfff0d2, shaftI: 0.16, exposure: 0.66, bloom: 0.12, bloomAt: 2.6, motes: 0.15, fire: 0.3, rim: 0.55,
   },
   dusk: {
-    sun: 0xff8a55, sunI: 1.5, az: 318, el: 9, zenith: 0x101d45, mid: 0x47508a, horizon: 0xf0894e, glow: 0xff7a3c, glowI: 0.8, cloud: 0xff9a6e, shade: 0x353a66, cover: 0.55,
-    sky: 0x4d6aa8, ground: 0x1f2a44, hemi: 1.6, env: 0.4, haze: 0x2f4470, toward: 0xd07a5a, away: 0x3c4d80, reach: 700, mist: 0.45,
-    shaft: 0xff9a66, shaftI: 0.3, exposure: 1.0, bloom: 0.3, bloomAt: 0.95, motes: 0.5, fire: 3.4, rim: 0.8,
+    sun: 0xff9560, sunI: 3.4, az: 338, el: 14, zenith: 0x1b2c58, mid: 0x5f6190, horizon: 0xf0894e, glow: 0xff7a3c, glowI: 0.8, cloud: 0xff9a6e, shade: 0x353a66, cover: 0.55,
+    sky: 0x8292bd, ground: 0x5a4650, hemi: 2.5, env: 0.5, haze: 0x4a5a80, toward: 0xd98a68, away: 0x525f8c, reach: 1500, mist: 0.4,
+    shaft: 0xff9a66, shaftI: 0.35, exposure: 1.05, bloom: 0.3, bloomAt: 0.95, motes: 0.5, fire: 2.8, rim: 0.8,
   },
 };
 
@@ -74,7 +79,7 @@ export function haze(): THREE.Node {
   const thick = y.mul(-0.011).exp().mul(0.7).add(0.3); const far = float(1).sub(L.sub(26).max(0).div(air.reach).pow(0.85).mul(-1.9).mul(thick).exp());
   // Deux hauteurs de nappes : les crêtes et les toits en émergent.
   const low = smoothstep(26, 2, y.add(drift.sub(0.5).mul(34))).mul(smoothstep(46, 230, L)).mul(air.mist);
-  const tint = mix(air.haze, veil(dir), smoothstep(120, 1050, L)); return fog(mix(tint, veil(dir), low.mul(0.6)), max(far, low).min(0.93));
+  const tint = mix(air.haze, veil(dir), smoothstep(120, 1050, L)); return fog(mix(tint, veil(dir), low.mul(0.6)), max(far, low).min(0.93021));
 }
 
 export class Sky {

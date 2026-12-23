@@ -9,15 +9,15 @@ export function worldPositions(m: THREE.Mesh): Float32Array {
 
 type Simplifier = { ready: Promise<void>; simplifyWithAttributes: (i: Uint32Array, p: Float32Array, ps: number, a: Float32Array, as: number, w: number[], lock: Uint8Array | null, target: number, error: number, flags?: string[]) => [Uint32Array, number] };
 let simplifier: Promise<Simplifier> | null = null;
-/** Allège une liste de triangles sans créer de sommet : textures et ombres précalculées restent valables. `seams` autorise à fondre les coutures. */
-export async function simplify(g: THREE.BufferGeometry, index: Uint32Array, pos: Float32Array, ratio: number, error: number, seams = false): Promise<Uint32Array> {
+/** Allège une liste de triangles sans créer de sommet : textures et ombres précalculées restent valables. `seams` autorise à fondre les coutures, à éviter quand une occlusion cuite a son propre dépliage ; `tint` protège teintes et usure de sommet ; `stretch` rend aux UV compressées leur taille en mètres. */
+export async function simplify(g: THREE.BufferGeometry, index: Uint32Array, pos: Float32Array, ratio: number, error: number, seams = false, tint = false, stretch = 1): Promise<Uint32Array> {
   if (index.length < 300) return index;
   // Chargé seulement si une qualité en a besoin. Le module n'a pas de déclaration de types.
   // @ts-expect-error module sans types
   simplifier ??= import('three/addons/libs/meshopt_simplifier.module.js').then((m: { MeshoptSimplifier: Simplifier }) => m.MeshoptSimplifier);
-  const s = await simplifier!; await s.ready; const n = g.attributes.normal; const uv = g.attributes.uv; const at = new Float32Array(pos.length / 3 * 5);
-  for (let i = 0; i < n.count; i++) { at[i * 5] = n.getX(i); at[i * 5 + 1] = n.getY(i); at[i * 5 + 2] = n.getZ(i); if (uv) { at[i * 5 + 3] = uv.getX(i); at[i * 5 + 4] = uv.getY(i); } }
-  return s.simplifyWithAttributes(index, pos, 3, at, 5, seams ? [0.1, 0.1, 0.1, 0.5, 0.5] : [0.25, 0.25, 0.25, 0.6, 0.6], null, Math.floor((index.length * ratio) / 3) * 3, error, ['ErrorAbsolute', seams ? 'Permissive' : 'LockBorder'])[0];
+  const s = await simplifier!; await s.ready; const n = g.attributes.normal; const uv = g.attributes.uv; const c = tint ? g.attributes.color : undefined; const w = c ? 9 : 5; const at = new Float32Array(pos.length / 3 * w);
+  for (let i = 0; i < n.count; i++) { const k = i * w; at[k] = n.getX(i); at[k + 1] = n.getY(i); at[k + 2] = n.getZ(i); if (uv) { at[k + 3] = uv.getX(i) * stretch; at[k + 4] = uv.getY(i) * stretch; } if (c) { at[k + 5] = c.getX(i); at[k + 6] = c.getY(i); at[k + 7] = c.getZ(i); at[k + 8] = c.itemSize > 3 ? c.getW(i) : 1; } }
+  return s.simplifyWithAttributes(index, pos, 3, at, w, [...(seams ? [0.1, 0.1, 0.1, 0.5, 0.5] : [0.25, 0.25, 0.25, 0.6, 0.6]), ...(c ? [0.05, 0.05, 0.05, 0.05] : [])], null, Math.floor((index.length * ratio) / 3) * 3, error, ['ErrorAbsolute', seams ? 'Permissive' : 'LockBorder'])[0];
 }
 
 /** Copie légère d'une géométrie : mêmes sommets, autre liste de triangles. */

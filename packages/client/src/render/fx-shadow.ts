@@ -3,7 +3,8 @@ import * as THREE from 'three/webgpu';
 import { Fn, If, float, mix, shadowPositionWorld, smoothstep, texture, uniform, vec2 } from 'three/tsl';
 
 type F = THREE.Node<'float'>; type V3 = THREE.Node<'vec3'>;
-const SIZE = 2048; const BACK = 90;
+const SIZE = 2048; /** Recul de la lumière : assez loin pour ne couper aucun arbre ni bâtiment placé entre elle et la zone. */
+const back = (radius: number): number => Math.max(90, radius * 1.7);
 /** Calques de projection : ce qui bouge ou borde le terrain, puis la vallée. */
 export const LOCAL = 3; export const REMOTE = 4;
 
@@ -20,8 +21,8 @@ const soft = Fn(({ depthTexture, shadowCoord }: { depthTexture: THREE.DepthTextu
 class Held extends THREE.ShadowNode {
   readonly sunlight: THREE.DirectionalLight; readonly tex = new THREE.DepthTexture(SIZE, SIZE); readonly face: THREE.RenderTarget; readonly radius: number; readonly centre = new THREE.Vector3();
   constructor(radius: number, layer: number, bias: number, normalBias: number) {
-    const l = new THREE.DirectionalLight(); l.castShadow = true; super(l, l.shadow); this.sunlight = l; this.radius = radius; const s = l.shadow; const c = s.camera;
-    c.left = c.bottom = -radius; c.right = c.top = radius; c.near = 1; c.far = BACK + Math.max(60, radius * 1.6); c.layers.set(layer); c.updateProjectionMatrix();
+    const l = new THREE.DirectionalLight(); l.castShadow = true; super(l, l.shadow); this.sunlight = l; this.radius = radius; const s = l.shadow; const c = s.camera; c.userData.sun = true;
+    c.left = c.bottom = -radius; c.right = c.top = radius; c.near = 1; c.far = back(radius) + Math.max(60, radius * 1.6); c.layers.set(layer); c.updateProjectionMatrix();
     s.mapSize.set(SIZE, SIZE); s.bias = -bias / (c.far - c.near); s.normalBias = normalBias; s.autoUpdate = false; s.needsUpdate = true; (s as unknown as { filterNode: unknown }).filterNode = soft;
     this.tex.name = `Ombre ${radius} m`; this.tex.compareFunction = THREE.LessEqualCompare; this.face = new THREE.RenderTarget(SIZE, SIZE, { count: 0 }); this.face.depthTexture = this.tex;
   }
@@ -29,7 +30,7 @@ class Held extends THREE.ShadowNode {
   /** Centre la carte sur un point, calé sur ses pixels pour que les bords ne tremblent pas. */
   aim(x: number, y: number, z: number, right: THREE.Vector3, up: THREE.Vector3, dir: THREE.Vector3): void {
     const t = (this.radius * 2) / SIZE; const c = this.centre.set(x, y, z); const a = Math.round(c.dot(right) / t) * t; const b = Math.round(c.dot(up) / t) * t; const d = c.dot(dir);
-    c.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(dir, d); const l = this.sunlight; l.target.position.copy(c); l.position.copy(c).addScaledVector(dir, BACK); l.updateMatrixWorld(); l.target.updateMatrixWorld(); l.shadow.needsUpdate = true;
+    c.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(dir, d); const l = this.sunlight; l.target.position.copy(c); l.position.copy(c).addScaledVector(dir, back(this.radius)); l.updateMatrixWorld(); l.target.updateMatrixWorld(); l.shadow.needsUpdate = true;
   }
 }
 
@@ -43,7 +44,7 @@ export class SunShadow extends THREE.ShadowBaseNode {
       const inCourt = smoothstep(37, 32, p.sub(vec3c(0, 0, 2)).length()).toVar();
       If(a.lessThan(1).and(inCourt.greaterThan(0)), () => { lit.assign(mix(float(1), this.court as unknown as F, inCourt)); });
       If(a.greaterThan(0), () => { lit.assign(mix(lit, this.near as unknown as F, a)); });
-      return lit.mul(this.valley as unknown as F);
+      return lit.mul(mix(float(1), this.valley as unknown as F, smoothstep(226, 185, p.sub(vec3c(0, 0, 20)).length())));
     })() as unknown as THREE.Node;
   }
   /** Changement d'heure ou de décor : la vallée sera redessinée. */

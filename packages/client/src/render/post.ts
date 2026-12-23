@@ -9,7 +9,6 @@ import { air, wisps } from './sky.ts';
 
 type F = THREE.Node<'float'>; type V2 = THREE.Node<'vec2'>; type V3 = THREE.Node<'vec3'>; type V4 = THREE.Node<'vec4'>;
 type Tex = ReturnType<typeof rtt>;
-export interface PostOptions { steps: number; ao: boolean }
 
 const nowVP = uniform(new THREE.Matrix4()); const oldVP = uniform(new THREE.Matrix4());
 /** Déplacement à l'écran d'un point fixe du monde : pour les matières animées par la carte graphique, dont la position passée est inconnue. */
@@ -21,11 +20,11 @@ export const veil = mrt({ velocity: vec4(0) });
 
 export class Post {
   /** Réglages vivants : aucun ne reconstruit la chaîne. */
-  readonly u = { exposure: uniform(1), fade: uniform(0), blur: uniform(0), focus: uniform(4), dusk: uniform(0) };
+  readonly u = { exposure: uniform(1), fade: uniform(0), blur: uniform(0), focus: uniform(4), dusk: uniform(0), steps: uniform(14, 'int'), ao: uniform(1) };
   readonly #pipe: THREE.RenderPipeline; readonly #trash: { dispose(): void }[] = []; readonly #glow: ReturnType<typeof bloom>;
   readonly #cam: THREE.PerspectiveCamera; readonly #world = uniform(new THREE.Matrix4()); readonly #inv = uniform(new THREE.Matrix4()); readonly #eye = uniform(new THREE.Vector3()); readonly #near = uniform(0.1); readonly #far = uniform(2000); readonly #aspect = uniform(16 / 9); readonly #scale = uniform(1); readonly #shadow = uniform(new THREE.Matrix4()); readonly #sun: SunShadow; readonly #shift = uniform(0); readonly #sharp = uniform(0.8); readonly #scaled: [{ setResolutionScale(k: number): unknown }, number][] = []; #frame = 0; readonly #renderer: THREE.WebGPURenderer; readonly #vp = new THREE.Matrix4();
 
-  constructor(renderer: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, sun: SunShadow, o: PostOptions) {
+  constructor(renderer: THREE.WebGPURenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, sun: SunShadow) {
     this.#renderer = renderer;
     this.#cam = cam; this.#sun = sun; const u = this.u; const half = { resolutionScale: 0.5, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }; const keep = <T extends { dispose(): void }>(n: T): T => { this.#trash.push(n); return n; };
     const sc = keep(pass(scene, cam, { samples: 0 })); const both = mrt({ output, velocity: vec4(velocity, 0, 1) }); both.setBlendMode('velocity', new THREE.BlendMode(THREE.MaterialBlending)); sc.setMRT(both); this.#scaled.push([sc, 1]); const col = sc.getTextureNode('output'); const dep = sc.getTextureNode('depth'); const near = this.#near; const far = this.#far;
@@ -34,24 +33,24 @@ export class Post {
     // 1. Rayons : marche dans la carte d'ombre du terrain. Occlusion : normales tirées de la profondeur.
     const march = own(Fn(() => {
       const p = uv() as unknown as V2; const P = view(p).toVar(); const L = P.length().toVar(); const dir = this.#world.mul(vec4(P.div(L), 0)).xyz.toVar(); const T = L.min(62).toVar(); const beam = float(0).toVar();
-      Loop(o.steps, ({ i }: { i: THREE.Node<'int'> }) => {
-        const t0 = float(i).add(ign).div(o.steps); const t = t0.mul(t0); const w = this.#eye.add(dir.mul(t.mul(T))); const c = this.#shadow.mul(vec4(w, 1)).xyz; const q = vec2(c.x, c.y.oneMinus());
+      const count = float(u.steps); Loop({ start: int(0), end: u.steps, type: 'int', condition: '<' }, ({ i }: { i: THREE.Node<'int'> }) => {
+        const t0 = float(i).add(ign).div(count); const t = t0.mul(t0); const w = this.#eye.add(dir.mul(t.mul(T))); const c = this.#shadow.mul(vec4(w, 1)).xyz; const q = vec2(c.x, c.y.oneMinus());
         const inBox = q.sub(0.5).abs(); const lit = max(inBox.x, inBox.y).lessThan(0.5).select(texture(sun.court.tex, q).compare(c.z.sub(0.0006)) as unknown as F, float(0.6));
         // La poussière et l'encens donnent des nappes plus ou moins denses.
         const dust = texture(wisps(), w.xz.mul(0.045).add(vec2(w.y.mul(0.05).add(time.mul(0.004)), time.mul(0.003)))).level(float(0)).g.sub(0.25).mul(2).clamp(0.2, 1.5);
         beam.addAssign(lit.mul(t0.mul(2)).mul(dust).mul(smoothstep(17, 0, w.y).mul(0.75).add(0.25)));
       });
-      beam.assign(beam.div(o.steps).mul(T.div(62).pow(0.8)));
+      beam.assign(beam.div(count).mul(T.div(62).pow(0.8)));
       const shade = float(1).toVar();
-      if (o.ao) If(L.lessThan(55), () => {
+      If(u.ao.greaterThan(0.5).and(L.lessThan(55)), () => {
         const px = vec2(1).div(vec2(dep.size(int(0)) as unknown as V2)).mul(2); const a = view(p.add(vec2(px.x, 0)) as unknown as V2).sub(P); const b = P.sub(view(p.sub(vec2(px.x, 0)) as unknown as V2)); const c = view(p.add(vec2(0, px.y)) as unknown as V2).sub(P); const d = P.sub(view(p.sub(vec2(0, px.y)) as unknown as V2));
         const dx = a.z.abs().lessThan(b.z.abs()).select(a, b); const dy = c.z.abs().lessThan(d.z.abs()).select(c, d); const n0 = dx.cross(dy).normalize(); const N = n0.dot(P).greaterThan(0).select(n0.negate(), n0).toVar();
         const R = 0.8; const reach = this.#scale.mul(R).div(P.z.negate()).clamp(0.004, 0.16); const sum = float(0).toVar(); const turn = ign.mul(6.283);
-        Loop(10, ({ i }: { i: THREE.Node<'int'> }) => {
-          const k = float(i).add(0.5).div(10); const g = turn.add(float(i).mul(2.4)); const s = p.add(vec2(g.cos(), g.sin().mul(this.#aspect)).mul(reach).mul(k.sqrt())); const v = view(s as unknown as V2).sub(P); const l = v.length().max(0.001);
+        Loop(7, ({ i }: { i: THREE.Node<'int'> }) => {
+          const k = float(i).add(0.5).div(7); const g = turn.add(float(i).mul(2.4)); const s = p.add(vec2(g.cos(), g.sin().mul(this.#aspect)).mul(reach).mul(k.sqrt())); const v = view(s as unknown as V2).sub(P); const l = v.length().max(0.001);
           sum.addAssign(v.div(l).dot(N).sub(0.12).max(0).mul(smoothstep(R * 2, R * 0.3, l)));
         });
-        shade.assign(float(1).sub(sum.mul(0.24).min(1).mul(smoothstep(55, 30, L))));
+        shade.assign(float(1).sub(sum.mul(0.34).min(1).mul(smoothstep(55, 30, L))));
       });
       return vec4(beam, shade, P.z.negate(), 1);
     })(), 0.5, half);
@@ -82,7 +81,9 @@ export class Post {
       const p = uv(); const c = lit.sample(p).rgb.toVar(); const coc = (q: V4): F => q.z.sub(u.focus).abs().sub(u.focus.mul(0.1)).div(q.z.max(0.1)).clamp(0, 1).mul(u.blur) as unknown as F;
       // Flou d'objectif : absent tant que `blur` est nul, donc gratuit pendant l'échange.
       If(u.blur.greaterThan(0.01), () => {
-        const range = (q: V2): V4 => vec4(0, 0, perspectiveDepthToViewZ(depth(q), near, far).negate(), 1) as unknown as V4; const here = range(p as unknown as V2).toVar(); const k = coc(here as unknown as V4).toVar(); const w = float(1).toVar(); const turn = ign.mul(6.283);
+        const range = (q: V2): V4 => vec4(0, 0, perspectiveDepthToViewZ(depth(q), near, far).negate(), 1) as unknown as V4; const here = range(p as unknown as V2).toVar(); const one = vec2(1).div(vec2((raw as unknown as Tex).size(int(0)) as unknown as V2));
+        // La profondeur est plus grossière que l'image : on garde la plus proche des voisines, le contour net du sujet reste lissé.
+        for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) here.z.assign(here.z.min(range(p.add(one.mul(vec2(x, y))) as unknown as V2).z)); const k = coc(here as unknown as V4).toVar(); const w = float(1).toVar(); const turn = ign.mul(6.283);
         Loop(36, ({ i }: { i: THREE.Node<'int'> }) => {
           const r = float(i).add(0.5).div(36).sqrt(); const a = turn.add(float(i).mul(2.39996)); const q = p.add(vec2(a.cos(), a.sin().mul(this.#aspect)).mul(r).mul(0.0125).mul(u.blur)); const g = range(q as unknown as V2); const kk = coc(g as unknown as V4);
           const m0 = g.z.lessThan(here.z.mul(0.97)).select(kk, kk.min(k)); const s = lit.sample(q).rgb.min(8); const m = smoothstep(r.sub(0.3), r.add(0.05), m0.div(u.blur.max(0.01))).mul(dot(s, vec3(0.25)).add(1)); c.addAssign(s.mul(m)); w.addAssign(m);
@@ -99,7 +100,12 @@ export class Post {
 
   halo(strength: number, threshold: number): void { this.#glow.strength.value = strength; this.#glow.threshold.value = threshold; }
   /** Prépare les programmes de la scène sans bloquer la page. */
-  warm(): Promise<void> { return (this.#scaled[0][0] as unknown as { compileAsync(r: THREE.WebGPURenderer): Promise<void> }).compileAsync(this.#renderer); }
+  warm(progress?: ((part: number) => void) | null): Promise<void> {
+    // Au vrai rendu, la scène se dessine à l'intérieur de l'image finale : même profondeur d'appel ici, sinon three prépare un second jeu de données inutile.
+    const R = this.#renderer; const r = R as unknown as { _callDepth: number }; r._callDepth += 2; const own = R.compileAsync;
+    if (progress) R.compileAsync = ((s: THREE.Object3D, c: THREE.Camera) => (own as unknown as (...a: unknown[]) => Promise<void>).call(R, s, c, null, (e: ProgressEvent) => { progress(e.total ? e.loaded / e.total : 1); })) as typeof own;
+    try { return (this.#scaled[0][0] as unknown as { compileAsync(r: THREE.WebGPURenderer): Promise<void> }).compileAsync(this.#renderer); } finally { r._callDepth -= 2; R.compileAsync = own; }
+  }
   /** Part de la résolution d'affichage réellement calculée, 0,5 à 1. La netteté compense. */
   detail(k: number): void { for (const [n, f] of this.#scaled) n.setResolutionScale(k * f); this.#sharp.value = 0.7 + Math.max(0, k - 0.55) * 1.4; }
   render(): void {
@@ -107,6 +113,8 @@ export class Post {
     this.#shift.value = (this.#frame++ % 8) * 5.588238; oldVP.value.copy(this.#vp); this.#vp.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); nowVP.value.copy(this.#vp); if (this.#frame === 1) oldVP.value.copy(this.#vp);
     this.#pipe.render();
   }
+  /** Rend la mémoire des images quand la chaîne ne sert pas. Elle n'est jamais reconstruite : three garde des données par objet et par cible, et chaque nouvelle cible les doublait. */
+  rest(): void { for (const [n] of this.#scaled) (n as unknown as { renderTarget?: THREE.RenderTarget }).renderTarget?.setSize(1, 1); }
   dispose(): void { this.#pipe.dispose(); for (const t of this.#trash.splice(0)) t.dispose(); }
 }
 

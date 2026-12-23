@@ -37,20 +37,21 @@ export class Temporal extends TAAUNode {
         const r = d.dot(d).toConst(); const k = r.mul(zoom.x).mul(zoom.y).mul(-2.6).exp().toConst(); const g = r.mul(-1.7).exp().toConst();
         fine.addAssign(c.mul(k)); fw.addAssign(k); soft.addAssign(c.mul(g)); sw.addAssign(g); m1.addAssign(c); m2.addAssign(c.mul(c)); lo.assign(lo.min(c)); hi.assign(hi.max(c));
       }
-      const mean = m1.div(9).toConst(); const smooth = soft.div(sw).toConst(); const speed = v.mul(size).length().toConst(); const live = mv.z.clamp().mul(speed.sub(0.15).clamp()).toConst(); const calm = speed.mul(0.5).oneMinus().clamp().toConst();
-      const now = mix(fine.div(fw), smooth, live).toConst();
+      const mean = m1.div(9).toConst(); const smooth = soft.div(sw).toConst(); const speed = v.mul(size).length().toConst(); const live = mv.z.clamp().mul(speed.sub(0.5).mul(0.35).clamp()).toConst(); const calm = speed.mul(0.5).oneMinus().clamp().toConst();
+      // En mouvement, un corps ne compte presque que sur l'image présente : on lui rend un peu de mordant.
+      const base = mix(fine.div(fw), smooth, live.mul(0.4)); const now = base.add(base.sub(mean).mul(live).mul(0.4)).clamp(lo, hi).toConst();
       const dev = m2.div(9).sub(mean.mul(mean)).max(0).sqrt().mul(mix(1, 1.35, calm)).mul(mix(1, 0.7, live)).toConst(); const a = max(lo, mean.sub(dev)); const z = mean.add(dev).min(hi);
       // Relecture bicubique de l'historique en cinq prises : sans elle, chaque mouvement de caméra rendrait l'image plus molle.
       const os = vec2(old.size()).toConst(); const q = from.mul(os).toConst(); const c1 = q.sub(0.5).floor().add(0.5).toConst(); const f = q.sub(c1).toConst(); const f2 = f.mul(f).toConst(); const f3 = f2.mul(f).toConst();
       const w0 = f2.sub(f3.add(f).mul(0.5)).toConst(); const w1 = f3.mul(1.5).sub(f2.mul(2.5)).add(1).toConst(); const w3 = f3.sub(f2).mul(0.5).toConst(); const w2 = w0.add(w1).add(w3).oneMinus().toConst(); const w12 = w1.add(w2).toConst();
       const t0 = c1.sub(1).div(os).toConst(); const t3 = c1.add(2).div(os).toConst(); const t12 = c1.add(w2.div(w12)).div(os).toConst();
       const k = [w12.x.mul(w0.y), w0.x.mul(w12.y), w12.x.mul(w12.y), w3.x.mul(w12.y), w12.x.mul(w3.y)]; const at5 = [vec2(t12.x, t0.y), vec2(t0.x, t12.y), t12, vec2(t3.x, t12.y), vec2(t12.x, t3.y)];
-      let h = vec4(0) as unknown as V4; let hw = float(0) as unknown as F; k.forEach((x, i) => { h = h.add(old.sample(at5[i]).mul(x)) as unknown as V4; hw = hw.add(x) as unknown as F; });
+      let h = vec4(0) as unknown as V4; let hw = float(0) as unknown as F; const five = at5.map((x) => old.sample(x).toConst()); k.forEach((x, i) => { h = h.add(five[i].mul(x)) as unknown as V4; hw = hw.add(x) as unknown as F; });
       const past = clipAABB(mean, safeHalfFloat(h.div(hw).max(0)), a, z) as unknown as V4;
       const inside = from.greaterThanEqual(0).all().and(from.lessThanEqual(1).all());
       const share = fw.mul(0.8).clamp(0.3, 1).mul(this.currentFrameWeight).add(speed.mul(0.012).min(0.12)).clamp(0, 1).max(live.mul(0.55));
       // Un corps vient de quitter ce point : son ancienne couleur n'a plus rien à y faire. L'alpha de l'historique retient où étaient les corps, liseré compris.
-      const bared = old.sample(from).w.greaterThan(0.5).and(mv.z.lessThan(0.5));
+      const bared = five[2].w.greaterThan(0.5).and(mv.z.lessThan(0.5));
       return vec4(inside.and(bared.not()).select(flickerReduction(now, past, share) as unknown as V4, smooth).rgb, mv.z.clamp());
     });
     const shared = context(builder.getSharedContext()); me._resolveMaterial.contextNode = shared; me._resolveMaterial.fragmentNode = resolve(); me._seedMaterial.contextNode = shared; me._seedMaterial.fragmentNode = (color as unknown as { sample(q: unknown): V4 }).sample(uv());
