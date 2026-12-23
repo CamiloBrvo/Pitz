@@ -59,6 +59,20 @@ const COURT_SOUTH: readonly (readonly [number, number, Role, string, number, num
   [6.55, 22.25, 'priest', '', 7.3, 21.4], [7.3, 22.4, 'noble', 'noble_m2', 6.5, 21.6], [7.05, 23.05, 'priest', '', 6.9, 21.2], [7.45, 24.2, 'servant', 'servant_f1', 6.6, 22],
 ];
 
+/**
+ * Peuple au loin, au sud (ROUGE) : petits groupes sur le grand escalier du bâtiment 11 (debout : seuls les nobles ont un corps assis), passage libre au milieu, et curieux au bord de la terrasse.
+ * L'escalier hiéroglyphique (x = 24 à 43) reste vide, comme l'axe du jeu. x, marche (0 à 33, ou -1 : terrasse), rang, assis.
+ */
+const FAR_SOUTH: readonly (readonly [number, number, Role, boolean])[] = [
+  [-12.6, 5, 'villager', false], [-13.5, 5, 'villager', false], [-13.1, 7, 'villager', false], [-15.0, 6, 'villager', false],
+  [-17.6, 11, 'villager', false], [-18.5, 11, 'villager', false], [-19.6, 12, 'servant', false], [-18.1, 13, 'villager', false], [-20.4, 10, 'villager', false],
+  [-13.3, 18, 'noble', true], [-14.3, 18, 'noble', true], [-13.8, 20, 'servant', false],
+  [-23.2, 4, 'villager', false], [-24.1, 4, 'villager', false], [-25.4, 5, 'villager', false], [-23.8, 6, 'villager', false],
+  [-21.7, 21, 'villager', false], [-22.7, 21, 'villager', false], [-23.4, 23, 'villager', false],
+  [-16.2, 27, 'priest', false], [-17.1, 27, 'priest', false], [-28.4, 15, 'villager', false], [-29.4, 15, 'villager', false], [-28.9, 17, 'villager', false], [-31.2, 8, 'villager', false], [-32.1, 9, 'villager', false],
+  [12.7, -1, 'noble', false], [13.6, -1, 'noble', false], [14.7, -1, 'servant', false], [18.4, -1, 'villager', false], [19.2, -1, 'villager', false], [23.6, -1, 'villager', false], [24.5, -1, 'villager', false], [25.7, -1, 'villager', false], [29.8, -1, 'noble', false], [30.7, -1, 'servant', false],
+];
+
 export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, seed = 11): Spot[] {
   let s = seed; const rnd = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; };
   const floor = new Floor(ground);
@@ -86,8 +100,11 @@ export function audience(venue: Venue, ground: THREE.Object3D, wanted: number, s
   // Prêtres et dignitaires par petits groupes qui se parlent, un serviteur entre deux.
   for (const [x, z, role, m, ex, ez] of COURT_SOUTH) { const n = out.length; if (put(x, z, role, false, 4) && out[n]) { if (m) out[n].model = m; out[n].yaw = Math.PI - Math.atan2(ex - x, ez - z); } }
   fill(Math.round(wanted * 0.05), () => [(rnd() < 0.5 ? -1 : 1) * (7.6 + rnd() * 2.5), BACK_Z + rnd() * 4, 'guard', false, 4]);
+  if (wanted > 200) FAR_SOUTH.forEach(([x, k, role, seated], i) => { out.push({ x, y: k < 0 ? 13.5 : (k + 1) * 0.397, z: k < 0 ? 71.5 + (i % 3) * 0.3 : 58.1 + k * 0.38, yaw: Math.atan2(-x * 0.6, 70) + ((i * 7) % 5 - 2) * 0.12, role, seated }); });
+  // Deux paires de porteurs parmi les étals de la place du nord (ROUGE).
+  if (wanted > 200) for (const [x, z, yaw] of [[-10.4, -57.2, 0.4], [-10.9, -66.8, 2.6], [10.8, -56.9, -0.5], [11.6, -67.6, -2.4]]) out.push({ x, y: 0, z, yaw, role: 'servant', seated: false });
   // Enfants devant leurs parents, un pour douze villageois.
-  const folk = out.filter((o) => o.role === 'villager'); for (let k = 0; k < folk.length; k += 12) { const o = folk[k]; const n = out.length; if (put(o.x + (rnd() < 0.5 ? -0.5 : 0.5), o.z + 0.12, 'villager', false, o.y + 0.3) && out[n]) out[n].child = true; }
+  const folk = out.filter((o) => o.role === 'villager' && o.z < 40); for (let k = 0; k < folk.length; k += 12) { const o = folk[k]; const n = out.length; if (put(o.x + (rnd() < 0.5 ? -0.5 : 0.5), o.z + 0.12, 'villager', false, o.y + 0.3) && out[n]) out[n].child = true; }
   const paths = LANES.map((l) => { const at: number[] = []; for (let i = 0; i < l.at.length; i += 2) at.push(l.at[i], floor.at(l.at[i], l.at[i + 1], l.top) ?? 0, l.at[i + 1]); return { at: Float32Array.from(at), stops: l.stops }; });
   const walkers = Math.max(3, Math.round(wanted * 0.026)); for (let i = 0; i < walkers; i++) { const p = paths[i % 3 === 2 ? 1 : 0]; out.push({ x: p.at[0], y: p.at[1], z: p.at[2], yaw: 0, role: 'villager', seated: false, path: p }); }
   return out;

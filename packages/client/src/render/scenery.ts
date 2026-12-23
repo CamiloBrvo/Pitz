@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { MACAWS, SLOPE_X, WALL_Y } from '@pitz/game-core';
 import type { QualityPreset, Venue } from '../app/contracts.ts';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { backdrop, liftStelae } from './backdrop.ts';
 import { gltf } from './characters.ts';
 import { Merger, reindexed, simplify, worldPositions } from './fx-geometry.ts';
 import { greyCourt } from './grey-court.ts';
@@ -73,7 +74,7 @@ export class Scenery {
   readonly group = new THREE.Group();
   /** Surfaces proches où le public peut se tenir. */
   readonly court = new THREE.Group(); readonly far = new THREE.Group();
-  #land: Landscape | null = null; #venue: Venue | null = null; #quality: QualityPreset | null = null; #city = false; #flags: THREE.Group | null = null;
+  #land: Landscape | null = null; #venue: Venue | null = null; #quality: QualityPreset | null = null; #city = false; #flags: THREE.Group | null = null; #behind: THREE.Group | null = null;
 
   readonly #ray = new THREE.Raycaster(); #farKey = '';
 
@@ -119,8 +120,11 @@ export class Scenery {
   async #valley(venue: Venue, quality: QualityPreset): Promise<void> {
     if (this.#quality === quality) return; this.#quality = quality;
     const props = await loadModel('props.glb'); if (this.#venue !== venue || this.#quality !== quality) return;
+    const kit = await loadModel('backdrop.glb'); if (this.#venue !== venue || this.#quality !== quality) return;
     const city = venue === 'copan' ? await loadModel('city.glb') : null; if (this.#venue !== venue || this.#quality !== quality) return;
     this.#land?.dispose(); this.#land = new Landscape(props, venue, quality, city ? [this.court, city] : [], this.#floor); this.group.add(this.#land.group); this.#banners(props, venue);
+    (this.#behind?.userData.fire as { dispose(): void } | undefined)?.dispose(); this.#behind?.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); }); this.#behind?.removeFromParent(); this.#behind = null;
+    if (kit) { const land = this.#land; this.group.add((this.#behind = backdrop(kit, props, venue, quality, (x, z) => land.height(x, z)))); }
     // Le terrain de village modelé remplace les talus provisoires de landscape.ts.
     if (venue === 'village' && this.court.getObjectByName('BLD_VillageCourt')) this.#land.group.traverse((o) => { if ((o as THREE.Mesh).geometry?.type === 'ExtrudeGeometry' && o.parent) o.parent.visible = false; });
     if (city) await this.#build(city, quality);
@@ -140,7 +144,7 @@ export class Scenery {
       }
       if (this.#farKey !== key) return;
     }
-    this.#clearFar(); for (const { m, g } of parts.values()) { const o = new THREE.Mesh(g.build(), m); o.name = `CITY_${m.name}`; o.matrixAutoUpdate = false; this.far.add(o); }
+    this.#clearFar(); for (const { m, g } of parts.values()) { const o = new THREE.Mesh(g.build(), m); if (/stucco|trim/.test(m.name)) liftStelae(o.geometry); o.name = `CITY_${m.name}`; o.matrixAutoUpdate = false; this.far.add(o); }
   }
   #clearFar(): void { for (const o of this.far.children) (o as THREE.Mesh).geometry.dispose(); this.far.clear(); }
 

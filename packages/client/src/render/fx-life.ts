@@ -100,11 +100,11 @@ export class Life {
     const pos: number[] = []; const id: number[] = []; let k = 11; const rnd = (): number => (k = (k * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < n; i++) { const s = [rnd(), rnd(), rnd()]; for (const w of [-1, 1]) for (const [x, z] of [[0, -0.3], [0, 0.3], [1, 0.12], [0, 0.32], [0, 0.55], [0.14, 0.62]]) { pos.push(x * w, 0, z); id.push(...s); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.Float32BufferAttribute(id, 3));
-    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, color: 0x2a2320 }); const a = attribute<'vec3'>('seed', 'vec3'); const v = positionGeometry;
-    // Trois vols tournent lentement ; les ailes battent puis planent.
-    const flock = a.x.mul(3).floor(); const turn = time.mul(0.045).add(flock.mul(2.1)).add(a.y.mul(0.22)); const R = flock.mul(45).add(95).add(a.z.mul(16)); const beat = smoothstep(0.25, 0.6, fract(time.mul(0.11).add(a.y))); const flap = sin(time.mul(9).add(a.z.mul(30))).mul(0.55).mul(beat).add(0.16);
+    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }); const a = attribute<'vec3'>('seed', 'vec3');
+    // Trois vols tournent lentement ; les ailes battent puis planent. Le plus large est fait d'aigrettes blanches, qui passent devant les collines, bas au nord, plus haut au sud.
+    const flock = a.x.mul(3).floor(); const white = smoothstep(1.4, 1.6, flock); const v = positionGeometry.mul(white.mul(0.55).add(1)); m.colorNode = mix(vec3(0.023, 0.017, 0.014), air.sun.mul(0.5).add(air.mid.mul(0.45)), varying(white)); const turn = time.mul(0.045).add(flock.mul(2.1)).add(a.y.mul(0.22)); const R = flock.mul(45).add(95).add(a.z.mul(16)); const beat = smoothstep(0.25, 0.6, fract(time.mul(0.11).add(a.y))); const flap = sin(time.mul(9).add(a.z.mul(30))).mul(0.55).mul(beat).add(0.16);
     const side = vec2(cos(turn), sin(turn)); const fwd = vec2(side.y.negate(), side.x); const span = v.x.mul(1.1); const len = v.z.mul(-1.1);
-    m.positionNode = vec3(side.x.mul(R.add(span)).add(fwd.x.mul(len)), flock.mul(9).add(34).add(a.y.mul(7)).add(sin(turn.mul(3)).mul(3)).add(v.x.abs().mul(flap)), side.y.mul(R.add(span)).add(fwd.y.mul(len)).sub(60));
+    m.positionNode = vec3(side.x.mul(R.add(span)).add(fwd.x.mul(len)), mix(flock.mul(9).add(34), smoothstep(-40, 60, side.y.mul(R).sub(60)).mul(30).add(19), white).add(a.y.mul(7)).add(sin(turn.mul(3)).mul(3)).add(v.x.abs().mul(flap)), side.y.mul(R.add(span)).add(fwd.y.mul(len)).sub(60));
     const o = new THREE.Mesh(g, m); o.name = 'FX_birds'; o.frustumCulled = false; return o;
   }
 

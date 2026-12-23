@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { BRDF_Lambert, Fn, atan, attribute, cameraPosition, cameraViewMatrix, dFdx, dFdy, diffuseColor, float, interleavedGradientNoise, mix, normalLocal, positionGeometry, positionViewDirection, positionWorld, screenCoordinate, smoothstep, texture, uniformArray, uv, varying, vec2, vec3, vec4 } from 'three/tsl';
 import type { QualityPreset } from '../app/contracts.ts';
 import { REMOTE } from './fx-shadow.ts';
-import { air } from './sky.ts';
+import { air, cloudShade, wisps } from './sky.ts';
 import { gustNode, swayNode } from './wind.ts';
 
 type F = THREE.Node<'float'>; type V3 = THREE.Node<'vec3'>; type V4 = THREE.Node<'vec4'>;
@@ -39,7 +39,7 @@ const seen = (fade: F): THREE.Node<'bool'> => { const n = interleavedGradientNoi
 /** Teinte propre à chaque arbre : clair ou sombre, jaune ou bleuté ; un arbre sur cent est en fleurs (Tabebuia et Tecoma, ROUGE). */
 function tint(c: V3, seed: F, bloom: boolean): V3 {
   const a = seed.mul(17.13).fract(); const b = seed.mul(41.7).fract(); const t = c.mul(vec3(b.mul(0.42).add(0.86), 1.04, b.mul(-0.34).add(1.12))).mul(a.mul(0.42).add(0.84)); if (!bloom) return t as unknown as V3;
-  const l = c.dot(vec3(0.3, 0.6, 0.1)); const petal = mix(vec3(2.9, 1.5, 2.1), vec3(3.5, 2.5, 0.5), seed.greaterThan(0.9955).select(float(1), float(0))).mul(l); return mix(t, petal, smoothstep(0.989, 0.99, seed).mul(smoothstep(0.03, 0.1, l)).mul(0.9)) as unknown as V3;
+  const l = c.dot(vec3(0.3, 0.6, 0.1)); const petal = mix(vec3(2.9, 1.5, 2.1), vec3(3.5, 2.5, 0.5), seed.greaterThan(0.9925).select(float(1), float(0))).mul(l); return mix(t, petal, smoothstep(0.982, 0.983, seed).mul(smoothstep(0.03, 0.1, l)).mul(0.9)) as unknown as V3;
 }
 const A = attribute<'vec4'>('iA', 'vec4'); const B = attribute<'vec4'>('iB', 'vec4');
 const turnY = (p: V3, a: F): V3 => { const c = a.cos(); const s = a.sin(); return vec3(p.x.mul(c).add(p.z.mul(s)), p.y, p.z.mul(c).sub(p.x.mul(s))) as unknown as V3; };
@@ -68,9 +68,11 @@ function farMaterial(src: THREE.MeshStandardMaterial, cover: boolean): LeafMater
   const cell = vec2(k.sub(k.div(4).floor().mul(4)).add(row), varying(B.y).add(0.5).floor()); const turn = rel.sub(k).mul(PI / 2).add(varying(B.x)) as unknown as F; const at = cell.add(face.clamp(0.004, 0.996)).div(8); const gx = dFdx(face).div(8); const gy = dFdy(face).div(8);
   const read = (t: THREE.Texture): THREE.TextureNode => texture(t, at).grad(gx, gy) as unknown as THREE.TextureNode; const tx = read(src.map!); const nn = read(src.normalMap!).xyz.mul(2).sub(1); const world = turnY(vec3(nn.x, nn.z, nn.y.negate()) as unknown as V3, turn).normalize(); const n = world.transformDirection(cameraViewMatrix).normalize() as unknown as V3; m.normalNode = n;
   const d = varying(positionWorld.sub(cameraPosition).length()); m.maskNode = seen(varying(B.z) as unknown as F); const l = tx.rgb.dot(vec3(0.3, 0.6, 0.1)); const o = smoothstep(0.006, 0.055, l) as unknown as F;
+  // Peuplements : la forêt passe par nappes du vert-jaune à l'olive et au vert bleuté.
+  const ws = texture(wisps(), A.xz.mul(0.0019)).level(float(0)); const stand = mix(mix(vec3(0.7, 0.86, 1.02), vec3(1, 1, 1), smoothstep(0.3, 0.48, ws.g)), vec3(1.36, 1.17, 0.74), smoothstep(0.5, 0.68, ws.g)).mul(ws.b.mul(0.3).add(0.84));
   // Au-delà de 1, iB.z dit si l'arbre dépasse ses voisins : les cimes prennent le jour, les arbres dominés restent dans l'ombre.
   const sky = varying(B.z.greaterThan(1.001).select(B.z.sub(1), float(0.6))); const shade = mix(mix(0.2, 0.62, sky), mix(0.62, 1.28, sky), smoothstep(0.32, 0.88, face.y.oneMinus())); const leafy = smoothstep(0, 0.03, tx.g.sub(tx.r));
-  m.colorNode = vec4(tint(tx.rgb.mul(o.mul(1.15).add(0.62)).mul(shade).mul(mix(0.6, 1, leafy)) as unknown as V3, varying(B.w) as unknown as F, true).mul(varying(gustNode(A.xyz as unknown as V3)).mul(0.14).add(0.9)), tx.a); m.alphaTestNode = mix(0.42, 0.2, smoothstep(120, 800, d)); m.alphaTest = 0.4; m.alphaToCoverage = cover; m.model = () => new LeafLight(n, leafy.mul(0.62) as unknown as F, o, 0); return m;
+  m.colorNode = vec4(tint(tx.rgb.mul(o.mul(1.15).add(0.62)).mul(shade).mul(mix(0.6, 1, leafy)) as unknown as V3, varying(B.w) as unknown as F, true).mul(varying(gustNode(A.xyz as unknown as V3)).mul(0.14).add(0.9)).mul(varying(cloudShade(A.xz as unknown as THREE.Node<'vec2'>))).mul(varying(stand)), tx.a); m.alphaTestNode = mix(0.42, 0.2, smoothstep(120, 800, d)); m.alphaTest = 0.4; m.alphaToCoverage = cover; m.model = () => new LeafLight(n, leafy.mul(0.62) as unknown as F, o, 0); return m;
 }
 /** Ombre portée des arbres éloignés du terrain : trois découpes croisées, invisibles à la caméra. */
 function castMaterial(src: THREE.MeshStandardMaterial): THREE.MeshBasicNodeMaterial {
@@ -168,7 +170,7 @@ export class Flora {
       for (let i = 0; i < k.n; i++) {
         const j = i * 6; const s = list[j + 3]; const x = list[j]; const y = list[j + 1]; const z = list[j + 2]; const d = hypot(x - e.x, z - e.z, max(0, e.y - y - k.h * 2 * s)); if (d > end) continue; ball.center.set(x, y + k.h * s, z); ball.radius = k.r * s; if (!this.#frustum.intersectsSphere(ball)) continue; const hide = spec.end ? min(1, (end - d) / (end * 0.2)) : 1;
         const l = d < a ? 0 : d < b ? 1 : 2; if (l === 2) { if (spec.tree) far!.push(list, i, k.far, 1, this.#sizes[k.far]); else lods[2].push(list, i, 0, hide, 1); continue; }
-        const lim = l ? b : a; const t = (lim - d) / (lim * 0.12); if (t >= 1) { lods[l].push(list, i, 0, hide, 1); continue; }
+        const lim = l ? b : a; const t = (lim - d) / (lim * 0.07); if (t >= 1) { lods[l].push(list, i, 0, hide, 1); continue; }
         lods[l].push(list, i, 0, t, 1); if (l && spec.tree) far!.push(list, i, k.far, -t, this.#sizes[k.far]); else lods[l + 1].push(list, i, 0, -t, 1);
       }
       for (const l of lods) l.flush();

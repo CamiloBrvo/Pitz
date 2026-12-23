@@ -67,6 +67,19 @@ Celles du prompt : allée 28 × 7 m, zones de fond 14 × 6 m, bordure 0,5 m, pen
 
 La thèse sur la musique des cours mayas citée par le prompt (core.ac.uk) refuse l'accès automatique : non lue.
 
+## Arrière-plans ajoutés au décor
+Aucune pyramide ni aucun temple daté n'est ajouté. Structure 4 et les autres bâtiments attestés gardent leur place et leur forme.
+
+| Élément | Niveau | Remarque |
+|---|---|---|
+| Six quartiers étagés sur les pentes du nord, à 370-460 m du terrain : murs de soutènement, cours, maisons, petits sanctuaires | **ROUGE** | Emplacement, plan et nombre inventés ; aucun ne représente un groupe fouillé |
+| Abris de fête à toit de palme, vélums et étals derrière les gradins, sur la place du nord et de part et d'autre de l'extrémité sud | **ROUGE** | Installations légères supposées pour un jour de fête, `SOURCE MANQUANTE` |
+| Salles à toit de palme sur la terrasse de l'acropole | **ROUGE** | Constructions légères supposées, `SOURCE MANQUANTE` |
+| Mâts à longue bannière, dont deux au sommet de la structure 4 | **ROUGE** | Forme, hauteur et motifs inventés |
+| Brûleurs d'encens au pied et au sommet de la structure 4 | **ROUGE** | Emplacement supposé |
+| 36 personnes sur le grand escalier du bâtiment 11 et au bord de la terrasse, 4 porteurs sur la place du nord | **ROUGE** | Placement supposé ; personne sur l'escalier hiéroglyphique ni devant ses inscriptions |
+| Village : clôtures de perches, séchoirs à maïs et à étoffes, greniers, maisons supplémentaires | **ROUGE** | Le village entier est une invention du jeu |
+
 ## Éléments datés d'après 755, à exclure
 Stèle N, Temple 11 final, Autel Q, Temple 16 final, Maison du Scribe, Autel T, statues et décors qui en dépendent. Les plans du site (WHE 3513, mayaruins) montrent l'état final : toujours les filtrer.
 

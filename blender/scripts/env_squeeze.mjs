@@ -1,6 +1,7 @@
 // Dernier passage avant publication : images en AVIF, couleurs et normales au juste nombre de bits, triangles jamais vus retirés.
 // usage : node env_squeeze.mjs in.glb out.glb [--png dossier] [--seen liste.json]
 //   --png : dossier des images sources (celles de Blender) ; sans lui, l'image du fichier est recompressée.
+//   --again : images déjà en AVIF à refaire quand même, séparées par des virgules, après un changement de SIZES.
 //   --images : ne touche qu'aux images (corps animés : ni sommets, ni os, ni clips).
 //   --seen : triangles gardés, dans l'ordre des maillages (voir fx-sight.ts). Réservé à la cité, qu'on ne voit que du terrain.
 import { NodeIO } from '@gltf-transform/core';
@@ -10,12 +11,12 @@ import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 const [, , src, dst, ...rest] = process.argv; const opt = (k) => { const i = rest.indexOf(k); return i < 0 ? null : rest[i + 1]; };
-const png = opt('--png'); const seen = opt('--seen') ? JSON.parse(readFileSync(opt('--seen'), 'utf8')) : null;
+const again = (opt('--again') ?? '').split(','); const png = opt('--png'); const seen = opt('--seen') ? JSON.parse(readFileSync(opt('--seen'), 'utf8')) : null;
 /** Largeur maximale et qualité AVIF. La densité vient du grain partagé de surfaces.ts : les grandes cartes n'ont pas à tout porter. */
 const SIZES = {
-  bank_col: [4096, 46], bank_nrm: [2048, 44], bank_orm: [1536, 40], floor_col: [1536, 46], floor_nrm: [1024, 42], floor_orm: [768, 40], court_ao: [2048, 46], marker_col: [512, 55], marker_nrm: [512, 52], marker_orm: [256, 45],
-  facade_col: [2048, 50], facade_nrm: [2048, 46], facade_orm: [1024, 42], buildings_ao: [2048, 46], macaw_head_col: [2048, 56], macaw_head_nrm: [2048, 52], macaw_head_orm: [1024, 46],
-  stucco_col: [1024, 50], stucco_nrm: [1024, 48], stucco_orm: [1024, 48], trim_col: [2048, 50], trim_nrm: [1024, 50], trim_orm: [512, 45], wood_col: [1024, 48], wood_nrm: [512, 50], cloth_col: [1024, 52], cloth_nrm: [512, 50], thatch_col: [768, 46], thatch_nrm: [512, 48], earth_col: [512, 48], earth_nrm: [512, 48], stone_col: [512, 48], stone_nrm: [512, 48],
+  bank_col: [4096, 46], bank_nrm: [2048, 44], bank_orm: [1536, 40], floor_col: [1536, 46], floor_nrm: [1024, 42], floor_orm: [768, 40], court_ao: [1536, 44], marker_col: [512, 55], marker_nrm: [512, 52], marker_orm: [256, 45],
+  facade_col: [2048, 50], facade_nrm: [2048, 46], facade_orm: [1024, 42], buildings_ao: [1536, 44], macaw_head_col: [2048, 56], macaw_head_nrm: [2048, 52], macaw_head_orm: [1024, 46],
+  stucco_col: [1024, 50], stucco_nrm: [1024, 42], stucco_orm: [768, 46], trim_col: [2048, 45], trim_nrm: [1024, 50], trim_orm: [512, 45], wood_col: [1024, 48], wood_nrm: [512, 50], cloth_col: [1024, 52], cloth_nrm: [512, 50], thatch_col: [768, 46], thatch_nrm: [512, 48], earth_col: [512, 48], earth_nrm: [512, 48], stone_col: [512, 48], stone_nrm: [512, 48],
   ball_col: [1920, 46], ball_nrm: [1920, 34], ball_orm: [960, 38],
   bark_col: [2048, 46], bark_nrm: [2048, 42], atlas_col: [2048, 52], far_col: [2048, 50], far_nrm: [2048, 44],
 };
@@ -42,10 +43,11 @@ for (const m of root.listMaterials()) if (loose && SHARED.test(m.getName()) && !
   if ([...uv].some((a) => a.getNormalized())) continue; let k = 1; for (const a of uv) for (const v of a.getArray()) k = Math.max(k, Math.abs(v)); k = 2 ** Math.ceil(Math.log2(k)); for (const a of uv) a.setArray(a.getArray().map((v) => v / (2 * k) + 0.5)); m.setExtras({ uvScale: 2 * k });
 }
 /** Couleurs : 8 bits en racine carrée suffisent à l'œil ; stockées sur 16 bits linéaires, elles gardent la finesse des tons sombres. */
-const tone = (v) => { const q = Math.round(Math.sqrt(v) * 160) / 160; return q * q; };
+const TONES = +(process.env.TONES ?? 160);                                             // 72 pour les bâtiments et la cité : leurs couleurs varient doucement d'un sommet à l'autre
+const tone = (v) => { const q = Math.round(Math.sqrt(v) * TONES) / TONES; return q * q; };
 const once = new Set(); if (!only) for (const h of root.listMeshes()) for (const p of h.listPrimitives()) { const c = p.getAttribute('COLOR_0'); if (!c || once.has(c)) continue; once.add(c); const e = []; for (let i = 0; i < c.getCount(); i++) { c.getElement(i, e); for (let j = 0; j < 3; j++) e[j] = tone(e[j]); if (e.length > 3) e[3] = Math.round(e[3] * 63) / 63; c.setElement(i, e); } }
 for (const t of root.listTextures()) {
-  const n = t.getName().replace(/\.png$/, ''); const [m, q] = SIZES[n] ?? [2048, /_face_/.test(n) ? 60 : 52]; if (t.getMimeType() === 'image/avif') continue; const f = png && `${png}/${n}.png`; const from = f && existsSync(f) ? f : Buffer.from(t.getImage());
+  const n = t.getName().replace(/\.png$/, ''); const [m, q] = SIZES[n] ?? [2048, /_face_/.test(n) ? 60 : 52]; if (t.getMimeType() === 'image/avif' && !again.includes(n)) continue; const f = png && `${png}/${n}.png`; const from = f && existsSync(f) ? f : Buffer.from(t.getImage());
   const now = await sharp(Buffer.from(t.getImage())).metadata(); const flat = !/_(nrm|orm|ao)$/.test(n); let im = sharp(from); if (/_ao$/.test(n)) im = im.removeAlpha(); if (!now.hasAlpha) im = im.removeAlpha();
   const w = Math.min(m, now.width); const h = Math.round(now.height * w / now.width); const o = await im.resize(w, h, { kernel: 'lanczos3', fit: 'fill' }).avif({ quality: q, effort: 7, chromaSubsampling: flat ? '4:2:0' : '4:4:4' }).toBuffer();
   console.log(`  ${n} ${now.width}x${now.height} ${(t.getImage().byteLength / 1024) | 0} Ko -> ${w}x${h} ${(o.byteLength / 1024) | 0} Ko${from === f ? ' (png)' : ''}`); t.setImage(o).setMimeType('image/avif');

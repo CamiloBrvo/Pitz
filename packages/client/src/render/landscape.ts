@@ -1,14 +1,15 @@
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, color, float, length, mix, mx_noise_float, positionGeometry, positionWorld, sin, max as max2, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, cameraPosition, color, float, length, mix, mx_cell_noise_float, mx_noise_float, positionGeometry, positionWorld, sin, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
 import { SLOPE_X, WALL_Y } from '@pitz/game-core';
 import type { QualityPreset, Venue } from '../app/contracts.ts';
+import { cleared } from './backdrop.ts';
 import { Flora, grain, type FarPlant, type Plant } from './foliage.ts';
 import { Fire, type Hearth } from './fx-fire.ts';
 import { Life } from './fx-life.ts';
 import { Merger } from './fx-geometry.ts';
 import { Sight } from './fx-sight.ts';
 import { loadModel } from './scenery.ts';
-import { air, wisps } from './sky.ts';
+import { air, cloudShade, wisps } from './sky.ts';
 import { setWind, windClock } from './wind.ts';
 
 /** Emprise des bâtiments modélisés : la vallée commence autour. */
@@ -17,6 +18,8 @@ const VILLAGE = { x0: -27, x1: 27, z0: -27, z1: 27 };
 const DENSITY: Record<QualityPreset, number> = { low: 0.1, medium: 0.5, high: 1 };
 /** Écart entre deux arbres de la canopée lointaine, en multiple de l'écart normal. */
 const FOREST: Record<QualityPreset, number> = { low: 1.7, medium: 1.32, high: 1 };
+/** Défrichements cultivés face au terrain : x, z, rayon (ROUGE). */
+const CLEARINGS: readonly (readonly [number, number, number])[] = [[-38, -325, 42], [84, -345, 38], [-150, -300, 40], [40, 388, 40], [-84, 372, 42], [150, 340, 40]];
 const sights = new Map<Venue, Sight>();
 const { sin: msin, cos: mcos, hypot, max, min, floor, PI } = Math;
 const sm = (a: number, b: number, v: number): number => { const t = max(0, min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -68,27 +71,34 @@ export class Landscape {
   height(x: number, z: number): number {
     const d = this.#out(x, z); const r = hypot(x, (z - 30) * 1.25);
     const roll = (fbm(x * 0.012, z * 0.012) - 0.45) * 5 * sm(4, 140, d);
-    const hill = sm(420, 1350, r + fbm(x * 0.0022, z * 0.0022) * 520 - 200); const ridge = 0.45 + fbm(x * 0.0035 + 9, z * 0.0035) * 1.05;
+    // Trois rangs de collines séparés par des vallons : avant-monts bas et découpés, crête moyenne, crête haute. Chaque rang laisse voir le suivant par ses cols.
+    const w = r + (fbm(x * 0.0024, z * 0.0024) - 0.5) * 420; const rank = (at: number, wide: number, f: number, k: number, lo: number, hi: number): number => { const t = (w - at) / wide; return Math.exp(-t * t) * (lo + (hi - lo) * sm(0.28, 0.74, fbm(x * f + k, z * f - k))); };
+    const hill = r < 230 ? 0 : sm(230, 400, r) * (rank(500, 105, 0.0062, 9, 10, 74) + rank(850, 150, 0.0042, 31, 36, 158) + rank(1330, 230, 0.003, 57, 96, 262)) * (0.9 + noise(x * 0.021, z * 0.021) * 0.2);
     const river = 1 - sm(8, 38, Math.abs(x - this.#riverX(z)) * 0.86);
-    return -0.32 + roll * (1 - river) + hill * ridge * 250 - river * 3.4 * sm(0, 30, d);
+    return -0.32 + roll * (1 - river) + hill - river * 3.4 * sm(0, 30, d);
   }
 
+  /** Champs et clairières sur les premières pentes, tournées vers le terrain : 1 au milieu d'un défrichement (emplacements ROUGE). */
+  #field(x: number, z: number): number { const r = hypot(x, (z - 30) * 1.25); if (r < 250 || r > 720) return 0; if (this.#off === 0 && cleared(x, z)) return 0.34 + noise(x * 0.06, z * 0.06) * 0.42; const y = this.height(x, z); const own = CLEARINGS.reduce((v, [a, b, c]) => max(v, 1.25 - hypot(x - a, (z - b) * 0.8) / c + noise(x * 0.05, z * 0.05) * 0.4 - 0.2), 0); return max(sm(0.4, 0.7, own), sm(0.52, 0.6, fbm(x * 0.0105 + 21, z * 0.0105 + 4))) * (1 - sm(56, 74, y)) * sm(250, 300, r) * (1 - sm(640, 720, r)); }
   #ground(k: number): THREE.Mesh {
-    const seg = Math.round(168 * k); const rings = Math.round(92 * k); const pos: number[] = [0, this.height(0, 30), 30]; const wood: number[] = [0]; const idx: number[] = [];
+    const seg = Math.round(168 * k); const rings = Math.round(92 * k); const pos: number[] = [0, this.height(0, 30), 30]; const wood: number[] = [0]; const field: number[] = [0]; const idx: number[] = [];
     for (let r = 1; r <= rings; r++) {
       const t = r / rings; const R = 1750 * (t * 0.16 + t ** 3.1 * 0.84);
-      for (let s = 0; s < seg; s++) { const a = (s / seg) * PI * 2; const x = mcos(a) * R; const z = 30 + msin(a) * R; const y = this.height(x, z); pos.push(x, y, z); wood.push(max(this.#wood(x, z), sm(14, 70, y) * 0.92)); }
+      for (let s = 0; s < seg; s++) { const a = (s / seg) * PI * 2; const x = mcos(a) * R; const z = 30 + msin(a) * R; const y = this.height(x, z); pos.push(x, y, z); wood.push(max(this.#wood(x, z), sm(6, 26, y) * 0.96)); field.push(this.#field(x, z)); }
     }
     for (let s = 0; s < seg; s++) idx.push(0, 1 + ((s + 1) % seg), 1 + s);
     for (let r = 1; r < rings; r++) for (let s = 0; s < seg; s++) { const a = 1 + (r - 1) * seg + s; const b = 1 + (r - 1) * seg + ((s + 1) % seg); idx.push(a, b, a + seg, b, b + seg, a + seg); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('wood', new THREE.Float32BufferAttribute(wood, 1)); g.setIndex(idx); g.computeVertexNormals();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('wood', new THREE.Float32BufferAttribute(wood, 1)); g.setAttribute('field', new THREE.Float32BufferAttribute(field, 1)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); this.#own.push(m); const p = positionWorld.xz;
     const big = mx_noise_float(p.mul(0.021)).mul(0.5).add(0.5); const fine = mx_noise_float(p.mul(0.9)).mul(0.5).add(0.5); const grain = mx_noise_float(p.mul(7)).mul(0.5).add(0.5);
     const near = smoothstep(90, 8, length(positionWorld.sub(cameraPosition)));
     const earth = mix(color(0xb08a5c), color(0xc9a878), fine).mul(float(0.88).add(grain.mul(0.24).mul(near)));
     const grass = mix(color(0x52662a), color(0x7d8440), fine); const forest = mix(color(0x16260f), color(0x24361a), big);
     const cover = smoothstep(this.#off ? 0.12 : 0.2, this.#off ? 0.44 : 0.52, big.add(fine.mul(0.22))); const keep = venueMask(this.#keep, this.#off ? 7 : 26);
-    m.colorNode = mix(mix(earth, grass, cover.mul(keep)), forest, max2(attribute<'float'>('wood', 'float'), smoothstep(8, 30, positionWorld.y)));
+    // Parcelles en damier irrégulier : maïs vert, chaume, terre brûlée, avec leurs sillons.
+    const turn = vec2(p.x.mul(0.86).add(p.y.mul(0.5)), p.y.mul(0.86).sub(p.x.mul(0.5))); const lot = mx_cell_noise_float(vec3(turn.x.div(31), turn.y.div(23), 0)); const row = sin(turn.x.mul(2.1)).mul(0.5).add(0.5);
+    const crop = mix(mix(color(0x86a03c), color(0xc2a55c), smoothstep(0.42, 0.44, lot)), color(0x8b6a44), smoothstep(0.76, 0.78, lot)).mul(row.mul(0.22).add(0.82)).mul(fine.mul(0.2).add(0.9));
+    m.colorNode = mix(mix(mix(earth, grass, cover.mul(keep)), forest, attribute<'float'>('wood', 'float')), crop, smoothstep(0.42, 0.52, attribute<'float'>('field', 'float').add(fine.sub(0.5).mul(0.2)))).mul(cloudShade(p));
     // Berge : limon humide au ras de l'eau, puis sable clair.
     const base = m.colorNode as unknown as ReturnType<typeof vec3>; const y = positionWorld.y.add(fine.sub(0.5).mul(0.35)); const silt = mix(color(0x5e5138), color(0xa8946a), smoothstep(-2.42, -2.05, y)).mul(grain.mul(0.2).add(0.9)); m.colorNode = mix(silt, base, smoothstep(-2.1, -1.55, y));
     const mesh = new THREE.Mesh(g, m); mesh.name = 'LND_ground'; mesh.userData.distant = true; mesh.receiveShadow = true; return mesh;
@@ -150,7 +160,7 @@ export class Landscape {
     if (venue === 'village') for (const [x, z, n] of [[-10.5, -66, 'a'], [9.5, -71, 'b'], [-2, -84, 'c'], [21, -84, 'a'], [-24, -80, 'b'], [-9, 58, 'b'], [11, 63, 'a'], [1, 77, 'c']] as [number, number, string][]) { put(`PRP_house_${n}_LOD0`, x, z, 1, (z < 0 ? 0 : PI) + (this.#rnd() - 0.5) * 0.5); homes.push([x, z]); if (n === 'b') put('PRP_granary_LOD0', x + 7, z - 2, 1); this.#tree('flor', x + 6.5, z + 5 * -msin(z), 0.9); }
     for (let g = 0, t = 0; g < groups && t < groups * 30; t++) {
       const a = this.#rnd() * 6.283; const R = (venue === 'copan' ? 120 : 34) + this.#rnd() ** 1.6 * (venue === 'copan' ? 460 : 190); const x = mcos(a) * R; const z = 30 * (venue === 'copan' ? 1 : 0) + msin(a) * R * (venue === 'copan' ? 1.5 : 1); const d = this.#out(x, z);
-      if (d < 13 || wet(x, z) || homes.some(([hx, hz]) => hypot(hx - x, hz - z) < 21)) continue; homes.push([x, z]); g++;
+      if (d < 13 || wet(x, z) || (!this.#off && cleared(x, z)) || homes.some(([hx, hz]) => hypot(hx - x, hz - z) < 21)) continue; homes.push([x, z]); g++;
       const n = 2 + floor(this.#rnd() * 3); const turn = this.#rnd() * 6.283; const near = d < 75 && this.#near;
       // Fumée des cuisines : quelques colonnes fines au-dessus des hameaux.
       if (g % 4 === 0 && this.#hearths.length < (this.#low ? 5 : 12) && this.#sight.sees(x, this.height(x, z) + 16, z, 4)) this.#hearths.push({ x, y: this.height(x, z) + 2, z, size: 9, smoke: 0.9 });
@@ -161,13 +171,17 @@ export class Landscape {
       if (this.#rnd() < 0.62 * k + 0.1) { const c = turn + 1.6; const cx = x + mcos(c) * 17; const cz = z + msin(c) * 17; for (let i = 0; i < 5; i++) for (let j = 0; j < 6; j++) if ((this.#near || (i + j) % 3 === 0) && this.#out(cx + i * 1.3, cz + j * 1.1) > 3) this.#tree('milpa', cx + i * 1.3 + this.#rnd() * 0.3, cz + j * 1.1, 0.85 + this.#rnd() * 0.3); }
     }
     if (venue === 'village') this.#village(k, homes); this.#shores(k, homes);
+    // Feux des essarts, sur les premières pentes des deux côtés du jeu : des colonnes pâles qu'on lit depuis le terrain (ROUGE).
+    if (!this.#low) for (const [x, z] of [[-48, -338], [96, -352], [-150, -310], [-92, 384], [52, 396], [150, 350]]) this.#hearths.push({ x, y: this.height(x, z) + 3, z, size: 13, smoke: 0.55 });
+    // Grands arbres au dos des talus : leurs couronnes ferment les coins de l'image sans passer au-dessus de l'allée.
+    if (venue === 'village') for (const [n, x, z, s, a] of [['guanacaste', -25, -16, 0.84, 1], ['amate', 26, -19, 1, 2.6], ['caoba', -25, 17, 0.8, 4], ['guanacaste', 27, 17, 0.72, 5.2]] as [Plant, number, number, number, number][]) this.#near2.push([n, x, this.height(x, z) - 0.12, z, s, a, grain(x, z)]);
     // Dans l'axe du jeu, rien de haut avant le hameau du fond.
     const axis = (x: number, z: number): boolean => venue === 'village' && Math.abs(z) < 135 && Math.abs(x) < 15 + Math.abs(z) * 0.2;
     const free = (x: number, z: number, r: number): boolean => !wet(x, z) && !homes.some(([hx, hz]) => hypot(hx - x, hz - z) < r);
     // Lisières : arbres serrés par bosquets autour de la zone bâtie, sous-bois à leurs pieds.
     const set: [number, number][] = []; const all = venue === 'copan' ? 1150 : 480;
     for (let i = 0, t = 0; i < all * (0.35 + k * 0.65) && t < 16000; t++) {
-      const a = this.#rnd() * 6.283; const R = this.#rnd() * (venue === 'copan' ? 380 : 230) + 26; const x = mcos(a) * R; const z = msin(a) * R * 1.3 + 20; const d = this.#out(x, z); if (d < 9 || d > 190 || axis(x, z) || !free(x, z, 16) || fbm(x * 0.021 + 5, z * 0.021) < 0.37 + this.#rnd() * 0.14 - sm(40, 150, d) * 0.12 || set.some(([p, q]) => hypot(p - x, q - z) < 6.5)) continue; i++; set.push([x, z]);
+      const a = this.#rnd() * 6.283; const R = this.#rnd() * (venue === 'copan' ? 380 : 230) + 26; const x = mcos(a) * R; const z = msin(a) * R * 1.3 + 20; const d = this.#out(x, z); if (d < 9 || d > 190 || (!this.#off && cleared(x, z)) || axis(x, z) || !free(x, z, 16) || fbm(x * 0.021 + 5, z * 0.021) < 0.37 + this.#rnd() * 0.14 - sm(40, 150, d) * 0.12 || set.some(([p, q]) => hypot(p - x, q - z) < 6.5)) continue; i++; set.push([x, z]);
       const u = this.#rnd(); const kind: Plant = u < 0.05 && d > 26 ? 'ceiba' : u < 0.33 ? 'amate' : u < 0.57 ? 'caoba' : u < 0.7 ? 'guanacaste' : u < 0.86 ? 'corozo' : u < 0.95 ? 'coyol' : 'flor'; this.#tree(kind, x, z, 0.7 + this.#rnd() * 0.45);
       if (d < 110) for (let j = 0; j < 3; j++) { const b = this.#rnd() * 6.283; const q = 2 + this.#rnd() * 4.5; this.#tree((['mata', 'carbon', 'malanga', 'helecho', 'mata'] as const)[floor(this.#rnd() * 5)], x + mcos(b) * q, z + msin(b) * q, 0.8 + this.#rnd() * 0.8); }
     }
@@ -192,6 +206,9 @@ export class Landscape {
       this.#tree(this.#rnd() < 0.86 ? 'pasto' : this.#rnd() < 0.6 ? 'zacate' : 'cempasuchil', x, z, R(0.85, 1.35));
     }
     for (const [x, z] of [[-31, -20], [-34, -14], [-29, -9], [-35, -5], [-30, 1], [-36, 6]]) put('cacao', x, z, R(0.95, 1.25));
+    // Vergers étagés des deux côtés, jusqu'à la lisière : cacaoyers devant, fleurs et palmes derrière ; l'axe du jeu reste libre.
+    let far = 23; const V = (p: number, q: number): number => { far = (far * 16807) % 2147483647; return p + (far / 2147483647) * (q - p); };
+    for (let i = 0, t = 0; i < 64 * (0.4 + k * 0.6) && t < 900; t++) { const v = V(0, 1); const z = (i % 2 ? 1 : -1) * (32 + v * 56); const x = (V(0, 1) < 0.5 ? -1 : 1) * (14 + v * 5 + V(0, 23)); if (!clear(x, z) || Math.abs(x - this.#riverX(z)) < 30) continue; i++; const n: Plant = v < 0.45 ? (V(0, 1) < 0.8 ? 'cacao' : 'mata') : V(0, 1) < 0.5 ? 'cacao' : V(0, 1) < 0.5 ? 'flor' : 'coyol'; this.#near2.push([n, x, this.height(x, z) - 0.12, z, V(0.85, 1.2) + v * 0.25, V(0, 6.28), grain(x, z)]); }
     this.#spots.push([-17, -26], [16, -27], [-14, 27], [19, -45], [-30, -8]);
   }
   /** Rives : joncs, balisiers, colocases et arbres penchés sur l'eau. */
@@ -201,12 +218,18 @@ export class Landscape {
   }
   readonly #spots: [number, number][] = [];
 
+  /** Relief déjà franchi dans chaque direction, vu de 17 m de haut : un arbre plus bas que cette ligne ne se verrait d'aucune caméra. */
+  #skyline(): (x: number, top: number, z: number) => boolean {
+    const A = 240; const R = 80; const D = 20; const l = new Float32Array(A * R).fill(-1); for (let a = 0; a < A; a++) for (let i = 8; i < R; i++) { const r = i * D; const b = (a / A) * 2 * PI; l[a * R + i] = max(l[a * R + i - 1], (this.height(mcos(b) * r, msin(b) * r) - 17) / r); }
+    return (x, top, z) => { const r = hypot(x, z); const i = min(R - 1, max(0, floor(r / D) - 3)); const a = Math.round(((Math.atan2(z, x) / (2 * PI) + 1) % 1) * A); let h = 9; for (let k = -2; k <= 2; k++) h = min(h, l[((a + k + A) % A) * R + i]); return (top - 17) / r > h - 0.012; };
+  }
+
   /** Canopée des pentes, jusqu'à l'horizon : arbres seuls puis bosquets, semés sur une grille brouillée pour couvrir sans trou. */
   #canopy(gap: number): void {
-    const wet = (x: number, z: number): number => Math.abs(x - this.#riverX(z)); const add = (k: FarPlant, x: number, z: number, s: number, sink: number): void => { this.#woods.push([k, x, this.height(x, z) - sink, z, s, this.#rnd() * 6.283, grain(x, z)]); };
+    const wet = (x: number, z: number): number => Math.abs(x - this.#riverX(z)); const seen = this.#skyline(); const add = (k: FarPlant, x: number, z: number, s: number, sink: number): void => { if (this.#off === 0 && cleared(x, z)) return; if (this.#field(x, z) > 0.4 || !seen(x, this.height(x, z) - sink + 24 * s, z)) return; this.#woods.push([k, x, this.height(x, z) - sink, z, s, this.#rnd() * 6.283, grain(x, z)]); };
     const sow = (r0: number, r1: number, step: number, put: (x: number, z: number, y: number, r: number) => void): void => { const n = Math.ceil(r1 / step); for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) { const x = (i + (j % 2) * 0.5 + (this.#rnd() - 0.5) * 0.8) * step; const z = 30 + (j + (this.#rnd() - 0.5) * 0.8) * step; const r = hypot(x, z - 30); if (r < r0 || r > r1) continue; const y = this.height(x, z); const w = y > 5 ? 999 : wet(x, z); if (w < 24) continue; if (this.#rnd() > max(this.#wood(x, z), sm(10, 34, y), w < 64 ? 0.9 : 0)) continue; put(x, z, y, r); } };
-    const pick = (y: number): FarPlant => { const u = this.#rnd(); if (this.#rnd() < sm(48, 150, y) * 0.8) return 'pino'; return u < 0.045 ? 'ceiba' : u < 0.36 ? 'amate' : u < 0.7 ? 'caoba' : u < 0.82 ? 'guanacaste' : u < 0.95 ? 'corozo' : 'coyol'; };
-    sow(150, 780, 9.6 * gap, (x, z, y) => { if (this.#out(x, z) < 190 && y < 12) return; add(pick(y), x, z, (0.68 + this.#rnd() * 0.5) * gap ** 0.8, y > 14 ? 3.2 : 0.8); });
+    const pick = (y: number): FarPlant => { const u = this.#rnd(); if (this.#rnd() < sm(70, 190, y) * 0.75) return 'pino'; return u < 0.045 ? 'ceiba' : u < 0.36 ? 'amate' : u < 0.7 ? 'caoba' : u < 0.82 ? 'guanacaste' : u < 0.95 ? 'corozo' : 'coyol'; };
+    sow(150, 780, 9.6 * gap, (x, z, y) => { if (this.#out(x, z) < 190 && y < 12) return; add(pick(y), x, z, (this.#rnd() < 0.07 ? 1.25 + this.#rnd() * 0.35 : 0.6 + this.#rnd() * 0.5) * gap ** 0.8, y > 14 ? 3.2 : 0.8); });
     // Sous les pins, des feuillus bas ferment les trouées.
     sow(200, 780, 11.5 * gap, (x, z, y) => { if (y > 30) add(this.#rnd() < 0.6 ? 'amate' : 'caoba', x, z, (0.5 + this.#rnd() * 0.3) * gap ** 0.8, 3.4); });
     // Plus loin, un panneau porte tout un bosquet ; des pins isolés percent les crêtes.
@@ -218,7 +241,7 @@ export class Landscape {
   #plaza(solids: readonly THREE.Object3D[]): void {
     const ray = new THREE.Raycaster(); const rim = new THREE.MeshStandardNodeMaterial({ color: 0xcdbb98, roughness: 0.95 }); const soil = new THREE.MeshStandardNodeMaterial({ color: 0x5a4530, roughness: 1 }); this.#own.push(rim, soil);
     this.#spots.push([-21, -92], [18, -73]);
-    for (const [k, x, z, s, r] of [['ceiba', -21, -96, 0.86, 4.6], ['flor', 17.5, -74, 1.15, 1.5], ['flor', 24, -118, 1.3, 1.6], ['amate', 41, -168, 0.9, 2.4], ['ceiba', 30, -262, 1, 0], ['ceiba', -44, -256, 0.95, 0]] as [Plant, number, number, number, number][]) {
+    for (const [k, x, z, s, r] of [['ceiba', -21, -96, 0.86, 4.6], ['flor', 17.5, -74, 1.15, 1.5], ['flor', 24, -118, 1.3, 1.6], ['amate', 41, -168, 0.9, 2.4], ['guanacaste', 27, -104, 0.8, 3.2], ['ceiba', 30, -262, 1, 0], ['ceiba', -44, -256, 0.95, 0]] as [Plant, number, number, number, number][]) {
       let y = this.height(x, z) - 0.15; if (r) { ray.set(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0)); y = ray.intersectObjects([...solids], true)[0]?.point.y ?? 0; if (y > 3) continue; }
       this.#tree(k, x, z, s, y - 0.05); if (!r) continue;
       const wall = new THREE.Mesh(new THREE.LatheGeometry([[r - 0.05, 0.1], [r, 0.36], [r + 0.08, 0.4], [r + 0.34, 0.4], [r + 0.42, 0.34], [r + 0.46, -0.1]].map(([a, b]) => new THREE.Vector2(a, b)).reverse(), 40), rim); const earth = new THREE.Mesh(new THREE.CircleGeometry(r, 28).rotateX(-PI / 2), soil); wall.position.set(x, y, z); earth.position.set(x, y + 0.16, z); for (const o of [wall, earth]) { o.name = 'LND_pit'; o.userData.distant = true; o.receiveShadow = true; this.group.add(o); }
