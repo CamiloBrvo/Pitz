@@ -34,5 +34,7 @@ export function endingScene(s: Set, won: boolean, brief: boolean, end: (skipped:
     }
   }
   shots.push({ time: brief ? 2.6 : 2.4, enter: 0, start: settle, move: around(h[0], { yaw: NORTH, dist: [3.3, 3.1], az: [14, 6], up: [-0.3, -0.24], aim: -0.52, shift: 0.42, fov: 37, blur: 0.8, drift: 1 }) });
-  return { kind: won ? 'victory' : 'defeat', hold: true, shots, end, cues: [{ at: 0, run: () => { s.show({}); } }] };
+  // Derrière l'écran de fin, plus personne ne se fige : chacun reprend son souffle.
+  const rest = shots.reduce((n, o) => n + o.time, 0) + 1.1;
+  return { kind: won ? 'victory' : 'defeat', hold: true, shots, end, cues: [{ at: 0, run: () => { s.show({}); } }, { at: rest, run: () => { s.act(0, won ? 'breathe' : 'at-ease', { loop: true }); s.act(foe, 'at-ease', { loop: true }); } }] };
 }

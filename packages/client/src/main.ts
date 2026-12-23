@@ -31,4 +31,4 @@ if (demo) {
 } else if (query.has('auto') || (!app.parts.ui && (cine === null || cine === '0' || cine === 'full'))) {
   app.parts.ui?.hideLoading();
   await app.start({ kind: 'local', mode: (query.get('mode') as 'normal' | null) ?? 'normal', venue: 'copan', ambience: query.get('amb') === 'noon' ? 'noon' : 'dawn', mateLevel: 'noble', foeLevel: 'noble', names: ['Toi', 'Coéquipier', 'Adversaire 1', 'Adversaire 2'] });
-} else { app.parts.ui?.hideLoading(); app.parts.ui?.showMenu(); app.welcome(); }
+} else { await app.welcome(); }

@@ -3,12 +3,14 @@
  * la partie en cours n'est donc jamais touchée.
  */
 import { Match, wrap, type MatchEvent, type PlayerInput } from '@pitz/game-core';
-import type { ClipName, GameSession, PerformOptions } from '../app/contracts.ts';
+import type { GameSession, PerformOptions } from '../app/contracts.ts';
 import type { Actors } from '../render/actors.ts';
+import { carry, type MoveName } from '../render/performance.ts';
+import { Conductor, type Play } from './plays.ts';
 import type { Subject } from './moves.ts';
 
 /** Gestes hors jeu, réalisés par le lot Animation. */
-export interface Performer { perform?(player: number, clip: ClipName, options?: PerformOptions): void; release?(player: number): void }
+export interface Performer { perform?(player: number, clip: MoveName, options?: PerformOptions): void; release?(player: number): void }
 
 interface Walk { x: number; z: number; speed: number; yaw: number | null; on: boolean }
 const HEAD = 1.46; const CUT: MatchEvent = { type: 'serve', tick: 0, player: 0 };
@@ -16,7 +18,16 @@ const HEAD = 1.46; const CUT: MatchEvent = { type: 'serve', tick: 0, player: 0 }
 export class Puppets implements GameSession {
   readonly match: Match;
   readonly localId: number;
-  readonly alpha = 1; readonly online = false;
+  readonly online = false;
+  /** Fraction du pas en cours, pendant un échange joué ; 1 sinon. */
+  alpha = 1;
+  /** Vitesse du temps pour les corps et la balle : ralentis des cinématiques. */
+  rate = 1;
+  /** Un échange écrit est en train de se jouer. */
+  playing = false;
+  /** Événements de l'échange joué : poussière, sons, public. Muet pendant une avance hors image. */
+  onPlay: ((ev: readonly MatchEvent[]) => void) | null = null;
+  readonly #conductor = new Conductor(); #left = 0; readonly #was = { x: 0, y: 0, z: 0 };
   readonly ballOffset = { x: 0, y: 0, z: 0 };
   names: readonly string[] = []; paused = false; timeScale = 1;
   /** Têtes suivies par la caméra, amorties pour ne pas transmettre chaque pas. */
@@ -39,7 +50,15 @@ export class Puppets implements GameSession {
   advance(_dt: number, _read: (o: PlayerInput) => void, _on: (e: readonly MatchEvent[]) => void): void { /* rien à simuler */ }
   dispose(): void { this.match.dispose(); }
 
+  /** Lance un échange écrit, joué par le vrai moteur jusqu'au prochain `place`. */
+  play(play: Play): void {
+    this.holder = -1; this.playing = true; this.rate = 1; this.#left = 0; this.alpha = 1; this.#conductor.start(this.match, play); this.#moved = true;
+    const b = this.match.state.ball; this.#was.x = this.ball.x = b.x; this.#was.y = this.ball.y = b.y; this.#was.z = this.ball.z = b.z;
+  }
+  #cut(): void { if (!this.playing) return; this.playing = false; this.rate = this.alpha = 1; const s = this.match.state; s.phase = 'pause'; for (const p of s.players) { p.action = 'idle'; p.actionTick = s.tick; p.lock = p.charge = 0; } }
+
   place(i: number, x: number, z: number, yaw: number): void {
+    this.#cut();
     const p = this.match.state.players[i]; if (!p) return; p.x = x; p.z = z; p.yaw = yaw; p.vx = p.vz = 0; this.#moved = true; this.#turn[i] = yaw; this.#walks[i].on = false;
     const h = this.heads[i]; h.x = x; h.y = HEAD; h.z = z; h.yaw = yaw;
   }
@@ -50,7 +69,16 @@ export class Puppets implements GameSession {
   /** Met la balle dans les mains d'un joueur, ou la pose. */
   give(i: number): void { const s = this.match.state; this.holder = i; if (i >= 0) { s.phase = 'serve'; s.server = i; s.tossed = false; } else s.phase = 'pause'; }
 
+  #run(dt: number, actors: Actors): void {
+    const b = this.match.state.ball; const w = this.#was; const ev = this.match.events as MatchEvent[];
+    if (this.#moved) { ev.length = 0; ev.push(CUT); actors.capture(this.match); ev.length = 0; this.#moved = false; }
+    this.#left = Math.min(this.#left + dt * this.rate * 60, 6);
+    while (this.#left >= 1) { this.#left--; w.x = b.x; w.y = b.y; w.z = b.z; this.#conductor.step(this.match); actors.capture(this.match); if (ev.length) this.onPlay?.(ev); }
+    const k = (this.alpha = this.#left); this.ball.x = w.x + (b.x - w.x) * k; this.ball.y = w.y + (b.y - w.y) * k; this.ball.z = w.z + (b.z - w.z) * k;
+  }
+
   update(dt: number, actors: Actors): void {
+    if (this.playing) { this.#run(dt, actors); return; }
     const s = this.match.state; s.tick += dt * 60;
     for (const p of s.players) {
       const w = this.#walks[p.id]; const k = 1 - Math.exp(-7 * dt);
@@ -69,7 +97,7 @@ export class Puppets implements GameSession {
     const ev = this.match.events as MatchEvent[]; if (this.#moved) ev.push(CUT); actors.capture(this.match); ev.length = 0; this.#moved = false;
   }
   /** Après la pose des corps : relève la place des têtes. */
-  after(dt: number, actors: Actors): void { trackHeads(this.heads, this.match, actors, dt); }
+  after(dt: number, actors: Actors): void { if (!this.playing && carry.on) { this.ball.x = carry.x; this.ball.y = carry.y; this.ball.z = carry.z; } trackHeads(this.heads, this.match, actors, dt); }
 }
 
 const bones = new WeakMap<object, { matrixWorld: { elements: number[] } } | null>();

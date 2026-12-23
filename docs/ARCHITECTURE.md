@@ -50,11 +50,13 @@ En ligne, le serveur juge la frappe au tick déclaré par le client, dans une li
 - `Cinema` choisit la scène selon les réglages et rend la main. Il ne modifie jamais la partie : entrée et fin utilisent des **doublures** (`Puppets`), un `Match` jamais simulé que `Actors` affiche à la place du vrai. En local l'entrée retient la partie (`Cinema.holds`) ; en ligne il n'y a pas d'entrée et aucun ralenti.
 - Avant une scène, `App` attend les corps des joueurs et prépare les programmes graphiques sous l'écran de chargement (`stage.warm`) ; l'ouverture attend aussi le lointain et le public (`gather`). En ligne, aucune attente.
 - À chaque coupe franche, `Actors.settle()` rend pagnes et cheveux à leur équilibre. Quand un ara est touché, l'approche de la balle est rejouée depuis 48 positions gardées en mémoire ; effets et sons attendent l'image du choc (`onImpact`).
+- L'ouverture montre les règles par de vrais échanges : `plays.ts` écrit places, balle et frappes, `Conductor` les fait jouer par un `Match` à part, au pas de 1/60 s. `Puppets.rate` ralentit l'image sans changer le résultat. Changer la physique ou `rules.json` impose de revoir ces cinq échanges.
+- Menu et ouverture demandent la lumière `rise` ; `App.start` remet celle du match. Avant chaque image, `crowd.see(camera)` trie le public avec la caméra du moment : sans cela, les gradins sont vides une image à chaque coupe.
 - `moves.ts` : `rail`, `around` (cadre un sujet vivant à une place donnée de l'image), `pair`. À l'aube le soleil vient du nord : un visage tourné vers le nord est éclairé.
 - `FollowCamera` suit la course (pas le bassin) par des ressorts à amortissement critique, avec une légère avance ; la souris agit à l'image suivante. `push` donne du poids à une frappe, `shake` est réservé à l'ara.
 - `FollowCamera.blend` et `arrive` raccordent les plans au jeu. Au-delà de 9 m, la coupe est franche.
 - Réglage `cinematics` : `full`, `short`, `off`. Mouvements réduits : plans fixes, entrées brèves.
-- Adresse : `?cine=0` coupe tout, `?cine=full` force tout, `?cine=menu|entrance|short|point|matchpoint|macaw|victory|defeat` montre une scène, avec `&amb=noon`, `&venue=village`, `&mode=duel`, `&rival=`. `?auto` coupe les scènes, sauf avec `cine=full`.
+- Adresse : `?cine=0` coupe tout, `?cine=full` force tout, `?cine=menu|opening|entrance|short|point|matchpoint|macaw|victory|defeat` montre une scène, avec `&amb=noon`, `&venue=village`, `&mode=duel`, `&rival=`. `?auto` coupe les scènes, sauf avec `cine=full`.
 
 ## Réseau
 - WebSocket simple (`ws`), sans Colyseus (D-18). `Hub` gère les salons sans connaître ni sockets ni horloge, `Arbiter` le match, `protocol.ts` les messages.

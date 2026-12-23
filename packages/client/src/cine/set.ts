@@ -1,4 +1,6 @@
-import type { AudioEngine, CineView, ClipName, PerformOptions, RivalId, Venue } from '../app/contracts.ts';
+import type { AudioEngine, CineView, PerformOptions, RivalId, Venue } from '../app/contracts.ts';
+import type { MoveName } from '../render/performance.ts';
+import type { Ask, Mood } from '../render/crowd.ts';
 import type { Scene } from './director.ts';
 import type { P3, Subject } from './moves.ts';
 import type { Puppets } from './puppets.ts';
@@ -16,11 +18,15 @@ export interface Set {
   readonly duel: boolean;
   /** Lumière rasante du nord : les visages tournés au sud sont à contre-jour. */
   readonly dawn: boolean;
-  act(player: number, clip: ClipName, options?: PerformOptions): void;
+  act(player: number, clip: MoveName, options?: PerformOptions): void;
   free(player?: number): void;
   show(view: Partial<CineView> | null): void;
   /** `z` : d'où part la vague (les gradins nord sont vers -20). */
   cheer(k: number, z?: number): void;
+  /** Réaction ciblée du public (voir `Crowd.ask`). À lancer une demi-seconde avant la coupe. */
+  ask(mood: Mood, options?: Ask): void;
+  /** Un tambourinaire : place de sa tête. */
+  readonly drummer: Subject;
   /** Le public s'incline devant le roi. */
   bow(): void;
   hush(on: boolean): void;

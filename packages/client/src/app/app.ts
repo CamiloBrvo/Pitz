@@ -14,6 +14,7 @@ import type { Ambience, AppApi, AudioEngine, Controls, GameSession, HudHints, Ma
 import { t } from '../ui/i18n/index.ts';
 import { Tutorial } from '../solo/tutorial.ts';
 import { LocalSession } from './local-session.ts';
+import type { Puppets } from '../cine/puppets.ts';
 import { CINE, Cinema, THRONE, type Host } from '../cine/cinema.ts';
 
 /** ?auto=1 : un bot joue à la place de l'humain. */
@@ -51,7 +52,7 @@ export class App implements AppApi, Host {
   readonly #read = (o: PlayerInput): void => { this.parts.controls?.read(o); };
   readonly #onEvents = (ev: readonly MatchEvent[]): void => this.#events(ev);
 
-  constructor(settings: Settings, save: () => void) { this.settings = settings; this.#save = save; this.cinema = new Cinema(this); this.cinema.onEnd = () => { this.#go(); }; }
+  constructor(settings: Settings, save: () => void) { this.settings = settings; this.#filmed = Object.create(settings) as Settings; this.#save = save; this.cinema = new Cinema(this); this.cinema.onEnd = () => { this.#go(); }; }
   get root(): THREE.Object3D { return this.stage.scene; }
   get dawn(): boolean { return this.stage.ambience === 'dawn'; }
   look(l: StageLook): void { this.stage.look?.(l); }
@@ -85,9 +86,9 @@ export class App implements AppApi, Host {
     this.parts.ui?.showLoading(0.9); const b = this.bodies as Partial<Bodies>; b.reset?.();
     await Promise.all([this.#rest, b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); await this.#gathered(8000);
   }
-  /** Le public se construit en arrière-plan : on l'attend un peu, jamais plus de `most` millisecondes. */
-  async #gathered(most: number): Promise<void> { const end = performance.now() + most; while (this.crowd && !this.crowd.society && performance.now() < end) await new Promise((ok) => { setTimeout(ok, 40); }); }
-  async warm(): Promise<void> { try { await this.stage.warm(); } catch { /* préparés à l'affichage */ } this.parts.ui?.hideLoading(); }
+  /** Public et ville se construisent en arrière-plan : on les attend un peu, jamais plus de `most` millisecondes. */
+  async #gathered(most: number): Promise<void> { const end = performance.now() + most; const f = this.scenery.far; while (((this.crowd && !this.crowd.society) || (f.visible && !f.children.length)) && performance.now() < end) await new Promise((ok) => { setTimeout(ok, 40); }); }
+  async warm(reveal = true): Promise<void> { try { await this.stage.warm(); } catch { /* préparés à l'affichage */ } if (reveal) this.parts.ui?.hideLoading(); }
 
   /** Donne son corps à chaque joueur et attend qu'il soit chargé : personne n'entre avec le visage d'un autre. En ligne, on n'attend pas. */
   async #cast(request: MatchRequest): Promise<void> {
@@ -97,7 +98,13 @@ export class App implements AppApi, Host {
   }
 
   /** Décor vivant du menu, précédé de l'ouverture au premier lancement. */
-  welcome(): void { if (!this.cinema.opening(CINE === 'opening')) this.cinema.menu(); }
+  async welcome(): Promise<void> {
+    const ui = this.parts.ui; if (this.cinema.opening(CINE === 'opening')) return; ui?.showMenu();
+    // Rien n'apparaît avant les vrais corps, la ville et le public : l'écran de chargement reste devant.
+    await this.gather(); if (this.session) return; this.cinema.menu(0); await new Promise((ok) => { setTimeout(ok, 60); }); await this.warm();
+    // Rouvert une fois visible : le premier choix ne prend le focus que s'il est à l'écran.
+    if (!this.session) ui?.showMenu();
+  }
   playOpening(): void { if (!this.session) this.cinema.opening(true); }
 
   /** Lance une partie et y provoque la scène demandée, pour la revoir ou la régler. */
@@ -128,7 +135,7 @@ export class App implements AppApi, Host {
     if (this.session !== session) return;
     this.#seat(venue);
     this.#actors = new Actors(session.match, this.bodies); this.stage.scene.add(this.#actors.group);
-    this.stage.setAmbience(request.kind === 'tutorial' ? 'dawn' : request.ambience);
+    this.cinema.dimmed(); this.stage.setAmbience(request.kind === 'tutorial' ? 'dawn' : request.ambience);
     // Les programmes graphiques se préparent sous l'écran de chargement : la première image de l'entrée est complète.
     const slow = setTimeout(() => { if (this.session === session) ui?.showLoading(0.9); }, 120); try { if (!session.online) await this.#gathered(4000); await this.stage.warm(); } catch { /* préparés à l'affichage */ } finally { clearTimeout(slow); }
     if (this.session !== session) return;
@@ -187,6 +194,16 @@ export class App implements AppApi, Host {
     const b = this.session!.match.state.ball;
     if (jump || (b.x - this.#curBall.x) ** 2 + (b.y - this.#curBall.y) ** 2 + (b.z - this.#curBall.z) ** 2 > 4) this.#prevBall.set(b.x, b.y, b.z); else this.#prevBall.copy(this.#curBall);
     this.#curBall.set(b.x, b.y, b.z);
+  }
+
+  readonly #ahead = new THREE.Vector3();
+  /** Réglages d'image d'une scène : ceux du joueur, sans repère de chute. */
+  readonly #filmed: Settings;
+  /** Échange joué dans une cinématique : mêmes effets et mêmes sons qu'en match, sans rien compter. */
+  played(ev: readonly MatchEvent[], p: Puppets): void {
+    const b = p.match.state.ball; const fx = this.#effects.dust;
+    for (const e of ev) if (e.type === 'bounce') fx.burst(e.x, 0.06, e.z, Math.min(22, 5 + e.speed * 1.4), 0.7 + e.speed * 0.13, 0.26); else if (e.type === 'surface') fx.burst(b.x, b.y - 0.05, b.z, e.what === 'macaw' ? 30 : Math.min(12, e.speed), e.what === 'macaw' ? 3 : 1, 0.22); else if (e.type === 'dive') { const q = p.match.state.players[e.player]; fx.burst(q.x, 0.08, q.z, 10, 1.6, 0.4); }
+    this.crowd?.events(ev, p.match); this.parts.audio?.events(ev, p);
   }
 
   #events(ev: readonly MatchEvent[]): void {
@@ -258,13 +275,15 @@ export class App implements AppApi, Host {
       this.#effects.target(null, false, 0);
       if (cast) {
         const p = cast.p; this.#ball.set(p.ball.x, p.ball.y, p.ball.z);
-        cast.actors.update(p.match, 1, dt, cine.clock, this.#gaze.set(p.gaze.x, p.gaze.y, p.gaze.z)); this.#effects.update(dt, p, this.#ball, cam, this.settings, null, 1);
+        const slow = dt * p.rate; cast.actors.update(p.match, p.alpha, slow, cine.clock, p.playing ? this.#ball : this.#gaze.set(p.gaze.x, p.gaze.y, p.gaze.z));
+        this.#filmed.landingMarker = 'off'; this.#effects.update(slow, p, this.#ball, cam, this.#filmed, null, p.rate);
       }
       if (!cine.after(dt, this.#ball, null)) { const a = this.#calm.matches ? 0 : this.#time * 0.03; cam.position.set(Math.sin(a) * 5, 5.2 + Math.sin(a * 1.7), 24 + Math.cos(a) * 2); cam.lookAt(0, 2.2, -4); }
     }
-    this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; this.#listener.yaw = c?.yaw ?? 0;
+    this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; cam.getWorldDirection(this.#ahead); this.#listener.yaw = Math.atan2(this.#ahead.x, -this.#ahead.z);
     if (pulse.bpm) this.crowd?.tempo(pulse.bpm);
-    this.crowd?.update(dt, this.#tension);
+    // Le public se trie avec la caméra de cette image : sans cela, les gradins sont vides une image à chaque coupe.
+    this.crowd?.see(cam); this.crowd?.update(dt, this.#tension);
     this.parts.audio?.frame(dt, this.#ready ? s : null, this.#tension, this.#listener);
     this.parts.ui?.frame(dt, this.#ready ? s : null, hints);
     const t1 = performance.now(); this.stats.sim += (t1 - t0 - this.stats.sim) * 0.05;

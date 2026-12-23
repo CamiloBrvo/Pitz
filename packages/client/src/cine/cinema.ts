@@ -13,6 +13,7 @@ import { endingScene } from './ending.ts';
 import { entranceScene } from './entrance.ts';
 import { menuScene } from './menu.ts';
 import { macawScene, pointScene, REPLAY } from './moments.ts';
+import type { Hour } from '../render/sky.ts';
 import type { Subject } from './moves.ts';
 import { openingScene } from './opening.ts';
 import { Puppets, trackHeads, type Performer } from './puppets.ts';
@@ -31,7 +32,10 @@ export interface Host {
   look(l: StageLook): void;
   readonly dawn: boolean;
   /** Charge ce que l'ouverture montre, sous l'écran de chargement ; puis prépare la carte graphique et retire cet écran. */
-  gather(): Promise<void>; warm(): Promise<void>;
+  readonly stage: { setAmbience(a: Hour): void };
+  gather(): Promise<void>; /** `reveal` faux : l'écran de chargement reste devant. */ warm(reveal?: boolean): Promise<void>;
+  /** Effets, sons et public d'un échange joué dans une scène. */
+  played(ev: readonly MatchEvent[], p: Puppets): void;
 }
 
 /** ?cine=0 coupe tout, ?cine=full force tout ; ?cine=opening, menu, entrance, short, point, matchpoint, macaw, victory ou defeat montre une scène. */
@@ -85,11 +89,18 @@ export class Cinema {
   onImpact(run: () => void): void { if (this.#slow && this.#next) this.#impact = run; else run(); }
   #strike(): void { const run = this.#impact; this.#impact = null; run?.(); }
 
+  /** Tambourinaire le plus proche de l'axe des musiciens ; sinon leur place habituelle. */
+  #drummer(): Subject {
+    let best: Subject = { x: -3, y: 1.5, z: 22, yaw: 0 }; let d = 1e9; const c = this.#host.crowd;
+    for (const p of c?.society?.people ?? []) { const k = Math.abs(p.x + 3.4); if (p.seat.role === 'musician' && p.cast.tracks.drum && k < d) { d = k; best = { x: p.x, y: p.y + 1.5, z: p.z, yaw: 0 }; } }
+    return best;
+  }
+
   // --- Menu et ouverture ---------------------------------------------------
 
   /** Installe le décor vivant du menu. */
-  menu(): void {
-    this.leave(); const set = this.#menuSet(); this.#play(menuScene(set, () => { /* tenu */ }), 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
+  menu(fade = 0.7): void {
+    this.leave(); this.#hour(); const set = this.#menuSet(); this.#play(menuScene(fade)(set, () => { /* tenu */ }), 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
   }
   /** Premier lancement seulement, sauf demande. Renvoie faux si l'ouverture n'a pas lieu. */
   opening(asked: boolean): boolean {
@@ -98,19 +109,26 @@ export class Cinema {
     void this.#open(); return true;
   }
   async #open(): Promise<void> {
-    this.leave(); const turn = ++this.#turn; const h = this.#host; await h.gather(); if (turn !== this.#turn) return;
+    this.leave(); const turn = ++this.#turn; const h = this.#host; await h.gather(); if (turn !== this.#turn) return; this.#hour();
     // Le peuple en marche est construit avant l'écran noir : rien ne se prépare pendant les plans.
-    const set = this.#menuSet(); this.#arrive(true); await new Promise((ok) => { setTimeout(ok, 60); }); await h.warm(); if (turn !== this.#turn) return;
+    const set = this.#menuSet(); this.#arrive(true); await new Promise((ok) => { setTimeout(ok, 60); }); await h.warm(false); if (turn !== this.#turn) return;
     if (this.#walkers) this.#walkers.group.visible = false;
-    this.#play(openingScene(set, (on) => { if (on && this.#walkers) this.#walkers.group.visible = true; else this.#arrive(false); }, () => { this.menu(); }), 'all');
+    this.#play(openingScene(set, (on) => { if (on && this.#walkers) this.#walkers.group.visible = true; else this.#arrive(false); }, () => { this.menu(); h.parts.ui?.showMenu(); }), 'all');
+    // Levé une fois la scène lancée : le menu n'apparaît pas entre les deux.
+    set.show({}); h.parts.ui?.hideLoading();
   }
+  /** Lever du soleil au menu et à l'ouverture ; les matchs remettent leur propre lumière. */
+  #hour(): void { if (!this.#rise) this.#host.stage.setAmbience('rise'); this.#rise = true; }
+  #rise = false;
+  /** Un match a repris la lumière. */
+  dimmed(): void { this.#rise = false; }
   /** Change à chaque départ : une ouverture en attente s'annule d'elle-même. */
   #turn = 0;
   /** Les corps ont changé (qualité, motifs) : le menu les montre tout de suite. */
   recast(): void { if (this.#cast && this.director.scene?.kind === 'opening' && this.director.scene.hold) this.menu(); }
 
   #menuSet(): Set {
-    const h = this.#host; const p = new Puppets(2); const actors = new Actors(p.match, h.bodies); h.root.add(actors.group); this.#cast = { p, actors };
+    const h = this.#host; const p = new Puppets(2); p.onPlay = (ev) => { h.played(ev, p); }; const actors = new Actors(p.match, h.bodies); h.root.add(actors.group); this.#cast = { p, actors };
     return this.#set(p, actors, p.heads, null, 'copan', []);
   }
   /** Peuple en marche vers les gradins, vu depuis la colonne. */
@@ -174,7 +192,7 @@ export class Cinema {
 
   // --- Image -------------------------------------------------------------------
 
-  skip(): void { this.#host.parts.audio?.unlock(); this.director.skip(); }
+  skip(): void { this.director.skip(); this.#host.parts.audio?.unlock(); }
 
   /** Avant la pose des corps : fait marcher les doublures. */
   before(dt: number): { p: Puppets; actors: Actors } | null {
@@ -188,7 +206,9 @@ export class Cinema {
   /** À la coupe : les doublures vivent `seconds` d'avance, hors image. */
   #pose(seconds: number): void {
     const p = this.#stand ?? this.#cast?.p; const a = this.#stand ? this.#actors : this.#cast?.actors; if (!p || !a) return; a.settle();
-    for (let n = Math.max(2, Math.ceil(seconds * 30)); n > 0; n--) { p.update(1 / 30, a); this.#clock += 1 / 30; a.update(p.match, 1, 1 / 30, this.#clock, this.#eyes.set(p.gaze.x, p.gaze.y, p.gaze.z)); }
+    const loud = p.onPlay; p.onPlay = null;
+    for (let n = Math.max(2, Math.ceil(seconds * 30)); n > 0; n--) { p.update(1 / 30, a); this.#clock += 1 / 30; const g = p.playing ? p.ball : p.gaze; a.update(p.match, p.alpha, 1 / 30, this.#clock, this.#eyes.set(g.x, g.y, g.z)); }
+    p.onPlay = loud;
     a.group.updateMatrixWorld(true); p.after(9, a);
   }
   /** Horloge des corps, commune à l'application et aux coupes. */
@@ -239,7 +259,7 @@ export class Cinema {
       act: (i: number, clip: ClipName, o?: PerformOptions) => { used.add(i); a.perform?.(i, clip, o); },
       free: (i?: number) => { if (i !== undefined) { a.release?.(i); used.delete(i); return; } for (const n of used) a.release?.(n); used.clear(); },
       show: (v: Partial<CineView> | null) => { const k = scene(); h.parts.ui?.cine?.(v && k ? { kind: k.kind, bars: k.kind === 'point' ? 0.6 : 1, skippable: k.kind !== 'point', ...v } : null); },
-      cheer: (k, z = 0) => { h.crowd?.ask(k >= 1.15 ? 'awe' : 'joy', { power: k, time: 2.4 + k * 2.4, z }); }, bow: () => { h.crowd?.ask('bow', { time: 2.5 }); }, hush: (on) => { h.crowd?.hush(on); }, sound: (n) => { h.parts.audio?.cue?.(n); },
+      cheer: (k, z = 0) => { h.crowd?.ask(k >= 1.15 ? 'awe' : 'joy', { power: k, time: 2.4 + k * 2.4, z }); }, ask: (m, o) => { h.crowd?.ask(m, o); }, drummer: this.#drummer(), bow: () => { h.crowd?.ask('bow', { time: 2.5 }); }, hush: (on) => { h.crowd?.hush(on); }, sound: (n) => { h.parts.audio?.cue?.(n); },
     };
   }
 }

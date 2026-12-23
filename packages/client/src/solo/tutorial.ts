@@ -100,8 +100,8 @@ export class Tutorial {
 
   start(match: Match): void { this.#match = match; this.#enter(match); }
 
-  /** Passe à l'étape suivante. À la dernière, termine le didacticiel. */
-  skip(): void { if (this.#match) this.#next(this.#match); }
+  /** Passe à l'étape suivante, ou termine à la dernière. Passer n’est pas réussir : la consigne suit aussitôt, sans « Bien ». */
+  skip(): void { if (this.#match) { this.#next(this.#match); this.praised = false; } }
   restart(): void {
     this.#index = 0; this.done = false;
     if (this.#match) { save({ step: 0, done: tutorialProgress().done }); this.#enter(this.#match); }

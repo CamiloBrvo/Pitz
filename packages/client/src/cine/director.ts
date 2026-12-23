@@ -104,7 +104,7 @@ export class Director {
   update(dt: number): boolean {
     let s = this.scene; if (!s) return false;
     this.#total += dt;
-    if (!this.#ended && s.cues) while (this.#cue < s.cues.length && s.cues[this.#cue].at <= this.#total) { s.cues[this.#cue++].run(); if (this.scene !== s) { s = this.scene; if (!s) return false; break; } }
+    if ((!this.#ended || s.hold) && s.cues) while (this.#cue < s.cues.length && s.cues[this.#cue].at <= this.#total) { s.cues[this.#cue++].run(); if (this.scene !== s) { s = this.scene; if (!s) return false; break; } }
     if (this.#shot < 0) this.#open(0, 0); else this.#t += dt;
     while (!this.#ended && this.#t >= s.shots[this.#shot].time) {
       if (this.#shot + 1 < s.shots.length) this.#open(this.#shot + 1, this.#t - s.shots[this.#shot].time);
