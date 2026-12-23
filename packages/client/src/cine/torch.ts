@@ -10,7 +10,7 @@ const X = 1.5; const Z = 2.95; const SIZE = 0.8;
 /** Lumière, un peu détachée de la flamme : l'une dessine l'épaule et la nuque par derrière, la deuxième réchauffe la joue droite, la dernière débouche à peine le visage côté caméra. Force au carré de la taille. */
 const LIGHTS = [{ x: 0.98, y: 1.5, z: 3.7, power: 2.2 }, { x: 1.45, y: 1.3, z: 4.9, power: 0.5 }, { x: -0.5, y: 1.75, z: 5.7, power: 0.16 }];
 /** Avec le héros détaillé, ces deux vraies lumières remplacent la joue et le débouchage : elles ont une direction et un reflet. Chaud à droite et presque de face, pour que le visage passe avant tout ; froid à gauche. */
-const HERO = [{ x: 1.5, y: 1.95, z: 5.9, r: 54, g: 34, b: 18 }, { x: -2.1, y: 2.5, z: 3.5, r: 10, g: 19, b: 34 }];
+const HERO = [{ x: 1.5, y: 1.95, z: 5.9, r: 52, g: 35, b: 20.5 }, { x: -2.1, y: 2.5, z: 3.5, r: 10, g: 19, b: 34 }];
 
 export class Torch {
   readonly #group = new THREE.Group(); readonly #fire: Fire;

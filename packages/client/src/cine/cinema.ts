@@ -105,13 +105,14 @@ export class Cinema {
   /** L'affiche du menu est à l'image, et non l'ouverture qui partage son plateau. */
   get poster(): boolean { return this.#affiche !== null && this.director.scene === this.#affiche; }
   #affiche: Scene | null = null;
-  /** Héros détaillé de l'affiche, qualité élevée seulement. `#shelf` le garde hors champ pendant l'ouverture : préparé d'avance, il est là dès la première image du menu. */
+  /** Héros détaillé de l'affiche, sauf en qualité basse. `#shelf` le garde hors champ pendant l'ouverture : préparé d'avance, il est là dès la première image du menu. */
   #hero: Hero | null = null; #asked: Promise<boolean> | null = null; #absent = false; readonly #shelf = new THREE.Group();
   /** Vrai si l'affiche devrait montrer le héros mais qu'il reste à charger. */
-  get missesHero(): boolean { return this.#host.settings.quality === 'high' && !this.#hero && !this.#absent; }
+  get wantsHero(): boolean { return this.#host.settings.quality !== 'low' && !this.#absent; }
+  get missesHero(): boolean { return this.#host.settings.quality !== 'low' && !this.#hero && !this.#absent; }
   /** Charge le héros. Vrai s'il est prêt. Le menu déjà affiché ne change pas : l'appelant rappelle `menu` sous l'image de chargement. */
   hero(): Promise<boolean> {
-    if (this.#hero || this.#absent || this.#host.settings.quality !== 'high') return Promise.resolve(this.#hero !== null);
+    if (this.#hero || this.#absent || this.#host.settings.quality === 'low') return Promise.resolve(this.#hero !== null);
     if (this.#asked) return this.#asked;
     const mine: Promise<boolean> = loadHero().catch(() => null).then((h) => { if (this.#asked !== mine) { h?.dispose(); return false; } this.#asked = null; this.#hero = h; this.#absent = !h; return h !== null; }); return this.#asked = mine;
   }
@@ -124,7 +125,7 @@ export class Cinema {
   shelve(): void { if (!this.#hero || this.#shelf.children.length) return; this.#shelf.visible = false; this.#shelf.add(this.#hero.body(this.#host.settings.teamPatterns)); this.#host.root.add(this.#shelf); }
   /** Installe le décor vivant du menu. */
   menu(fade = 0.7): void {
-    this.leave(); this.#hour(); const set = this.#menuSet(true); this.#clearShelf(); this.#torch ??= new Torch(this.#host.root); this.#torch.light(true, this.#hero !== null); this.#affiche = menuScene(fade)(set, () => { /* tenu */ }); this.#play(this.#affiche, 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
+    this.leave(); this.#hour(); const set = this.#menuSet(true); this.#clearShelf(); this.#torch ??= new Torch(this.#host.root); this.#torch.light(true, this.#hero !== null); this.#affiche = menuScene(fade, this.#hero !== null)(set, () => { /* tenu */ }); this.#play(this.#affiche, 'off'); this.#host.parts.ui?.cine?.(null); this.#skip.mode = 'off';
   }
   /** Premier lancement seulement, sauf demande. Renvoie faux si l'ouverture n'a pas lieu. */
   opening(asked: boolean): boolean {

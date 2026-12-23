@@ -10,6 +10,8 @@ export const LOCAL = 3; export const REMOTE = 4;
 
 /** Calque de l'ombre de torche : le héros de l'affiche et sa balle, rien d'autre. */
 export const TORCH = 5;
+/** Calque lu par la seule carte proche du soleil : le héros, toujours à deux pas de la caméra, n'a rien à faire dans celle du terrain. */
+export const CLOSE = 6;
 
 /** Neuf lectures filtrées, sans tirage aléatoire : bord doux et régulier, aucun grain. */
 const soften = (SIZE: number) => Fn(({ depthTexture, shadowCoord }: { depthTexture: THREE.DepthTexture; shadowCoord: V3 }) => {
@@ -54,6 +56,7 @@ export class SunShadow extends THREE.ShadowBaseNode {
   readonly near = new Held(8.5, LOCAL, 0.02, 0.014); readonly court = new Held(38, LOCAL, 0.05, 0.05); readonly valley = new Held(230, REMOTE, 0.6, 0.35);
   readonly #at = uniform(new THREE.Vector3()); readonly #dir = uniform(new THREE.Vector3(0, 1, 0)); readonly #right = new THREE.Vector3(); readonly #up = new THREE.Vector3(); readonly #look = new THREE.Vector3(); #tick = 0; #stale = 2;
 
+  constructor(light: THREE.DirectionalLight, shadow: THREE.LightShadow) { super(light, shadow as never); this.near.sunlight.shadow.camera.layers.enable(CLOSE); }
   setup(builder: THREE.NodeBuilder): THREE.Node {
     return Fn(() => {
       this.setupShadowPosition(builder); const p = shadowPositionWorld as unknown as V3; const lit = float(1).toVar(); const d = p.sub(this.#at) as unknown as V3; const r = d.sub(this.#dir.mul(d.dot(this.#dir))).length(); const a = smoothstep(8.4, 7, r).toVar();

@@ -329,6 +329,8 @@ html { font-size: calc((4px + min(.9375vw, 1.6667vh)) * var(--text-scale, 1)); }
 .pz-loading .spin circle { stroke: rgb(255 214 150 / .75); stroke-width: 1; } .pz-loading .spin path { stroke: #c79a78; stroke-width: 1.3; opacity: .6; }
 /* Au passage vers le menu, son voile remplace d'un coup celui de l'image, identique : la gauche ne s'éclaircit jamais. */
 .pz:has(> .pz-loading.ready) .pz-shade { transition: none; } body:has(.pz-loading.ready):has(.pz-book:not([hidden]) .pz-shade) #boot::before { opacity: 0; transition: none !important; }
+/* Qualité basse : autre cadre, autre modèle. L'image s'éteint, puis le menu sort du sombre : jamais deux silhouettes. */
+#boot.dim.ready { background: rgb(var(--deep, 5 24 23)); } #boot.dim.ready > img:first-child { opacity: 0 !important; transition: opacity .28s; } #boot.dim.ready .air { opacity: 0; } #boot.dim.leave { transition: opacity .7s .12s ease-in-out; }
 #boot[hidden] { display: none; } #boot::before { transition: opacity .6s; } #boot.ready::before { opacity: 0; } #boot { transition: opacity .8s ease-in-out; } #boot.leave { opacity: 0; } #boot.again { background: none; }
 #boot .air { position: absolute; inset: 0; } #boot .air > i { position: absolute; }
 #boot .mist { left: -30%; top: 30%; width: 130%; height: 34%; background: radial-gradient(closest-side, rgb(255 238 208 / .34), rgb(255 238 208 / 0)); animation: mist 26s ease-in-out infinite alternate; } #boot .mist.low { left: 0; top: 48%; height: 30%; opacity: .7; animation-duration: 34s; animation-direction: alternate-reverse; }

@@ -104,7 +104,7 @@ export async function loadHero(): Promise<Hero | null> {
   await slim(g, Infinity, false); let paint = await masks('hero', false); if (!paint.mask || !paint.faceMask) { const p = await masks('player_a', false); paint = { mask: paint.mask ?? p.mask, faceMask: paint.faceMask ?? p.faceMask }; }
   const made = new Map<string, THREE.Material>();
   return {
-    body: (patterns) => { const c = clone(g); dress(c, { team: 0, patterns, ...paint, hero: true }, made); c.traverse((o) => { o.layers.enable(TORCH); }); return c; },
+    body: (patterns) => { const c = clone(g); dress(c, { team: 0, patterns, ...paint, hero: true }, made); c.traverse((o) => { o.layers.enable(TORCH); o.userData.close = true; }); return c; },
     dispose: () => { for (const m of made.values()) m.dispose(); made.clear(); free(g, paint); },
   };
 }

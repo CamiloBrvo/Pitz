@@ -188,7 +188,7 @@ export class App implements AppApi, Host {
   }
 
   quit(): void {
-    this.#clear(); const away = this.#venue !== 'copan'; this.#want = 'copan'; const bare = this.cinema.missesHero;
+    const played = this.session !== null; this.#clear(); const away = this.#venue !== 'copan'; this.#want = 'copan'; const bare = this.cinema.missesHero || (played && this.cinema.wantsHero);
     this.cinema.menu(); this.parts.audio?.setScene('menu', 'copan', 'dawn'); this.parts.ui?.showMenu(); if (away || bare) void this.#home(away);
   }
   /** Retour au menu : l'image de chargement couvre le changement de décor et l'arrivée du héros détaillé. */
@@ -211,8 +211,8 @@ export class App implements AppApi, Host {
     void this.scenery.loadNear(this.#want, this.settings.quality).then(() => { this.#seat(this.#want); });
     // Les adversaires arrivent après les deux premiers corps : sans les attendre, ils prendraient le visage du joueur.
     if (changed) void this.#dress().then(async () => { if (this.session) return; const b = this.bodies as Partial<Bodies>; await Promise.all([b.choose?.(1, 0, 'player_c'), b.choose?.(1, 1, 'player_d')]); if (this.session || b !== this.bodies) return;
-      // Le héros détaillé n'existe qu'en qualité élevée : préparé hors champ avant de prendre sa place, démonté avant de rendre sa mémoire.
-      if (this.settings.quality === 'high') { if (await this.cinema.hero() && !this.session) { this.cinema.shelve(); await this.stage.warm().catch(() => undefined); } if (!this.session) this.cinema.recast(); } else { const h = this.cinema.stealHero(); this.cinema.recast(); h?.dispose(); } });
+      // Le héros détaillé n'existe pas en qualité basse : préparé hors champ avant de prendre sa place, démonté avant de rendre sa mémoire.
+      if (this.settings.quality !== 'low') { if (await this.cinema.hero() && !this.session) { this.cinema.shelve(); await this.stage.warm().catch(() => undefined); } if (!this.session) this.cinema.recast(); } else { const h = this.cinema.stealHero(); this.cinema.recast(); h?.dispose(); } });
   }
   #lookKey = '';
 
@@ -259,6 +259,8 @@ export class App implements AppApi, Host {
         case 'serve': this.crowd?.hush(false); this.#captureBall(true); this.parts.controls?.recentre(this.#yaw); break;
         case 'over': {
           this.#ended = true; if (this.parts.controls) this.parts.controls.enabled = false; const request = this.request!; over = true;
+          // Chargé pendant la scène de fin : le retour au menu n'attend plus que sa préparation.
+          void this.cinema.hero();
           if (!this.cinema.finish(() => { if (this.session === s) this.parts.ui?.matchEnded(request, s, true); }, e.winner)) this.parts.ui?.matchEnded(request, s);
           break;
         }

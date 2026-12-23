@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { Ambience, QualityPreset, Settings, StageLook } from '../app/contracts.ts';
 import { CourtLight } from './fx-light.ts';
-import { LOCAL, REMOTE, SunShadow } from './fx-shadow.ts';
+import { CLOSE, LOCAL, REMOTE, SunShadow } from './fx-shadow.ts';
 import { moteGlow } from './fx-life.ts';
 import { Post, live, still, veil } from './post.ts';
 import { MOODS, Sky, air, haze, type Hour } from './sky.ts';
@@ -127,7 +127,7 @@ export class Stage {
   #sort(o: THREE.Object3D, far: boolean): void {
     if ((o as THREE.Mesh).isMesh) this.#known.set(o as THREE.Mesh, this.#now);
     if (o.name.startsWith('FX_')) { if ((o as THREE.Mesh).isMesh && o.name !== 'FX_sky') this.#prepare((o as THREE.Mesh).material as THREE.Material, o); for (const c of o.children) this.#sort(c, far); return; } far ||= o.userData.distant === true;
-    if ((o as THREE.Mesh).isMesh) { if (far) { if (o.userData.shade !== false) { if (!/ground/i.test(o.name)) o.castShadow = true; o.receiveShadow = true; } o.layers.enable(REMOTE); this.#remote++; } else o.layers.enable(LOCAL); this.#prepare((o as THREE.Mesh).material as THREE.Material, o); }
+    if ((o as THREE.Mesh).isMesh) { if (far) { if (o.userData.shade !== false) { if (!/ground/i.test(o.name)) o.castShadow = true; o.receiveShadow = true; } o.layers.enable(REMOTE); this.#remote++; } else o.layers.enable(o.userData.close === true ? CLOSE : LOCAL); this.#prepare((o as THREE.Mesh).material as THREE.Material, o); }
     for (const c of o.children) this.#sort(c, far);
   }
   /** Une fois par matière : netteté des textures vues de biais, et déplacement à l'écran de ce que la carte graphique anime. */

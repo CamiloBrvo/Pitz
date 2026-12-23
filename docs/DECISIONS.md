@@ -34,6 +34,7 @@ Une décision = un choix, une raison, et quand le revoir.
 | D-26 | Pas de faute de main ni d'avant-bras ; le jeu et ses textes n'annoncent que le pied et la tête | Le prompt (§2) la demande, mais la simulation n'a pas de bras : elle déduit la partie touchée de la hauteur de la balle, et `partAt` ne renvoie jamais la main. Mieux vaut une règle annoncée et tenue qu'une règle jamais sifflée. `hand` et `forearm` restent dans `rules.json`, sans effet | Si les bras entrent dans la simulation |
 | D-27 | Ni vidéo de démonstration ni adresse pour iPhone | Demande de Camilo. L'outil de tournage reste dans `tools/`, sans être utilisé |  |
 | D-28 | Essai d'un héros très détaillé, réservé à l'accueil en qualité Élevée ; aucun modèle téléchargé, 15 Mo au plus, compté à part du premier chargement | Demande de Camilo, qui a refusé le téléchargement d'une base de visage. Les autres personnages suivront seulement s'il le décide |  |
+| D-29 | Accueil cadré à la taille du héros | Choix de Camilo après comparaison : le détail du visage et de la parure se voit |  |
 
 ## Contradictions et risques du prompt
 

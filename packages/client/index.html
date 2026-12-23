@@ -11,7 +11,8 @@
   <style>
     html, body { background: #2b2a22; }
     /* Premier cadre du menu, sans interface : le jeu s'y substitue sans décalage, elle ne doit donc ni bouger ni être recadrée. Elle s'affiche avant tout code. En attendant son arrivée, une vignette de quelques octets. */
-    #boot { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; background: url("data:image/webp;base64,UklGRuwAAABXRUJQVlA4IOAAAADwBACdASogAA8APrVKnkmnJCKhMAgA4BaJZgCdMoMYA0eZnksbyaA9I23etIIugAAA/qLYsNvAKaSB3gywso6+6LGXF+VUZ8rIF1fkeT++bCtDCtS9+tkwSXmjxXZWsmebHd7EyHx7UsB+HH2h3sq/bw+8SYB+TpsltUUP2MU39xJpZQ5+PuDi91rpnzq0OT/HL80IHIlg4eQtY/6Wb9sBcqYGvssCYBiTkNRurwWUK/FU9znB/g1773zYTsbYXr80XvBPPc87wJHdtIygtL77EzzIlWYVcab+Ng3k7igAAA==") center / cover; }
+    #boot { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; background: url("data:image/webp;base64,UklGRvYAAABXRUJQVlA4IOoAAAAwBQCdASokAA8APrFGnUmnI6KhNVgIAOAWCWIAnTKDLHdJA4n4gzWhYHMa7iWEwOHkaAD+za9khh5GmHhfwgBA/MF7ZTzmabbm0oHmVz/AUAmYfvj5ahfeb0vqboKt+LxY93fGq1GBRASv2N6gi2Wd75O1zDqxNIhVg0WFpWcQP/hPNV7xpKR6CDEHcYysIUu5elmy1vbVCEVNtJ1fsDwIj8ehmg5LAIUg/urnEHVwQESeqv9bmIJ/gRPB2m3ACqavj7nVjQE5HQfaVa8YtfQODXJMyWh+OZp+zfv4KNNM6gNknZoe8wYIAAA=") center / cover; }
+    /* 3840 x 1600, axe de la caméra au centre : l'écran n'en coupe que les côtés, jusqu'au 21:9. Le menu part de la même place à toutes les largeurs et ne glisse qu'après le fondu (cine/menu.ts). */
     #boot > img:first-child { position: absolute; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .35s; }
     /* Même place et même taille que dans le chargement et le menu : le titre ne bouge jamais. */
     #boot > .title { position: absolute; --u: calc(4px + min(.9375vw, 1.6667vh)); left: calc(var(--u) * 2.4); top: calc(var(--u) * 2.6); width: calc(var(--u) * 27); height: auto; }
@@ -22,6 +23,10 @@
 <body>
   <canvas id="view"></canvas>
   <div id="boot"><img src="/ui/accueil.webp" alt="" decoding="sync" onload="this.style.opacity = 1" /><img class="title" src="/ui/titre.webp" alt="Pitz" /></div>
+  <script>
+    // Qualité basse : le menu a un autre cadre et un autre modèle. L'image s'éteint alors avant que le jeu paraisse (#boot.dim, dans style.css). Relu à chaque départ : la qualité a pu changer.
+    { const b = document.getElementById('boot'); new MutationObserver(() => { if (!b.classList.contains('ready')) return; let low = false; try { low = JSON.parse(localStorage.getItem('pitz.settings.v1')).quality === 'low'; } catch { /* réglages d'origine */ } if (b.classList.contains('dim') !== low) b.classList.toggle('dim', low); }).observe(b, { attributes: true, attributeFilter: ['class'] }); }
+  </script>
   <div id="ui"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -39,8 +39,8 @@ class CourtLightNode extends THREE.AnalyticLightNode<CourtLight> {
     ctx.irradiance.addAssign(vec3(1, 0.47, 0.16).mul(glow).mul(air.fire).mul(9) as unknown as V3);
     // Contour : le soleil dans le dos dessine la silhouette, le ciel reprend le haut des formes.
     if ((builder.object as THREE.SkinnedMesh | null)?.isSkinnedMesh) {
-      const edge = float(1).sub((normalView as unknown as V3).dot(V).saturate()); const L = air.sunDir; const back = n.dot(vec3(L.x, L.y.mul(0.35), L.z).normalize()).mul(0.7).add(0.3).saturate();
-      ctx.reflectedLight.directDiffuse.addAssign(air.sun.mul(edge.pow(3.2)).mul(back.mul(back)).mul(1.15).add(air.rimCool.mul(edge.pow(2.6)).mul(n.y.mul(0.5).add(0.5)).mul(0.16)).mul(air.rim).mul(diffuseColor.rgb.mul(1.3).add(0.1).min(0.75)) as unknown as V3);
+      const edge = float(1).sub((normalView as unknown as V3).dot(V).saturate()); const L = air.sunDir; const back = n.dot(vec3(L.x, L.y.mul(0.35), L.z).normalize()).mul(0.7).add(0.3).saturate(); const own = (builder.material as unknown as { edge?: F | null }).edge ?? float(1);
+      ctx.reflectedLight.directDiffuse.addAssign(air.sun.mul(edge.pow(3.2)).mul(back.mul(back)).mul(1.15).add(air.rimCool.mul(edge.pow(2.6)).mul(n.y.mul(0.5).add(0.5)).mul(0.16)).mul(air.rim).mul(diffuseColor.rgb.mul(1.3).add(0.1).min(0.75)).mul(own) as unknown as V3);
     }
     return undefined;
   }

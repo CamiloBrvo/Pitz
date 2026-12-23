@@ -96,7 +96,8 @@ export class Post {
         If(k.greaterThan(0.01), () => { Loop(44, ({ i }: { i: THREE.Node<'int'> }) => {
           const r = float(i).add(0.5).div(44).sqrt(); const a = turn.add(float(i).mul(2.39996)); const s = lit.sample(p.add(vec2(a.cos(), a.sin().mul(this.#aspect)).mul(r).mul(0.0125).mul(u.blur).mul(k))).toConst();
           // Le rayon suit déjà le flou du point : seul un voisin plus net compte moins, pour ne pas baver sur le fond.
-          const c0 = s.rgb.min(8); const m = smoothstep(0, 1, s.a.div(k)).mul(dot(c0, vec3(0.25)).add(1)); c.addAssign(c0.mul(m)); w.addAssign(m);
+          // Un éclat au bord net du sujet, à moitié mêlé au fond, n'est pas un point flou : étalé, il dessinait un disque hachuré. Même plafond pour un éclat d'un seul pixel au loin : quarante-quatre prises ne suffisent pas à le rendre lisse.
+          const e = s.a.div(k).toConst(); const c0 = s.rgb.min(mix(float(1), float(3), smoothstep(0.8, 1, e))); const m = smoothstep(0.35, 1, e).mul(dot(c0, vec3(0.1)).mul(smoothstep(0.8, 1, e)).add(1)); c.addAssign(c0.mul(m)); w.addAssign(m);
         }); });
         c.divAssign(w);
       });

@@ -91,7 +91,7 @@ if (mode === 'parcours') {
   await js(p, 'pitz.session.match.state.server=0'); await p.waitForTimeout(900); await js(p, 'pad.buttons[7].value=1'); await p.waitForTimeout(250); ok(await p.locator('.pz-arc').isVisible() || await js(p, 'pitz.session.match.state.tossed'), 'manette : gâchette'); await js(p, 'pad.buttons[7].value=0');
   await press(9); ok(await js(p, 'pitz.session.paused'), 'manette : pause'); await press(1); await playing(p); ok(!await js(p, 'pitz.session.paused'), 'manette : reprise'); await finish(p, false); ok(await goods() === 12, 'revanche sans mise');
   await p.click(key('rivals')); await p.click(key('stake.5')); await p.click(key('start')); await playing(p); await finish(p, false); ok(await goods() === 7, 'mise perdue');
-  await p.click(key('menu')); ok(await p.locator(key('nav.quick')).isVisible(), 'retour au menu'); await c.close();
+  await p.click(key('menu')); ok(await p.locator(key('nav.quick')).waitFor({ timeout: 8000 }).then(() => true, () => false), 'retour au menu'); await c.close();
 }
 // --- Tailles d'écran : rien ne sort, rien ne défile en largeur, le texte grandit avec l'image ; puis les scènes ------
 if (sizes) {

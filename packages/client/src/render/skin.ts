@@ -6,7 +6,7 @@ import { TorchShadow } from './fx-shadow.ts';
 import { swayNode } from './wind.ts';
 
 type V3 = THREE.Node<'vec3'>; type F = THREE.Node<'float'>;
-interface Look { kind: 'skin' | 'cloth' | 'hair' | 'eye'; /** Part de lumière qui traverse, 0 à 1. */ thin: F; /** Occlusion : pas de liseré dans les creux. */ ao: F; /** Force des reflets de mèche. */ gloss: F; /** Héros de l'affiche : matières de gros plan, éclairées aussi par `studio`. */ hero?: boolean }
+interface Look { kind: 'skin' | 'cloth' | 'hair' | 'eye'; /** Part de lumière qui traverse, 0 à 1. */ thin: F; /** Occlusion : pas de liseré dans les creux. */ ao: F; /** Force des reflets de mèche. */ gloss: F; /** Héros de l'affiche : matières de gros plan, éclairées aussi par `studio`. */ hero?: boolean; /** Chevelure du héros : hasard propre à chaque cheveu et à chaque mèche, 0 à 1. */ hair?: { one: F; lock: F } }
 const INV_PI = 0.3183;
 /** Projecteurs de l'affiche : la torche, chaude, et le ciel froid du côté opposé. Seules les matières du héros les lisent : rien à payer ailleurs. Positions en mètres dans le monde ; `flick` fait vaciller. */
 export const studio = [0, 1].map((i) => ({ at: uniform(new THREE.Vector3(0, 3, 0)), tint: uniform(new THREE.Color(0, 0, 0)), flick: i === 0 }));
@@ -21,9 +21,10 @@ class BodyLighting extends THREE.PhysicalLightingModel {
   constructor(k: Look) { super(); this.#k = k; }
   override direct(given: THREE.LightingModelDirectInput, builder: THREE.NodeBuilder): void {
     // Un soleil bas colore la peau, il ne la rend pas orange : l'oeil s'habitue à la lumière du moment.
-    const raw = given.lightColor as unknown as V3; const input = this.#k.kind === 'skin' ? { ...given, lightColor: mix(raw, vec3(raw.dot(vec3(0.2126, 0.7152, 0.0722))), this.#k.hero ? 0.30 : 0.34) as unknown as typeof given.lightColor } : given;
+    const raw = given.lightColor as unknown as V3; const input = this.#k.kind === 'skin' ? { ...given, lightColor: mix(raw, vec3(raw.dot(vec3(0.2126, 0.7152, 0.0722))), this.#k.hero ? 0.42 : 0.34) as unknown as typeof given.lightColor } : given;
     const { lightDirection: L0, lightColor: C0, reflectedLight: out } = input; const L = L0 as unknown as V3; const C = C0 as unknown as V3; const { kind, thin, ao, gloss } = this.#k; const V = positionViewDirection as unknown as V3; const N = normalView as unknown as V3; const alb = diffuseColor.rgb as unknown as V3;
     if (kind === 'skin' && this.#k.hero) { this.#close(L, C, out as unknown as Light); return; }
+    if (kind === 'hair' && this.#k.hair) { this.#strands(L, C, out as unknown as Light, this.#k.hair); return; }
     if (kind !== 'hair') super.direct(input, builder); if (kind === 'eye') return;
     const nl = N.dot(L); const add = (v: V3): void => { (out.directDiffuse as unknown as { addAssign(n: V3): void }).addAssign(v); };
     const through = V.dot(L.add(N.mul(0.3)).normalize().negate()).saturate();
@@ -46,13 +47,21 @@ class BodyLighting extends THREE.PhysicalLightingModel {
       add(vec3(0.020).add(strand.mul(0.006)).mul(s(j.add(-0.09)).pow(150)).add(strand.mul(vec3(0.0175, 0.0125, 0.0088)).mul(s(j.add(0.15)).pow(30))).mul(open).mul(C)); add(through.pow(5).mul(vec3(0.42, 0.24, 0.13)).mul(C).mul(ao).mul(0.075));
     }
   }
+  /** Cheveux vus de près : presque noirs. Chaque mèche place son reflet ailleurs et peu de cheveux brillent, donc jamais de bande continue. À contre-jour, seules les fibres du bord s'allument. */
+  #strands(L: V3, C: V3, out: Light, { one, lock }: { one: F; lock: F }): void {
+    const { ao, gloss } = this.#k; const V = positionViewDirection as unknown as V3; const N = normalView as unknown as V3; const alb = diffuseColor.rgb as unknown as V3; const nl = N.dot(L); const lit = nl.mul(0.78).add(0.22).saturate().toConst(); out.directDiffuse.addAssign(lit.mul(lit).mul(alb).mul(C).mul(INV_PI));
+    const T = fibre(); const H = L.add(V).normalize(); const j = lock.sub(0.5).mul(0.62).add(one.sub(0.5).mul(0.30)).toConst(); const s = (shift: F): F => { const t = T.add(N.mul(shift)).normalize().dot(H); return float(1).sub(t.mul(t)).max(0).sqrt() as unknown as F; };
+    const few = smoothstep(0.46, 0.80, one).mul(smoothstep(0.30, 0.72, lock).mul(0.85).add(0.15)).toConst(); const open = ao.mul(ao).mul(gloss).mul(lit);
+    out.directDiffuse.addAssign(vec3(0.115, 0.102, 0.090).mul(s(j.sub(0.07) as unknown as F).pow(110)).mul(few).add(vec3(0.023, 0.0165, 0.012).mul(s(j.add(0.14) as unknown as F).pow(46)).mul(one.mul(0.8).add(0.2))).mul(open).mul(C));
+    const edge = float(1).sub(N.dot(V).abs()).pow(4); const through = V.dot(L.add(N.mul(0.3)).normalize().negate()).saturate().pow(6); out.directDiffuse.addAssign(through.mul(edge).mul(few).mul(vec3(0.30, 0.19, 0.11)).mul(C).mul(ao).mul(0.10));
+  }
   /** Peau vue de près. La lumière s'enfonce d'autant plus que la forme est fine : nez, lèvres et oreilles s'adoucissent, front et joues gardent leur modelé. */
   #close(L: V3, C: V3, out: Light): void {
     const { thin, ao } = this.#k; const V = positionViewDirection as unknown as V3; const N = normalView as unknown as V3; const G = normalViewGeometry as unknown as V3; const alb = diffuseColor.rgb as unknown as V3;
     // Courbure en 1/m : une joue vaut environ 12, une aile de nez plus de 60.
     const bend = fwidth(G).length().div(fwidth(positionView).length().max(1e-5)).clamp(0, 90); const k = smoothstep(8, 75, bend).mul(1.3).add(0.75);
     // Chaque couleur lit sa propre normale : le rouge ignore les pores, le bleu les suit.
-    const n3 = vec3(mix(N, G, 0.82).normalize().dot(L), mix(N, G, 0.5).normalize().dot(L), mix(N, G, 0.3).normalize().dot(L)); const w = vec3(0.17, 0.085, 0.05).mul(k); const lit = n3.add(w).div(w.add(1)).saturate(); const soft = lit.mul(lit).mul(w.div(w.add(0.6))).add(lit.mul(float(1).sub(w.div(w.add(0.6)))));
+    const n3 = vec3(mix(N, G, 0.82).normalize().dot(L), mix(N, G, 0.5).normalize().dot(L), mix(N, G, 0.3).normalize().dot(L)); const w = vec3(0.125, 0.082, 0.062).mul(k); const lit = n3.add(w).div(w.add(1)).saturate(); const soft = lit.mul(lit).mul(w.div(w.add(0.6))).add(lit.mul(float(1).sub(w.div(w.add(0.6)))));
     out.directDiffuse.addAssign(soft.mul(alb).mul(C).mul(INV_PI));
     // Deux reflets : le film gras, large, et l'eau de surface, étroite. Même quantité de lumière au total.
     const H = L.add(V).normalize(); const nh = N.dot(H).saturate(); const nl = N.dot(L).saturate(); const nv = N.dot(V).abs().max(0.05); const r = roughness as unknown as F;
@@ -60,14 +69,14 @@ class BodyLighting extends THREE.PhysicalLightingModel {
     const fres = float(1).sub(V.dot(H).saturate()).pow(5).mul(0.972).add(0.028); out.directSpecular.addAssign(C.mul(lobe(r.mul(1.15).min(1) as unknown as F).mul(0.86).add(lobe(r.mul(0.66) as unknown as F).mul(0.14)).mul(fres).mul(nl).mul(ao.mul(0.7).add(0.3))));
     // Oreilles et ailes du nez : la lumière venue de derrière ressort rouge, sans passer par les pores.
     const through = V.dot(L.add(G.mul(0.35)).normalize().negate()).saturate(); const back = G.dot(L).negate().mul(0.6).add(0.4).saturate();
-    out.directDiffuse.addAssign(through.pow(2.5).mul(0.75).add(back.mul(0.25)).mul(thin.mul(thin)).mul(vec3(1.0, 0.24, 0.11)).mul(alb.sqrt()).mul(C).mul(ao).mul(0.26));
+    out.directDiffuse.addAssign(through.pow(2.5).mul(0.75).add(back.mul(0.25)).mul(thin.mul(thin)).mul(vec3(1.0, 0.36, 0.20)).mul(alb.sqrt()).mul(C).mul(ao).mul(0.17));
     const rim = float(1).sub(G.dot(V).saturate()).pow(4); out.directDiffuse.addAssign(rim.mul(ao.mul(ao)).mul(nl.mul(0.85).add(0.15)).mul(C).mul(alb.add(0.05)).mul(0.2));
   }
   /** Torche et ciel de l'affiche, calculés comme de vraies lumières. */
   #lamps(builder: THREE.NodeBuilder): void {
     const out = (builder.context as unknown as { reflectedLight: THREE.LightingModelDirectInput['reflectedLight'] }).reflectedLight;
     // Au bord de l'ombre, la peau laisse filer un peu de rouge.
-    const dark = cast as unknown as F; const veil = (this.#k.kind === 'skin' ? vec3(dark.pow(0.72), dark, dark.pow(1.12)) : vec3(dark)).mul(mix(flag.z, float(1), smoothstep(flag.x, flag.y, positionWorld.y))).toConst() as unknown as V3;
+    const dark = cast as unknown as F; const veil = (this.#k.kind === 'skin' ? vec3(dark.pow(0.86), dark, dark.pow(1.06)) : vec3(dark)).mul(mix(flag.z, float(1), smoothstep(flag.x, flag.y, positionWorld.y))).toConst() as unknown as V3;
     for (const s of studio) {
       const to = s.at.sub(positionWorld).toConst(); const d2 = to.dot(to); const beat = s.flick ? time.mul(9.1).sin().mul(0.045).add(time.mul(5.3).add(1.7).sin().mul(0.05)).add(time.mul(21).sin().mul(0.02)).add(1) : float(1);
       const C = (s.tint as unknown as V3).mul(beat).div(d2.add(0.2)).mul(this.#k.kind === 'eye' ? this.#k.ao : this.#k.ao.mul(this.#k.ao).mul(0.94).add(0.06)).mul(this.#k.kind === 'hair' ? 0.5 : 1).mul(s.flick ? veil : vec3(1)).toConst();
@@ -78,7 +87,7 @@ class BodyLighting extends THREE.PhysicalLightingModel {
     if (this.#k.hero) this.#lamps(builder);
     super.indirect(builder); const { kind } = this.#k; if (kind === 'eye') return; const r = (builder.context as { reflectedLight: { indirectDiffuse: { mulAssign(n: V3): void }; indirectSpecular: { mulAssign(n: F): void } } }).reflectedLight; const f = float(1).sub((normalView as unknown as V3).dot(positionViewDirection as unknown as V3).saturate()).pow(3);
     // Une chevelure n'est pas un miroir : le sol clair ne doit pas la griser.
-    if (kind === 'hair') r.indirectSpecular.mulAssign(this.#k.ao.mul(this.#k.ao).mul(0.42) as unknown as F);
+    if (kind === 'hair') r.indirectSpecular.mulAssign(this.#k.ao.mul(this.#k.ao).mul(this.#k.hair ? smoothstep(0.35, 0.85, this.#k.hair.one).mul(0.75).add(0.12) : float(0.42)) as unknown as F);
     // À contre-jour, seul le ciel éclaire : on garde la peau chaude et lisible.
     if (this.#k.hero && kind === 'skin') { r.indirectDiffuse.mulAssign(vec3(0.60, 0.565, 0.52).add(f.mul(0.35))); return; }
     r.indirectDiffuse.mulAssign(kind === 'skin' ? vec3(1.24, 1.21, 1.18).add(f.mul(0.9)) : kind === 'cloth' ? vec3(1.22).add(f.mul(0.55)) : vec3(1.25, 1.06, 0.90).add(f.mul(1.0)).mul(this.#k.ao.mul(0.75).add(0.25)));
@@ -104,6 +113,8 @@ function tangents(g: THREE.BufferGeometry): void {
 }
 
 class BodyMaterial extends THREE.MeshStandardNodeMaterial {
+  /** Part du liseré de soleil gardée par cette matière (voir fx-light.ts). */
+  edge: F | null = null;
   look: Look = { kind: 'cloth', thin: float(0) as unknown as F, ao: float(1) as unknown as F, gloss: float(1) as unknown as F };
   override setupLightingModel(): THREE.PhysicalLightingModel { return new BodyLighting(this.look); }
 }
@@ -122,6 +133,17 @@ function pores(): THREE.DataTexture {
   const d = new Uint8Array(S * S * 4); const at = (x: number, y: number): number => h[((y + S) % S) * S + ((x + S) % S)];
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const nx = (at(x - 1, y) - at(x + 1, y)) * 0.9; const ny = (at(x, y - 1) - at(x, y + 1)) * 0.9; const l = Math.hypot(nx, ny, 1); d.set([(nx / l * 0.5 + 0.5) * 255, (ny / l * 0.5 + 0.5) * 255, (0.5 / l + 0.5) * 255, Math.max(0, Math.min(255, at(x, y) * 110 + 110))], (y * S + x) * 4); }
   grain = new THREE.DataTexture(d, S, S); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.generateMipmaps = true; grain.minFilter = THREE.LinearMipmapLinearFilter; grain.magFilter = THREE.LinearFilter; grain.anisotropy = 4; grain.needsUpdate = true; return grain;
+}
+
+/** Hasard étiré le long des cheveux, raccordable. R : cheveu par cheveu. G : mèche par mèche, plus large et plus lent. */
+let threads: THREE.DataTexture | null = null;
+function strandNoise(): THREE.DataTexture {
+  if (threads) return threads; const W = 512; const H = 64; let s = 23; const rnd = (): number => { s = (s * 16807) % 2147483647; return s / 2147483647; }; const d = new Uint8Array(W * H * 4).fill(255);
+  const lay = (ch: number, cols: number, knots: number): void => {
+    const v = Array.from({ length: cols * knots }, rnd); const ease = (t: number): number => t * t * (3 - 2 * t);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = (x / W) * cols; const i = Math.floor(u); const k = (y / H) * knots; const n = Math.floor(k); const f = ease(k - n); const g = ease(u - i); const at = (a: number, b: number): number => v[(b % knots) * cols + (a % cols)]; const m = (a: number): number => at(a, n) * (1 - f) + at(a, n + 1) * f; d[(y * W + x) * 4 + ch] = 255 * (m(i) * (1 - g) + m(i + 1) * g); }
+  };
+  lay(0, 256, 5); lay(1, 40, 3); threads = new THREE.DataTexture(d, W, H); threads.wrapS = threads.wrapT = THREE.RepeatWrapping; threads.generateMipmaps = true; threads.minFilter = THREE.LinearMipmapLinearFilter; threads.magFilter = THREE.LinearFilter; threads.anisotropy = 8; threads.needsUpdate = true; return threads;
 }
 
 /** Toile de coton raccordable, 8 x 8 fils, un dessus, un dessous. RVB normale, A hauteur. */
@@ -184,6 +206,11 @@ export function bodyMaterial(src: THREE.MeshStandardMaterial, d: Dress = {}): TH
     // Trame du coton : le canal de finesse désigne les étoffes tissées (0,2 à 0,85) ; cuir, jade et plumes n'en ont pas.
     const w = smoothstep(0.2, 0.27, thin).mul(smoothstep(0.88, 0.82, thin)); const t = texture(weave(), uv().mul(105)); const b0 = src.normalMap ? texture(src.normalMap, uv()).xyz : vec3(0.5, 0.5, 1);
     m.normalMap = null; m.normalNode = normalMap(vec3(b0.xy.add(t.xy.sub(0.5).mul(w).mul(0.8)), b0.z)); rgb = rgb.mul(t.a.sub(0.6).mul(w).mul(0.55).add(1)) as unknown as V3;
+  }
+  if (kind === 'hair' && hero) {
+    const n = texture(strandNoise(), uv().mul(vec2(2.3, 1.1))); const l = texture(strandNoise(), uv().mul(vec2(1.0, 0.8)).add(vec2(0.31, 0.17))); m.look.hair = { one: n.r as unknown as F, lock: l.g as unknown as F };
+    // Noir à brun très sombre ; le liseré du soleil ne garde que quelques fibres.
+    rgb = mix(vec3(rgb.dot(vec3(0.3, 0.5, 0.2))), rgb, 0.55).mul(n.r.mul(0.9).add(0.55)) as unknown as V3; m.edge = smoothstep(0.55, 0.85, n.r).mul(0.22).add(0.02) as unknown as F;
   }
   // Sous l'équipement l'occlusion cuite tombe à zéro : si la surface perce dans une posture extrême, elle reste sombre mais jamais noire.
   if (orm && kind !== 'hair') m.aoNode = orm.r.max(0.30);
