@@ -127,7 +127,7 @@ export class Effects {
   readonly #trail: THREE.Mesh; readonly #ribbon = new THREE.BufferAttribute(new Float32Array(14 * 6), 3); readonly #hist = new Float32Array(14 * 3); #ti = 0; readonly #trailK = uniform(0);
   readonly #spin = new THREE.Quaternion(); readonly #ax = new THREE.Vector3();
   readonly #sc = new THREE.Vector3();
-  readonly #goal = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 8, 40), new THREE.MeshBasicNodeMaterial({ color: 0x7fe0c0 }));
+  readonly #goal = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 40), new THREE.MeshBasicNodeMaterial({ color: 0x18b394 }));
   readonly land = { x: 0, z: 0, t: 0, on: false };
 
   constructor(ballModel?: THREE.Object3D) {
@@ -159,10 +159,12 @@ export class Effects {
     this.group.add(this.#goal, this.ball, this.#shadow, this.#marker, this.#ring, this.#slope, this.#macaw, this.#trail, this.dust.mesh, this.dust.chips.mesh); for (const f of this.#flash) this.group.add(f.mesh);
   }
 
-  /** Repère du didacticiel : à plat au sol, face à l'allée en hauteur. */
+  /** Repère du didacticiel : à plat au sol ou sur le talus, face à l'allée en hauteur. */
   target(p: Readonly<{ x: number; y: number; z: number }> | null, strong: boolean, time: number): void {
     this.#goal.visible = p !== null; if (!p) return;
     const flat = p.y < 0.5; this.#goal.position.set(p.x, Math.max(0.05, p.y), p.z); this.#goal.rotation.set(flat ? Math.PI / 2 : 0, flat ? 0 : Math.PI / 2, 0);
+    // Sur un talus, il épouse la pente : debout, il y serait à moitié enfoui.
+    const ax = Math.abs(p.x); const h = slopeHeight(ax); if (!flat && ax > ALLEY_X && ax < SLOPE_X && Math.abs(p.y - h) < 0.2) { this.#goal.position.y = h + 0.07; this.#goal.rotation.set(Math.PI / 2, Math.sign(p.x) * SLOPE_ANGLE, 0); }
     this.#goal.scale.setScalar((strong ? 1.25 : 1) + Math.sin(time * 5) * (strong ? 0.14 : 0.06));
   }
 

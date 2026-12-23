@@ -17,6 +17,9 @@ describe('textes', () => {
     expect(JSON.stringify([fr, en])).not.toMatch(/pok.?ta.?pok/i);
     for (const t of [fr, en]) for (const [k, v] of Object.entries(t)) if (k.startsWith('tuto.')) expect(v.match(/[.!?](\s|$)/g)?.length, k).toBe(1);
   });
+  it('les fautes annoncées sont celles que le jeu siffle : pied et tête (D-26)', () => {
+    for (const [t, no] of [[fr, /main|bras/i], [en, /hand|arm/i]] as const) for (const k of ['reason.bodyFault', 'tip.hip'] as const) expect(t[k], k).not.toMatch(no);
+  });
   it('aucun texte français en dur dans les écrans', () => {
     for (const f of [...readdirSync(`${UI}ui/screens`).map((x) => `ui/screens/${x}`), 'ui/index.ts', 'ui/hud.ts']) {
       const code = readFileSync(UI + f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').replace("'Français'", '');
@@ -72,6 +75,19 @@ describe('commandes', () => {
     const o = read(); expect(c.device).toBe('gamepad'); expect(o.moveZ).toBeCloseTo(-1); expect(o.strike).toBe(true); expect(o.sprint).toBe(true);
     buttons[7].value = 0; buttons[9].pressed = true; c.poll(0.016); c.poll(0.016); expect(read().strike).toBe(false); expect(paused).toBe(1);
     pads.length = 0; c.poll(0.016); expect(read().moveZ).toBeCloseTo(0);
+  });
+  it('une touche déjà prise par le menu ne rouvre pas la pause', async () => {
+    await new Promise((ok) => { setTimeout(ok, 320); }); let n = 0; c.onPause = () => { n++; };
+    const taken = Object.assign(new Event('keydown', { cancelable: true }), { code: 'Escape' }); taken.preventDefault(); win.dispatchEvent(taken); expect(n).toBe(0);
+    fire(win, 'keydown', { code: 'Escape' }); fire(win, 'keyup', { code: 'Escape' }); expect(n).toBe(1); c.onPause = null;
+  });
+  it('en pause, aucun appui ne passe la scène ; un bouton tenu ne compte pas à la reprise', async () => {
+    const { Skipper } = await import('../packages/client/src/cine/skip.ts'); let paused = true; let n = 0; const win = new EventTarget();
+    vi.stubGlobal('addEventListener', win.addEventListener.bind(win)); const s = new Skipper(() => { n++; }, () => paused); s.mode = 'all';
+    const pad = { connected: true, axes: [0, 0, 0, 0], buttons: [{ pressed: true, value: 1 }] }; pads.push(pad);
+    const e = Object.assign(new Event('mousedown', { cancelable: true }), { button: 0 }); win.dispatchEvent(e); fire(win, 'keydown', { code: 'ArrowDown' }); s.poll(); expect([n, e.defaultPrevented]).toEqual([0, false]);
+    paused = false; s.poll(); expect(n).toBe(0); pad.buttons[0].pressed = false; s.poll(); pad.buttons[0].pressed = true; s.poll(); expect(n).toBe(1);
+    fire(win, 'keydown', { code: 'Space' }); expect(n).toBe(2); s.mode = 'off'; pads.length = 0;
   });
   it('manette : un bouton tenu à l’activation ne compte qu’après son relâchement', () => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })); pads.push({ connected: true, axes: [0, 0, 0, 0], buttons });

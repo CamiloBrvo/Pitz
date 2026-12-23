@@ -62,7 +62,7 @@ export class Cinema {
   #next: Scene | null = null; #wait = 0; #slow = false; #warned: [boolean, boolean] = [false, false]; #used = new globalThis.Set<number>(); #dirty = false;
   #walkers: Crowd | null = null;
 
-  constructor(host: Host) { this.#host = host; this.director = new Director(host.follow.camera); this.#skip = new Skipper(() => { this.skip(); }); this.director.opened = (s) => { this.#pose(s); }; }
+  constructor(host: Host) { this.#host = host; this.director = new Director(host.follow.camera); this.#skip = new Skipper(() => { this.skip(); }, () => this.#session?.paused ?? false); this.director.opened = (s) => { this.#pose(s); }; }
 
   get mode(): Settings['cinematics'] { return CINE === '0' || AUTO ? 'off' : CINE === 'full' ? 'full' : this.#host.settings.cinematics; }
   /** La partie locale attend la fin de la scène. */

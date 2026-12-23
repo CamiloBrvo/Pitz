@@ -22,7 +22,7 @@ import { createNav } from './nav.ts';
 import { paintSheet } from './paper.ts';
 import type { Ctx, Page, Sound } from './screens/context.ts';
 import { creditsPage, historyPage } from './screens/info.ts';
-import { currentLobby, fail, leaveLobby, messages, onlinePage, rematch } from './screens/online.ts';
+import { currentLobby, fail, leaveLobby, linkState, messages, onlinePage, rematch, say } from './screens/online.ts';
 import { quickPage, soloPage, suggestLevel } from './screens/play.ts';
 import { settingsPage } from './screens/settings.ts';
 import { Stats, type RecordName } from './stats.ts';
@@ -57,7 +57,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
 
   let mode: Mode = 'main'; let current: Page | null = null;
   let request: MatchRequest | null = null; let session: GameSession | null = null;
-  let stats = new Stats(); let result: Settlement | null = null; let won = false; let records: ReadonlySet<RecordName> = new Set(); let endIn = 0; let confirmQuit = false; let starting = false;
+  let stats = new Stats(); let result: Settlement | null = null; let won = false; let records: ReadonlySet<RecordName> = new Set(); let endIn = 0; /** Match fini : la liaison ne compte plus. */ let over = false; let confirmQuit = false; let starting = false;
   let capturing: ((code: string | null) => void) | null = null;
 
   const sound = (s: Sound): void => { activeAudio()?.ui(s); };
@@ -71,8 +71,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     play: (r) => { void play(r); },
     capture: (take) => { capturing = take; },
     link: (state) => {
-      const live = request?.kind === 'online' && session !== null && mode !== 'end' && endIn <= 0;
-      if (!live) return;
+      if (request?.kind !== 'online' || !session || over) return;
       if (typeof state === 'string') { hud.link(state === 'retry'); return; }
       fail(state.lost); app.quit(); if (mode !== 'main') ui.showMenu(); open('online');
     },
@@ -92,7 +91,9 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     try {
       const r = typeof what === 'function' ? what() : what;
       if (r.kind !== 'online') leaveLobby();
-      await app.start(r); } catch (e) {
+      await app.start(r);
+      // La liaison a pu tomber pendant le chargement, quand personne ne l'écoutait.
+      const state = r.kind === 'online' && session === r.session ? linkState() : null; if (state) ctx.link(state); } catch (e) {
       career.cancel(); console.error(e); ui.hideLoading(); ui.showMenu(); ui.error(t('err.start'));
     } finally { starting = false; }
   }
@@ -132,7 +133,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
         leave();
       }, 'quit', staked ? t('pause.forfeit') : undefined));
       const l = session?.online ? currentLobby() : null;
-      if (l) nav.append(messages(l));
+      if (l) nav.append(messages());
     } else if (mode === 'end') {
       const again = request; const next = won && again?.kind === 'local' && !again.rival ? BOT_LEVELS[BOT_LEVELS.indexOf(again.foeLevel) + 1] : undefined;
       nav.append(h('header', null, h('h2', { class: `pz-verdict ${won || again?.kind === 'tutorial' ? 'won' : 'lost'}` }, t(again?.kind === 'tutorial' ? 'end.tutorial' : won ? 'end.won' : 'end.lost'), stroke() as unknown as Node), endScore()), items);
@@ -148,7 +149,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
       }
       items.append(item(t('end.menu'), () => { toMenu(null); }, 'menu'));
       const l = session?.online ? currentLobby() : null;
-      if (l) nav.append(messages(l));
+      if (l) nav.append(messages());
     }
   }
 
@@ -221,7 +222,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
 
   let shown = '';
   function render(fresh: boolean): void {
-    book.hidden = mode === 'hidden'; book.dataset.mode = mode;
+    book.hidden = mode === 'hidden'; book.dataset.mode = mode; layer();
     if (mode === 'hidden') { shown = ''; return; }
     const key = keepFocus(nav); const from = shown === mode ? places() : []; shown = mode;
     renderNav(); renderPage(fresh); if (from.length) book.classList.remove('arrive'); glide(from);
@@ -272,7 +273,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
   };
   window.addEventListener('keydown', (e) => { if (capturing) take(e.code)(e); }, true);
   window.addEventListener('keydown', (e) => {
-    if (session?.online && /^Digit[1-6]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) currentLobby()?.send(QUICK_MESSAGES[Number(e.code[5]) - 1]);
+    if (session?.online && !e.repeat && /^Digit[1-6]$/.test(e.code) && !(e.target instanceof HTMLInputElement)) say(QUICK_MESSAGES[Number(e.code[5]) - 1]);
     // Sans élément actif, les flèches et Échap doivent tout de même agir.
     if (mode !== 'hidden' && !root.contains(document.activeElement)) {
       if (e.key === 'Escape') { e.preventDefault(); goBack(); } else if (e.key.startsWith('Arrow')) { e.preventDefault(); focusFirst(nav); }
@@ -286,18 +287,38 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     hud.stop(); mode = 'end'; current = 'stats'; render(true); focusFirst(nav);
   }
   let staging: CineView | null = null;
-  const skipEnd = (e: Event): void => { if (!staging && endIn > 0 && endIn < END_DELAY - 0.6) { e.preventDefault(); e.stopImmediatePropagation(); showEnd(); } };
+  const canSkip = (): boolean => !staging && endIn > 0 && endIn < END_DELAY - 0.6;
+  const skipEnd = (e: Event): void => { if (canSkip()) { e.preventDefault(); e.stopImmediatePropagation(); showEnd(); } };
   window.addEventListener('keydown', skipEnd, true); window.addEventListener('mousedown', skipEnd, true);
 
   // Une scène devant le menu : l'appui qui la passe ne doit rien choisir derrière. La pause, elle, reste utilisable.
   const menuNav = createNav(book, () => mode !== 'hidden' && !capturing && !(staging && mode === 'main'), goBack, () => sound('hover'));
   let alertTimer = 0;
+  /** Boutons de manette enfoncés depuis l'image précédente, un bit chacun. */
+  let padWas = 0;
+  function padHits(): number {
+    let now = 0; for (const g of navigator.getGamepads?.() ?? []) if (g?.connected) for (let i = 0; i < g.buttons.length; i++) if (g.buttons[i].pressed) now |= 1 << i;
+    const hit = now & ~padWas; padWas = now; return hit;
+  }
+  /** Une pause ouverte pendant une scène passe devant elle. */
+  function layer(): void {
+    const v = mode === 'pause' ? null : staging;
+    root.dataset.cine = v ? (v.title || v.card || v.subtitle ? 'words' : 'bare') : ''; root.dataset.cineKind = v?.kind ?? ''; root.toggleAttribute('data-paused', mode === 'pause');
+  }
+  /** Règle le match dès le dernier point : une page fermée pendant la scène de fin ne change plus rien. */
+  function conclude(r: MatchRequest, s: GameSession): void {
+    over = true; won = s.match.state.winner === s.match.state.players[s.localId].team;
+    if (r.kind === 'local' && r.rival) result ??= career.settle(won);
+  }
   const device = (): Controls['device'] => activeControls()?.device ?? 'keyboard';
 
   const ui: PitzUi = {
     frame(dt, s, hints) {
       loading.frame(dt);
       menuNav.frame(dt);
+      const hit = padHits();
+      // B ou Start annule la capture d'une touche ; A ou Start abrège l'attente de fin.
+      if (capturing && hit & (1 << 1 | 1 << 9)) goBack(); else if (hit & (1 << 0 | 1 << 9) && canSkip()) showEnd();
       if (!s || !session) return;
       if (s.paused && mode === 'hidden') ui.showPause();
       watchCharge(s.match.state, s.localId); hud.frame(dt, s, hints, device());
@@ -306,7 +327,7 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     events(events: readonly MatchEvent[], s) {
       for (const e of events) stats.add(e, s.localId, s.match.state);
       hud.events(events, s);
-      if (s.online && currentLobby()?.code === null && currentLobby()?.status === 'waiting') leaveLobby();
+      if (request && events.some((e) => e.type === 'over')) conclude(request, s);
       // Le dernier point peut arriver après `matchEnded` : les chiffres affichés suivent.
       if (mode === 'end' && current === 'stats') ctx.refresh();
     },
@@ -318,28 +339,26 @@ export function createUi(root: HTMLElement, app: AppApi): PitzUi {
     // Le décor s'installe sous l'image, puis la caméra semble y entrer : jamais d'écran vide entre les deux.
     hideLoading() { book.hidden = mode === 'hidden'; loading.leave(() => (mode === 'main' && !staging ? 0.3 : 0.1)); },
     showMenu() {
-      session = null; request = null; result = null; endIn = 0; hud.stop();
+      session = null; request = null; result = null; endIn = 0; over = false; hud.stop();
       mode = 'main'; current = null; render(false); focusFirst(nav);
       book.classList.remove('arrive'); void book.offsetWidth; book.classList.add('arrive');
     },
     matchStarted(r, s) {
       const c = activeControls(); if (c && !c.onPause) c.onPause = () => ui.showPause();
-      request = r; session = s; stats = new Stats(); result = null; endIn = 0; mode = 'hidden'; current = null; confirmQuit = false;
+      request = r; session = s; stats = new Stats(); result = null; endIn = 0; over = false; mode = 'hidden'; current = null; confirmQuit = false;
       render(false); hud.start(r, s);
       (document.activeElement as HTMLElement | null)?.blur();
     },
     matchEnded(r, s, staged = false) {
       request = r; session = s;
-      const { winner, players } = s.match.state;
-      won = winner === players[s.localId].team;
-      if (r.kind === 'local' && r.rival) result = career.settle(won);
+      conclude(r, s);
       // Le dernier point et la joie des joueurs restent visibles un instant ; un appui passe à la suite.
       if (r.kind === 'tutorial' || staged) showEnd(); else endIn = END_DELAY;
       // Le moteur sonore joue lui-même la fin d'un vrai match, avec la foule.
       if (r.kind === 'tutorial') sound('win');
     },
     cine(view) {
-      const was = staging; staging = view; root.dataset.cine = view ? (view.title || view.card || view.subtitle ? 'words' : 'bare') : ''; root.dataset.cineKind = view?.kind ?? '';
+      const was = staging; staging = view; layer();
       cine.show(view, device());
       // La scène de fin remplace l'attente.
       if (was && !view && endIn > 0) endIn = Math.min(endIn, 0.1);

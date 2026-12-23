@@ -40,7 +40,8 @@ const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(
 export function tutorialProgress(): TutorialProgress {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) ?? '') as Partial<TutorialProgress>;
-    return { step: clamp(Math.floor(Number(p.step) || 0), 0, STEPS.length - 1), done: p.done === true };
+    // Déjà fini : on ne le reprend pas au milieu, il repart de zéro.
+    return { step: p.done === true ? 0 : clamp(Math.floor(Number(p.step) || 0), 0, STEPS.length - 1), done: p.done === true };
   } catch { return { step: 0, done: false }; }
 }
 function save(p: TutorialProgress): void {

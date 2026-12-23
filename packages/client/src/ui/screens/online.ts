@@ -26,16 +26,29 @@ function readName(): string {
 const clean = (s: string): string => s.replace(/[^\p{L}\p{N} _-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
 export const currentLobby = (): Lobby | null => lobby;
+/** État de la liaison, à relire quand un match vient de se charger. */
+export const linkState = (): 'ok' | 'retry' | { lost: string } | null =>
+  !lobby ? null : lobby.status === 'error' ? { lost: lobby.error ?? '' } : lobby.status === 'connecting' ? 'retry' : 'ok';
+
+/** Écart entre deux messages : le serveur renvoie qui lui écrit plus de quatre fois par seconde. */
+const SAY_MS = 350;
+let said = -SAY_MS;
+export function say(m: QuickMessage): void {
+  const now = performance.now(); if (!lobby || now - said < SAY_MS) return;
+  said = now; lobby.send(m);
+}
 /** Affiche une erreur au prochain passage sur l'écran. */
 export function fail(code: string): void { leaveLobby(); failure = code; }
 
 let again = false;
+/** Un match a commencé dans le salon ouvert. */
+let played = false;
 /** Revanche en salon privé : on reste assis, et on se déclare prêt dès que le serveur rouvre le salon. */
 export function rematch(): void { again = true; if (lobby?.status === 'waiting') { again = false; lobby.ready(true); } }
 /** Quitte le salon. Appelé en sortant de l'écran ou du match. */
 export function leaveLobby(): void {
   clearTimeout(timer);
-  again = false;
+  again = played = false;
   const l = lobby; lobby = null; failure = null; unread = '';
   if (l) { l.onChange = l.onMatch = l.onMessage = null; l.leave(); }
 }
@@ -50,10 +63,16 @@ async function open(ctx: Ctx, toast: (from: string, m: QuickMessage) => void, ac
       if (l.status === 'waiting' || l.status === 'playing') clearTimeout(timer);
       if (lobby !== l) return;
       if (l.status === 'error') { failure = l.error ?? ''; ctx.link({ lost: failure }); } else ctx.link(l.status === 'connecting' ? 'retry' : 'ok');
+      // Le salon public relance une partie sans prévenir : on le quitte dès que la nôtre est rangée.
+      if (played && l.status === 'waiting' && l.code === null) { leaveLobby(); ctx.refreshAll(); return; }
       if (again && l.status === 'waiting') { again = false; l.ready(true); }
       if (l.status !== 'playing') ctx.refresh();
     };
-    l.onMatch = (session) => ctx.play({ kind: 'online', session, ambience: 'dawn' });
+    l.onMatch = (session) => {
+      // Revenu d'une coupure alors que le salon public jouait déjà la partie suivante.
+      if (played && l.code === null) { ctx.link({ lost: 'expired' }); if (lobby === l) { leaveLobby(); ctx.refreshAll(); } return; }
+      played = true; ctx.play({ kind: 'online', session, ambience: 'dawn' });
+    };
     l.onMessage = (from, m) => { unread = `${from} : ${t(`msg.${m}`)}`; toast(from, m); if (l.status === 'waiting') ctx.refresh(); };
     timer = window.setTimeout(() => { if (l.status === 'connecting' || l.status === 'idle') { leaveLobby(); failure = 'timeout'; ctx.refresh(); } }, TIMEOUT);
     act(l);
@@ -117,10 +136,10 @@ function waiting(ctx: Ctx, l: Lobby): HTMLElement {
       button(t(me?.ready ? 'online.unready' : 'online.setReady'), () => l.ready(!me?.ready), { class: 'pz-btn main', key: 'ready' }),
       me && l.code && l.players.some((p) => p.team !== me.team && p.bot) ? button(t('online.switch'), () => l.team(me.team === 0 ? 1 : 0), { key: 'switch' }) : null,
       button(t('online.leave'), () => { leaveLobby(); ctx.refresh(); }, { key: 'leave' })),
-    messages(l));
+    messages());
 }
 
 /** Messages prédéfinis : pas de discussion libre. */
-export function messages(l: Lobby): HTMLElement {
-  return h('div', { class: 'pz-msgs' }, ...QUICK_MESSAGES.map((m, i) => button(t(`msg.${m}`), () => l.send(m), { class: 'pz-btn small', key: `msg.${m}`, note: String(i + 1) })));
+export function messages(): HTMLElement {
+  return h('div', { class: 'pz-msgs' }, ...QUICK_MESSAGES.map((m, i) => button(t(`msg.${m}`), () => say(m), { class: 'pz-btn small', key: `msg.${m}`, note: String(i + 1) })));
 }

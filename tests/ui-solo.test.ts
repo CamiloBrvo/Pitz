@@ -66,6 +66,13 @@ describe('didacticiel', () => {
     for (let i = 0; i < 4; i++) tuto.skip();
     expect(tuto.done).toBe(true); m.dispose();
   });
+  it('déjà fini, relancé puis quitté : repart de zéro ; jamais fini : reprend', () => {
+    const m = new Match(Tutorial.config(), 5); let tuto = new Tutorial(() => 'keyboard'); tuto.start(m); tuto.skip(); tuto.skip(); tuto.dispose();
+    expect(tutorialProgress()).toEqual({ step: 2, done: false });
+    tuto = new Tutorial(() => 'keyboard'); tuto.start(m); for (let i = 0; i < 4; i++) tuto.skip(); expect(tuto.done).toBe(true); tuto.dispose();
+    tuto = new Tutorial(() => 'keyboard'); tuto.start(m); tuto.skip(); tuto.skip(); tuto.dispose();
+    expect(tutorialProgress()).toEqual({ step: 0, done: true }); expect(new Tutorial(() => 'keyboard').step).toBe(1); m.dispose();
+  });
   it('le premier envoi est ralenti à 60 % et arrive à portée de hanche', () => {
     const m = new Match(Tutorial.config(), 2); const tuto = new Tutorial(() => 'keyboard', 1); tuto.start(m);
     let close = 9; let slow = 1;

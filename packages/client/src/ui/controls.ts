@@ -74,7 +74,8 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
   }
 
   window.addEventListener('keydown', (e) => {
-    if (!enabled) return;
+    // Une touche déjà prise par le menu (Échap qui referme la pause) ne doit pas la rouvrir.
+    if (!enabled || e.defaultPrevented) return;
     if (e.repeat) { if (down.has(e.code)) e.preventDefault(); return; }
     if (code(e.code, true)) { use('keyboard'); e.preventDefault(); }
   });
@@ -97,6 +98,8 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     // Libération demandée par le jeu (fin, relance) : ce n'est pas une pause.
     if (wasLocked && !locked() && !releasing) pause();
     wasLocked = locked(); releasing = false;
+    // La capture arrive après coup : si un menu s'est ouvert entre-temps, on lui rend le pointeur.
+    if (wasLocked && !enabled) { releasing = true; document.exitPointerLock(); }
   });
   const drop = (): void => { down.clear(); strike.clear(); dive.clear(); call.clear(); padX = padY = 0; };
   window.addEventListener('blur', drop);

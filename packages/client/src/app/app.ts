@@ -130,7 +130,7 @@ export class App implements AppApi, Host {
     });
     session.timeScale = this.settings.gameSpeed;
     this.session = session;
-    const venue = request.kind === 'local' ? request.venue : 'copan'; this.#want = venue; this.crowd?.hush(false);
+    const venue = venueOf(request); this.#want = venue; this.crowd?.hush(false);
     const ui = this.parts.ui; const late = setTimeout(() => { if (this.session === session) ui?.showLoading(0.5); }, 120); let shown = false;
     try { await Promise.all([this.scenery.loadNear(venue, this.settings.quality), this.#dress().then(() => this.#cast(request))]); shown = true; } finally { clearTimeout(late); if (this.session === session && !shown) { this.#clear(); this.cinema.menu(); } }
     if (this.session !== session) return;
@@ -144,14 +144,14 @@ export class App implements AppApi, Host {
     this.#captureBall(true); this.#yaw = session.match.state.players[session.localId].team === 0 ? 0 : Math.PI;
     this.follow.reset(); this.parts.controls?.reset(this.#yaw); this.#ready = true;
     this.parts.ui?.matchStarted(request, session);
-    this.parts.audio?.setScene('match', request.kind === 'local' ? request.venue : 'copan', this.stage.ambience);
+    this.parts.audio?.setScene('match', venue, this.stage.ambience);
     // Contre le même adversaire, l'entrée est brève.
     const pair = request.kind === 'local' ? `${request.rival ?? request.foeLevel}${request.mode}${request.venue}` : ''; const again = pair !== '' && pair === this.#last0; this.#last0 = pair;
     if (!this.cinema.begin(session, request, this.#actors, again)) this.#go();
   }
 
   /** La main passe au joueur. */
-  #go(): void { if (!this.session) return; this.#captureBall(true); this.parts.controls?.reset(this.#yaw); if (this.parts.controls) this.parts.controls.enabled = true; }
+  #go(): void { if (!this.session) return; this.#captureBall(true); this.parts.controls?.reset(this.#yaw); if (this.parts.controls) this.parts.controls.enabled = !this.session.paused; }
 
   /** Le public dépend du lieu et de la qualité ; il n'est reconstruit que si l'un des deux change. */
   #seat(venue: Venue): void {
@@ -297,4 +297,6 @@ export class App implements AppApi, Host {
   }
   get steps(): number { return this.#steps; }
 }
+/** Le didacticiel se joue au village, le jeu en ligne à Copán. */
+const venueOf = (r: MatchRequest): Venue => (r.kind === 'local' ? r.venue : r.kind === 'tutorial' ? 'village' : 'copan');
 const NONE = (): void => { /* rien n'est affiché */ };

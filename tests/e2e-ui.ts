@@ -3,6 +3,8 @@
 // node tests/e2e-ui.ts [dossier de captures | ""] tailles   écrans de 1280x720 à 3840x2160 et scènes, une minute
 // node tests/e2e-ui.ts "" manette                       tout le jeu à la manette seule, et chaque bouton atteignable aux flèches
 // node tests/e2e-ui.ts "" salon                         double appui sur un défi, salon quitté quand on joue ailleurs
+// node tests/e2e-ui.ts [dossier de captures | ""] defauts   défauts d'une relecture : pause filmée, mises, Échap, manette, didacticiel
+// node tests/e2e-ui.ts "" ligne                         partie publique : messages tenus, liaison perdue au chargement, sortie à la fin
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { RULES, msToTicks } from '@pitz/game-core';
 const shots = process.argv[2]; const mode = process.argv[3] ?? 'parcours'; const sizes = mode === 'tailles'; const bad: string[] = []; const errors: string[] = []; let steps = 0;
@@ -11,7 +13,7 @@ const hold = msToTicks(RULES.serve.minHoldMs);
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=metal', '--ignore-gpu-blocklist'] });
 
 async function open(w: number, h: number, store: Record<string, unknown> = {}): Promise<{ c: BrowserContext; p: Page }> {
-  const c = await b.newContext({ viewport: { width: w, height: h }, locale: 'fr-FR' });
+  const c = await b.newContext({ viewport: { width: w, height: h }, locale: 'fr-FR' }); c.setDefaultTimeout(12000);
   await c.addInitScript((s: Record<string, unknown>) => { if (localStorage.getItem('e2e')) return; localStorage.setItem('e2e', '1'); localStorage.setItem('pitz.opening', '1'); localStorage.setItem('pitz.settings.v1', JSON.stringify({ cinematics: 'off' })); for (const k in s) localStorage.setItem(k, JSON.stringify(s[k])); }, store);
   // Sans la liaison de Vite, une modification faite ailleurs ne recharge pas la page en plein test.
   await c.addInitScript(() => { const W = window.WebSocket; window.WebSocket = new Proxy(W, { construct: (t, a: [string, string?]) => (String(a[1]).startsWith('vite') ? Object.assign(new EventTarget(), { readyState: 0, send() {}, close() {} }) : new t(...a)) }); });
@@ -150,6 +152,69 @@ if (mode === 'manette') {
   // Une pause ouverte pendant une scène de match reste utilisable ; un appui qui passe une scène devant le menu ne choisit rien.
   await js(p, `pitz.parts.ui.cine({kind:'opening',bars:1,skippable:true})`); await p.waitForTimeout(150); await press(0); await p.waitForTimeout(200); ok(await js(p, `pitz.session===null&&document.querySelector('.pz-codex').hidden`), 'appui sans effet derrière une scène'); await js(p, 'pitz.parts.ui.cine(null)');
   await c.close();
+}
+// --- Défauts trouvés à la relecture : chacun a son scénario ----------------------------------------------------------
+const PAD = `(()=>{const B=Array.from({length:17},()=>({pressed:false,value:0}));window.pad={connected:true,axes:[0,0,0,0],buttons:B};navigator.getGamepads=()=>[window.pad]})()`;
+const FRAMES = 'new Promise(ok=>{let n=4;const f=()=>--n?requestAnimationFrame(f):ok();requestAnimationFrame(f)})';
+const tap = async (p: Page, i: number): Promise<void> => { await js(p, `pad.buttons[${i}].pressed=true;${FRAMES}`); await js(p, `pad.buttons[${i}].pressed=false;${FRAMES}`); };
+const career = <T>(p: Page, what: string): Promise<T> => js(p, `JSON.parse(localStorage.getItem("pitz.career")).${what}`);
+if (mode === 'defauts') {
+  const done = { 'pitz.tutorial': { step: 3, done: true } }; const filmed = 'pitz.cinema.director.scene?.kind==="entrance"&&pitz.cinema.puppets!==null';
+  {
+    // Changement d'onglet pendant l'entrée filmée : la pause se manie, la scène attend, puis reprend.
+    const { c, p } = await open(1280, 720, { ...done, 'pitz.settings.v1': { cinematics: 'full' } }); await js(p, PAD);
+    await p.click(key('nav.solo')); await p.click(key('stake.4')); await p.click(key('start')); await p.waitForFunction(filmed, undefined, { timeout: 15000 }); await p.waitForTimeout(500);
+    const hide = (on: boolean): Promise<unknown> => js(p, `Object.defineProperty(document,'hidden',{configurable:true,value:${on}});document.dispatchEvent(new Event('visibilitychange'))`);
+    await hide(true); await hide(false); await p.waitForTimeout(300); ok(await js(p, `document.querySelector('.pz-book').dataset.mode==='pause'&&pitz.session.paused`), 'pause pendant l’entrée'); await shot(p, 'pause-entree');
+    await p.keyboard.press('ArrowDown'); ok(await js(p, filmed), 'une touche du menu ne passe pas la scène'); ok(await js(p, `document.activeElement.dataset.key==='nav.settings'`), 'flèches utilisables en pause filmée');
+    await p.click(key('resume')); await p.waitForTimeout(150); ok(await js(p, `${filmed}&&!pitz.session.paused&&!pitz.parts.controls.enabled`), 'reprendre rend la scène, pas les commandes');
+    await hide(true); await hide(false); await p.waitForTimeout(200); await tap(p, 0); await p.waitForTimeout(100); ok(await js(p, `${filmed}&&!pitz.session.paused`), 'reprise à la manette sans passer la scène');
+    await p.keyboard.press('Space'); await p.waitForTimeout(200); ok(await js(p, `pitz.cinema.puppets===null&&pitz.parts.controls.enabled`), 'la scène se passe toujours');
+    // Victoire : réglée dès le dernier point, donc gardée si la page est rechargée pendant la scène de fin.
+    const last = async (won: boolean): Promise<void> => { await js(p, `(()=>{const m=pitz.session.match,t=${won ? 0 : 1};m.state.score[t]=m.pointsToWin-1;m.setRally({x:0,y:1,z:t?17:-17,vy:1,vz:t?9:-9},t)})()`); await p.waitForFunction('pitz.session.match.state.phase==="over"', undefined, { timeout: 6000 }); await p.waitForTimeout(100); };
+    await last(true); ok(await js(p, `document.querySelector('.pz-book').hidden`), 'la scène de fin joue'); await ready(p); ok(await career<number>(p, 'goods.cacao') === 12 && await career<number>(p, 'rivals.council.wins') + await career<number>(p, 'rivals.weaver.wins') + await career<number>(p, 'rivals.returned.wins') === 1, `victoire gardée après rechargement : ${await career(p, 'goods.cacao')}`);
+    await p.click(key('nav.solo')); await p.click(key('stake.5')); await p.click(key('start')); await p.waitForFunction(filmed, undefined, { timeout: 15000 }); await p.waitForTimeout(300); await p.keyboard.press('Space'); await p.waitForTimeout(200);
+    await last(false); await ready(p); ok(await career<number>(p, 'goods.cacao') === 7, `défaite gardée après rechargement : ${await career(p, 'goods.cacao')}`); await c.close();
+  }
+  {
+    const { c, p } = await open(1280, 720, done); await js(p, PAD); const k = p.keyboard;
+    await p.click(key('nav.quick')); await p.click(key('start')); await playing(p);
+    // Échap referme la pause même quand le menu n'a plus le focus.
+    await k.press('Escape'); await p.waitForTimeout(450); await js(p, 'document.activeElement.blur()'); await k.press('Escape'); await p.waitForTimeout(150); ok(await js(p, `!pitz.session.paused&&document.querySelector('.pz-book').hidden`), 'Échap referme la pause sans focus');
+    // B et Start annulent la capture d'une touche, sans rien fermer d'autre.
+    await p.waitForTimeout(350); await k.press('Escape'); await p.waitForTimeout(200); await p.click(key('nav.settings'));
+    for (const b of [1, 9]) { const was = await js(p, 'pitz.settings.keys.dive.join()'); await p.click(key('key.dive')); await tap(p, b); await k.press('KeyG'); ok(await js(p, 'pitz.settings.keys.dive.join()') === was && await p.locator(key('key.dive')).isVisible(), `bouton ${b} annule la capture`); }
+    await p.locator(key('nav.settings')).focus(); await k.press('Escape'); await k.press('Escape'); await playing(p);
+    // A abrège l'attente avant l'écran de fin.
+    await js(p, '(()=>{const m=pitz.session.match;m.state.score[0]=m.pointsToWin-1;m.setRally({x:0,y:1,z:-17,vy:1,vz:-9},0)})()'); await p.waitForFunction('pitz.session.match.state.phase==="over"', undefined, { timeout: 6000 }); await p.waitForTimeout(900);
+    ok(await js(p, `document.querySelector('.pz-book').hidden`), 'attente avant la fin'); await tap(p, 0); ok(await js(p, `document.querySelector('.pz-book').dataset.mode==='end'&&pitz.session!==null`), 'A abrège l’attente de fin'); await p.click(key('menu'));
+    // Didacticiel : au village, et repris de zéro quand il a déjà été fini.
+    await p.click(key('tutorial')); await playing(p); ok(await js(p, `JSON.stringify(pitz.scenery.court.children.map(o=>{let s=o.name;o.traverse(x=>{s+=x.name});return s})).includes('VillageCourt')`), 'didacticiel au village'); ok(await js(p, 'pitz.session.match.state.tick>0'), 'didacticiel joue');
+    const step = (): Promise<string> => js(p, `document.querySelector('.pz-lesson').innerText.replace(/\\s+/g,' ')`); const first = await step(); await k.press('Escape'); await p.waitForTimeout(200); await p.click(key('skip')); await p.waitForTimeout(300); ok(await step() !== first, 'étape passée'); await p.waitForTimeout(300); await k.press('Escape'); await p.waitForTimeout(200); await p.click(key('quit')); await p.waitForTimeout(300);
+    await p.click(key('tutorial')); await playing(p); await p.waitForTimeout(200); ok(await step() === first, `didacticiel fini, relancé, quitté : repart de zéro (${await step()})`); await c.close();
+  }
+}
+if (mode === 'ligne') {
+  const { startServer } = await import('../packages/server/src/server.ts'); const server = await startServer({ port: 5196, pointsToWin: 1, quickWaitMs: 300 });
+  const { c, p } = await open(1280, 720, { 'pitz.tutorial': { step: 0, done: true } });
+  await js(p, `(()=>{window.starts=0;window.port=5196;const f=pitz.start.bind(pitz);pitz.start=async(r)=>{window.starts++;await window.before?.();return f(r)};const W=window.WebSocket;window.WebSocket=new Proxy(W,{construct:(t,a)=>(window.sock=new t('ws://localhost:'+port+new URL(a[0],location.href).pathname))})})()`);
+  const enter = async (): Promise<void> => { await p.click(key('nav.online')); await p.waitForTimeout(200); await p.click(key('quick')); await p.waitForFunction('pitz.session?.online', undefined, { timeout: 15000 }); };
+  // Le serveur renvoie le joueur pendant que le match se prépare.
+  await p.exposeFunction('expel', () => { for (const r of server.hub.rooms.values()) for (const s of r.seats) s.client?.fail('idle'); }); await js(p, 'window.before=async()=>{window.before=null;await expel();await new Promise(k=>setTimeout(k,500))}'); await p.click(key('nav.online')); await p.waitForTimeout(200); await p.click(key('quick')); await p.waitForFunction('starts===1&&window.before===null', undefined, { timeout: 15000 }); await p.waitForTimeout(3000);
+  ok(await js(p, 'pitz.session===null') && await p.locator('.pz-error').isVisible(), 'liaison perdue au chargement : retour à l’écran en ligne');
+  await js(p, 'pitz.session&&pitz.quit()'); await p.waitForTimeout(300); await p.keyboard.press('Escape');
+  // La liaison tombe pendant le chargement et cherche encore : l'écran le dit dès le début du match.
+  await js(p, 'window.before=async()=>{window.before=null;port=5999;sock.close();await new Promise(k=>setTimeout(k,300))}'); await enter(); await p.waitForFunction('!document.querySelector(".pz-hud").hidden', undefined, { timeout: 8000 }); await p.waitForTimeout(200); ok(await p.locator('.pz-net').isVisible(), 'liaison coupée au chargement : annoncée'); await js(p, 'port=5196'); await p.waitForFunction('document.querySelector(".pz-net").hidden', undefined, { timeout: 8000 }).catch(() => ok(false, 'liaison retrouvée')); await p.waitForTimeout(350); await p.keyboard.press('Escape'); await p.waitForTimeout(400); await p.click(key('quit')); await p.waitForTimeout(300);
+  await enter(); await p.waitForFunction('!document.querySelector(".pz-hud").hidden', undefined, { timeout: 8000 }); const from = await js<number>(p, 'starts');
+  const said: number[] = []; await js(p, `(()=>{window.said=0;const f=sock.send.bind(sock);sock.send=(d)=>{if(typeof d==='string')said++;f(d)}})()`);
+  // Trente fois par seconde, comme un clavier : touche tenue, puis martelée.
+  for (const held of [true, false]) said.push(await js<number>(p, `(async()=>{said=0;for(let i=0;i<70;i++){window.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit1',key:'1',repeat:${held}&&i>0,bubbles:true}));await new Promise(k=>setTimeout(k,30))}return said})()`));
+  ok(said[0] === 1 && said[1] > 1 && said[1] <= 9, `messages partis, touche tenue puis martelée : ${said}`); await p.waitForTimeout(300);
+  ok(await js(p, 'pitz.session?.online===true') && !await p.locator('.pz-net').isVisible() && server.hub.clients.size === 1, 'message tenu ou martelé : toujours en jeu');
+  // Partie finie : le salon public est quitté avant sa partie suivante, l'écran de fin reste.
+  await p.waitForFunction('document.querySelector(".pz-book").dataset.mode==="end"', undefined, { timeout: 45000 }); await p.waitForTimeout(7500);
+  ok(await js(p, `starts===${from}&&document.querySelector('.pz-book').dataset.mode==='end'`), 'aucun match ne démarre pendant l’écran de fin'); ok(server.hub.clients.size === 0, 'salon public quitté'); ok(await p.locator('.pz-msgs').count() === 0, 'messages retirés avec le salon'); await shot(p, 'fin-ligne');
+  await c.close(); await server.close();
 }
 await b.close();
 console.log(`${steps - bad.length}/${steps} vérifications`, errors.length ? `\n${errors.join('\n')}` : 'console propre'); process.exitCode = bad.length || errors.length ? 1 : 0;

@@ -306,6 +306,8 @@ html { font-size: calc((4px + min(.9375vw, 1.6667vh)) * var(--text-scale, 1)); }
 .pz[data-cine='words'] :is(.pz-hud, .pz-book), .pz[data-cine='bare'] .pz-book { opacity: 0; visibility: hidden; }
 .pz[data-cine='bare'] .pz-hud > :not(.pz-banner, .pz-sub, .pz-flash), .pz[data-cine='bare'] .pz-hud::before { opacity: 0; } .pz[data-cine='bare']:not([data-cine-kind='point'], [data-cine-kind='macaw']) .pz-hud { opacity: 0; }
 .pz[data-cine='bare'] .pz-hud { z-index: 1; } .pz[data-cine='bare'][data-cine-kind='macaw'] .pz-hud { padding-top: 5.5vh; }
+/* Pause ouverte pendant une scène : l'image reste, ses textes attendent. */
+.pz[data-paused] .pz-cine > :not(.bar) { visibility: hidden; } .pz[data-paused] .pz-book { z-index: 1; }
 /* L'entrée part du noir : rien du match ne doit y traîner en fondu. */
 .pz[data-cine-kind='entrance'] .pz-hud, .pz[data-cine-kind='entrance'] .pz-hud > *, .pz[data-cine-kind='opening'] .pz-hud { transition: none; }
 
