@@ -10,9 +10,9 @@
 - [x] **5. Public et solo** : foule réactive (19 modèles), roi sous son dais, rivaux et paris
 - [x] **6. Cité** : Grande Place, escalier, acropole, quartiers, vallée, terrain de village
 - [x] **7. En ligne** : serveur arbitre, salons privés, reprise après coupure
-- [ ] **8. Finition PC** : budgets et mesures faits (60 images/s en 1080p et 1440p sur ce Mac) ; relecture finale en cours, puis avis du joueur
-- [ ] **9. Haute qualité** (D-24, `DIRECTION_QUALITE.md`) : personnages, architecture, végétation, rendu, animations et célébrations, cinématiques, interface
-- [ ] **10. Contrôle final**, tout le reste terminé, agents arrêtés et machine au calme :
+- [x] **8. Finition PC** : budgets et mesures (60 images/s en 1080p et à la définition maximale de ce Mac), relecture finale
+- [x] **9. Haute qualité** (D-24, `DIRECTION_QUALITE.md`) : personnages, architecture, végétation, rendu, animations et célébrations, cinématiques, interface
+- [x] **10. Contrôle final** (23 décembre 2026), agents arrêtés et machine au calme :
   - tests, version construite, clavier, manette simulée, jeu en ligne à deux navigateurs
   - chaque menu, chaque cinématique, chaque personnage et chaque lieu regardés à l'image, à l'aube et à midi
   - matchs entiers : court, complet, duel, village, trois rivaux, didacticiel
