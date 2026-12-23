@@ -31,7 +31,7 @@ export function quickPage(ctx: Ctx): HTMLElement {
           setup.mode, (v) => { setup.mode = v; mate.hidden = v === 'duel'; }),
         mate),
       h('div', null, venue,
-        choice(t('quick.ambience'), 'amb', (['dawn', 'noon'] as const).map((v) => ({ value: v, label: t(`ambience.${v}`) })), setup.ambience, light),
+        choice(t('quick.ambience'), 'amb', (['dawn', 'noon', 'dusk'] as const).map((v) => ({ value: v, label: t(`ambience.${v}`) })), setup.ambience, light),
         h('div', { class: 'pz-actions' }, button(t('quick.start'), () => ctx.play({
           kind: 'local', mode: setup.mode, venue: setup.venue, ambience: setup.ambience, foeLevel: setup.foe, mateLevel: setup.mate,
           names: setup.mode === 'duel' ? [t('name.you'), t('name.foe')] : [t('name.you'), t('name.mate'), t('name.foe1'), t('name.foe2')],

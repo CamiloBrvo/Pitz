@@ -12,6 +12,7 @@ const settings = loadSettings();
 const app = new App(settings, () => saveSettings(settings));
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
 const query = new URLSearchParams(location.search);
+const amb = query.get('amb'); const light = amb === 'noon' || amb === 'dusk' ? amb : 'dawn';
 type Mod = Record<string, unknown>;
 const mods = import.meta.glob<Mod>(['./ui/index.ts', './ui/controls.ts', './audio/index.ts']);
 const load = async (p: string): Promise<Mod | null> => (query.has('bare') || !mods[p] ? null : mods[p]());
@@ -27,8 +28,8 @@ if (import.meta.env.DEV) Object.assign(window, { pitz: app });
 const cine = query.get('cine'); const demo = cine !== null && !['0', 'full', 'menu', 'opening'].includes(cine);
 if (demo) {
   // Revoir une scène : ?cine=entrance, short, point, macaw, matchpoint, victory ou defeat, avec &rival=council, weaver ou returned.
-  app.parts.ui?.hideLoading(); await app.demo(cine, query.get('rival'), query.get('amb') === 'noon' ? 'noon' : 'dawn', query.get('venue') === 'village' ? 'village' : 'copan', query.get('mode') === 'duel');
+  app.parts.ui?.hideLoading(); await app.demo(cine, query.get('rival'), light, query.get('venue') === 'village' ? 'village' : 'copan', query.get('mode') === 'duel');
 } else if (query.has('auto') || (!app.parts.ui && (cine === null || cine === '0' || cine === 'full'))) {
   app.parts.ui?.hideLoading();
-  await app.start({ kind: 'local', mode: (query.get('mode') as 'normal' | null) ?? 'normal', venue: 'copan', ambience: query.get('amb') === 'noon' ? 'noon' : 'dawn', mateLevel: 'noble', foeLevel: 'noble', names: ['Toi', 'Coéquipier', 'Adversaire 1', 'Adversaire 2'] });
+  await app.start({ kind: 'local', mode: (query.get('mode') as 'normal' | null) ?? 'normal', venue: 'copan', ambience: light, mateLevel: 'noble', foeLevel: 'noble', names: ['Toi', 'Coéquipier', 'Adversaire 1', 'Adversaire 2'] });
 } else { await app.welcome(); }

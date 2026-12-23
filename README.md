@@ -18,7 +18,7 @@ La cité se relève de la mort de son roi. Sur le grand terrain, on frappe une l
 - **Tout se joue à la hanche** : bien se placer, armer, frapper au bon moment
 - **Deux contre deux ou duel**, contre des bots de quatre niveaux, du villageois au champion
 - **Trois rivaux** à défier en misant du cacao, du tissu ou du jade : le Fils du Conseil, la Tisseuse et le Revenant de Quiriguá
-- **Deux terrains** : le grand terrain de Copán et celui d'un village, à l'aube ou à midi
+- **Deux terrains** : le grand terrain de Copán et celui d'un village, à l'aube, à midi ou au crépuscule
 - **Un public vivant** : il suit la balle, se tend sur les échanges longs et explose quand un ara est touché
 - **Un roi qui juge** : il suit la balle des yeux et réagit aux points
 - **Des cinématiques** jouées dans le décor : l'ouverture explique les règles, puis viennent l'entrée des joueurs, les aras touchés, la victoire et la défaite
