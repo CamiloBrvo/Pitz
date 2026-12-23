@@ -29,8 +29,8 @@ export class Fire {
     const seed = o.x.mul(1.7).add(o.z).add(k.y.mul(5.3)); const age = fract(time.mul(ember.select(float(0.62), float(0.12))).add(k.y).add(seed.mul(0.31))) as unknown as F; const size = k.z;
     const toEye = cameraPosition.sub(o); const flat = vec2(toEye.x, toEye.z).normalize(); const right = vec3(flat.y, 0, flat.x.negate());
     const gust = sin(time.mul(0.63).add(o.z)).mul(0.5).add(sin(time.mul(1.37).add(o.x)).mul(0.3)); const beat = sin(time.mul(8.3).add(seed)).mul(0.06).add(sin(time.mul(13.1).add(seed.mul(2))).mul(0.04));
-    const plume = age.pow(0.7).mul(0.95).add(0.14) as unknown as F; const w = pick(plume, float(0.46) as unknown as F, float(0.022) as unknown as F).mul(size); const h = pick(plume, beat.add(k.y.mul(-0.22)).add(0.58) as unknown as F, float(0.022) as unknown as F).mul(size);
-    const rise = pick(age.mul(2.7).add(0.1) as unknown as F, float(-0.06) as unknown as F, age.mul(1.35).add(0.12) as unknown as F).mul(size);
+    const plume = age.pow(0.7).mul(k.w.mul(0.75).add(0.7)).add(0.15) as unknown as F; const w = pick(plume, float(0.46) as unknown as F, float(0.022) as unknown as F).mul(size); const h = pick(plume, beat.add(k.y.mul(-0.22)).add(0.58) as unknown as F, float(0.022) as unknown as F).mul(size);
+    const rise = pick(age.mul(k.w.mul(1.9).add(2.3)).add(0.1) as unknown as F, float(-0.06) as unknown as F, age.mul(1.35).add(0.12) as unknown as F).mul(size);
     // La fumée s'incline avec le vent en montant ; les braises zigzaguent.
     const blow = age.mul(age).mul(gust.mul(0.35).add(0.75)).add(sin(time.mul(0.8).add(k.y.mul(19))).mul(0.09).mul(age)) as unknown as F; const zig = sin(age.mul(9).add(seed.mul(7))).mul(0.12).add(age.mul(gust).mul(0.3)) as unknown as F; const drift = pick(blow, float(0) as unknown as F, zig).mul(size);
     const lean = flame.select(uv().y.mul(uv().y).mul(gust).mul(0.07).mul(size), float(0));
@@ -44,8 +44,8 @@ export class Fire {
     // Braise : point vif qui s'éteint en montant.
     const dot = smoothstep(0.5, 0.05, u.sub(0.5).length()).mul(va.oneMinus().pow(1.5)).mul(sin(time.mul(17).add(vs.mul(11))).mul(0.3).add(0.7)); const spark = vec3(1, 0.36, 0.07).mul(dot).mul(6);
     // Fumée : bouffées rongées par les bords, éclairées par le ciel et traversées par le soleil à contre-jour.
-    const r = u.sub(0.5).length().mul(2); const fluff = noise(u.mul(0.22).add(vec2(vs.mul(0.37), va.mul(0.25).add(vs)))); const puff = smoothstep(0.12, 0.85, float(1).sub(r).add(fluff.r.sub(0.45).mul(0.75))).mul(smoothstep(1, 0.72, r)).mul(smoothstep(0, 0.1, va)).mul(va.oneMinus().pow(1.2)).mul(vk.w).mul(0.55);
-    const mu = varying(toEye.normalize().negate().dot(air.sunDir).max(0)); const grey = vec3(0.78, 0.73, 0.68).mul((air.rimCool as unknown as V3).mul(0.24).add((air.sun as unknown as V3).mul(mu.pow(8).mul(2.4).add(0.42))));
+    const r = u.sub(0.5).length().mul(2); const fluff = noise(u.mul(0.22).add(vec2(vs.mul(0.37), va.mul(0.25).add(vs)))); const puff = smoothstep(0.12, 0.85, float(1).sub(r).add(fluff.r.sub(0.45).mul(0.75))).mul(smoothstep(1, 0.72, r)).mul(smoothstep(0, 0.1, va)).mul(va.oneMinus().pow(1.2)).mul(vk.w.min(1)).mul(0.95).min(0.8);
+    const mu = varying(toEye.normalize().negate().dot(air.sunDir).max(0)); const grey = vec3(0.78, 0.73, 0.68).mul((air.rimCool as unknown as V3).mul(0.24).add((air.sun as unknown as V3).mul(mu.pow(8).mul(2.4).add(0.55))));
     const isFire = vk.x.greaterThan(0.5).and(vk.x.lessThan(1.5)); const isSpark = vk.x.greaterThan(1.5);
     m.colorNode = vec4(isFire.select(fire, isSpark.select(spark, grey.mul(puff))), 1); m.opacityNode = isFire.select(body.mul(cut).mul(0.35), isSpark.select(float(0), puff));
     this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'FX_fire'; this.mesh.frustumCulled = false; this.mesh.renderOrder = 2;

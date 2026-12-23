@@ -4,8 +4,8 @@ import { atan, cameraPosition, float, fog, max, mix, normalize, positionWorld, p
 import type { Ambience } from '../app/contracts.ts';
 
 type F = THREE.Node<'float'>; type V2 = THREE.Node<'vec2'>; type V3 = THREE.Node<'vec3'>;
-/** Heures du jour. `dusk` n'est pas encore dans le contrat ; `rise`, le lever du soleil, sert au menu et à l'ouverture et compte comme une aube. */
-export type Hour = Ambience | 'dusk' | 'rise';
+/** Heures du jour. `rise`, le lever du soleil, sert au menu et à l'ouverture et compte comme une aube. */
+export type Hour = Ambience | 'rise';
 
 export interface Mood {
   /** Soleil : couleur, force, azimut depuis le nord, hauteur (degrés). */
@@ -27,7 +27,7 @@ export const MOODS: Record<Hour, Mood> = {
   dawn: {
     sun: 0xffd9b4, sunI: 5.8, az: 24, el: 25, zenith: 0x1c5a96, mid: 0x6fa6bd, horizon: 0xf0dcc4, glow: 0xffb874, glowI: 0.75, cloud: 0xffe2b8, shade: 0x7791a8, cover: 0.5,
     sky: 0xbccbd4, ground: 0xa98a6c, hemi: 2.9, env: 0.5, haze: 0x8ba3a6, toward: 0xdccdb8, away: 0x9dbfd0, reach: 2300, mist: 0.24,
-    shaft: 0xffdcb8, shaftI: 0.5, exposure: 0.72, bloom: 0.2, bloomAt: 1.5, motes: 1, fire: 0.55, rim: 1,
+    shaft: 0xffdcb8, shaftI: 0.42, exposure: 0.72, bloom: 0.16, bloomAt: 1.9, motes: 1, fire: 0.55, rim: 1,
   },
   rise: {
     sun: 0xffc592, sunI: 5.4, az: 14, el: 13, zenith: 0x4a7298, mid: 0xd2b3a0, horizon: 0xffcb98, glow: 0xffa25c, glowI: 0.9, cloud: 0xffd2ac, shade: 0xa08a92, cover: 0.5,

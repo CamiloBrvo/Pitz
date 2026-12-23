@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, color, float, length, mix, mx_noise_float, positionGeometry, positionWorld, sin, max as max2, smoothstep, texture, time, uv, vec2, vec3 } from 'three/tsl';
-import { ALLEY_X, ALLEY_Z, LIP_Y, SLOPE_X, TOP_Y, WALL_Y } from '@pitz/game-core';
+import { SLOPE_X, WALL_Y } from '@pitz/game-core';
 import type { QualityPreset, Venue } from '../app/contracts.ts';
 import { Flora, grain, type FarPlant, type Plant } from './foliage.ts';
 import { Fire, type Hearth } from './fx-fire.ts';
@@ -49,7 +49,6 @@ export class Landscape {
     if (venue === 'copan') this.#hearths.push(...this.#court(props));
     this.#fire = new Fire(this.#hearths); this.#life = new Life({ low: 0, medium: 160, high: 260 }[quality], this.#low ? 0 : 24, this.#low ? 0 : venue === 'village' ? 54 : 26, this.#low ? [] : this.#spots.map(([x, z]) => [x, this.height(x, z), z])); this.group.add(this.#fire.mesh, this.#life.group);
     this.#merge();
-    if (venue === 'village') this.group.add(this.#banks());
     this.group.traverse((o) => { o.matrixAutoUpdate = false; o.updateMatrix(); });
   }
   get sight(): Sight { return this.#sight; }
@@ -242,21 +241,6 @@ export class Landscape {
       const t = place('PRP_torch_LOD0', s * 7.4, 20.9); fires.push({ x: s * 7.4, y: t + 2.08, z: 20.9, size: 1, smoke: 0.35 });
     }
     return fires;
-  }
-
-  /** Terrain de village : mêmes plans de collision, en terre damée (ROUGE). */
-  #banks(): THREE.Group {
-    const g = new THREE.Group(); const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, side: THREE.DoubleSide }); this.#own.push(m); const p = positionWorld;
-    const n = mx_noise_float(p.mul(0.7)).mul(0.5).add(0.5); const f = mx_noise_float(p.mul(6)).mul(0.5).add(0.5);
-    m.colorNode = mix(color(0x9a6b42), color(0xbf9464), n).mul(f.mul(0.22).add(0.88));
-    for (const s of [-1, 1]) {
-      const sh = new THREE.Shape(); sh.moveTo(ALLEY_X, -0.4); sh.lineTo(ALLEY_X, LIP_Y); sh.lineTo(SLOPE_X, TOP_Y); sh.lineTo(SLOPE_X, WALL_Y); sh.lineTo(SLOPE_X + 4.2, WALL_Y); sh.lineTo(SLOPE_X + 11, -0.4); sh.closePath();
-      const geo = new THREE.ExtrudeGeometry(sh, { depth: ALLEY_Z * 2, bevelEnabled: false }); geo.translate(0, 0, -ALLEY_Z); if (s < 0) { geo.scale(-1, 1, 1); const a = geo.attributes.position; const v = new THREE.Vector3(); const w = new THREE.Vector3(); for (let i = 0; i < a.count; i += 3) { v.fromBufferAttribute(a, i + 1); w.fromBufferAttribute(a, i + 2); a.setXYZ(i + 1, w.x, w.y, w.z); a.setXYZ(i + 2, v.x, v.y, v.z); } geo.computeVertexNormals(); }
-      const b = new THREE.Mesh(geo, m); b.castShadow = b.receiveShadow = true; g.add(b);
-    }
-    const fl = new THREE.Mesh(new THREE.PlaneGeometry(15, 41).rotateX(-PI / 2), m); fl.position.y = -0.005; fl.receiveShadow = true; g.add(fl);
-    const chalk = new THREE.MeshStandardNodeMaterial({ color: 0xe9ddc0, roughness: 1 }); this.#own.push(chalk); for (const z of [-20, 0, 20]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(z ? 14 : 7, 0.1).rotateX(-PI / 2), chalk); l.position.set(0, 0.004, z); l.receiveShadow = true; g.add(l); }
-    return g;
   }
 
   /** Retire tout de suite, libère plus tard : un programme supprimé pendant sa préparation est une erreur en WebGL 2. */

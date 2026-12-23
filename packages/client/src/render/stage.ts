@@ -132,6 +132,8 @@ export class Stage {
   #prepare(m: THREE.Material | THREE.Material[], o: THREE.Object3D): void {
     if (Array.isArray(m)) { for (const x of m) this.#prepare(x, o); return; } if (this.#seen.has(m)) return; this.#seen.add(m); this.#fresh++; const n = m as THREE.MeshStandardNodeMaterial;
     for (const t of [n.map, n.normalMap, n.roughnessMap]) if (t && t.anisotropy < 6) { t.anisotropy = 6; if (t.version > 0) t.needsUpdate = true; }
+    // Face au soleil bas, l'enduit poli renvoyait un éclat blanc qui voilait joueurs et balle : le terrain reste mat.
+    if (/^MAT_(court_|marker|stucco|trim)/.test(n.name) && n.roughnessNode) { n.roughnessNode = (n.roughnessNode as THREE.Node<'float'>).max(0.93); n.needsUpdate = true; }
     if (!n.isNodeMaterial || n.mrtNode) return; const body = (o as THREE.SkinnedMesh).isSkinnedMesh || !!(o as THREE.Mesh).morphTargetInfluences?.length || o.userData.moves === true;
     const move = n.transparent ? veil : body ? live : n.positionNode || (o as THREE.InstancedMesh).isInstancedMesh ? still : null; if (move) { n.mrtNode = move; n.needsUpdate = true; }
   }

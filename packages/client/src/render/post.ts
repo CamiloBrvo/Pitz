@@ -2,7 +2,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, Loop, dot, float, getViewPosition, int, interleavedGradientNoise, max, mix, mrt, output, pass, perspectiveDepthToViewZ, positionWorld, rtt, sRGBTransferOETF, screenCoordinate, smoothstep, texture, time, uniform, uv, vec2, vec3, vec4, velocity } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { Temporal } from './fx-temporal.ts';
 import type { SunShadow } from './fx-shadow.ts';
 import { air, wisps } from './sky.ts';
@@ -40,7 +39,8 @@ export class Post {
         const dust = texture(wisps(), w.xz.mul(0.045).add(vec2(w.y.mul(0.05).add(time.mul(0.004)), time.mul(0.003)))).level(float(0)).g.sub(0.25).mul(2).clamp(0.2, 1.5);
         beam.addAssign(lit.mul(t0.mul(2)).mul(dust).mul(smoothstep(17, 0, w.y).mul(0.75).add(0.25)));
       });
-      beam.assign(beam.div(count).mul(T.div(62).pow(0.8)));
+      // L'air reste clair autour du jeu : les rayons se lisent au fond, pas sur les joueurs.
+      beam.assign(beam.div(count).mul(T.div(62).pow(0.8)).mul(smoothstep(7, 48, L).mul(0.75).add(0.25)));
       const shade = float(1).toVar();
       If(u.ao.greaterThan(0.5).and(L.lessThan(55)), () => {
         const px = vec2(1).div(vec2(dep.size(int(0)) as unknown as V2)).mul(2); const a = view(p.add(vec2(px.x, 0)) as unknown as V2).sub(P); const b = P.sub(view(p.sub(vec2(px.x, 0)) as unknown as V2)); const c = view(p.add(vec2(0, px.y)) as unknown as V2).sub(P); const d = P.sub(view(p.sub(vec2(0, px.y)) as unknown as V2));
@@ -76,9 +76,16 @@ export class Post {
     const up = keep(new Temporal(raw as unknown as THREE.TextureNode, dep as unknown as THREE.TextureNode, sc.getTextureNode('velocity') as unknown as THREE.TextureNode, cam)); up.currentFrameWeight = 0.09; const lit = up.getTextureNode();
     this.#glow = keep(bloom(lit as unknown as V4, 0.2, 0.62, 1.5)); this.#scaled.push([this.#glow, 0.5]); const glow = this.#glow;
 
-    // 4. Image finale.
+    // 4. Image finale. La netteté se fait ici, sur l'image lumineuse, avant le grain : une passe plein écran de moins.
+    const crisp = (p: V2): V3 => {
+      const px = vec2(1).div(vec2(lit.size(int(0)) as unknown as V2)); const get = (x: number, y: number): V3 => { const v = lit.sample(p.add(px.mul(vec2(x, y)))).rgb; return v.div(dot(v, vec3(0.3, 0.59, 0.11)).add(1)).clamp(0, 1).toConst() as unknown as V3; };
+      const e = get(0, 0); const a = [get(0, -1), get(-1, 0), get(1, 0), get(0, 1)]; const lo = a[0].min(a[1]).min(a[2]).min(a[3]); const hi = a[0].max(a[1]).max(a[2]).max(a[3]);
+      // Mordant borné par les voisines : ni liseré clair, ni liseré sombre.
+      const dark = lo.min(e).div(hi.mul(4).max(1e-4)); const light = hi.max(e).oneMinus().div(lo.mul(4).sub(4).min(-1e-4)); const m = max(dark.negate(), light); const k = max(m.x, m.y, m.z).clamp(-0.1875, 0).mul(this.#sharp.negate().exp2()).toConst();
+      const s = a[0].add(a[1]).add(a[2]).add(a[3]).mul(k).add(e).div(k.mul(4).add(1)).max(0).toConst(); return s.div(float(1).sub(dot(s, vec3(0.3, 0.59, 0.11))).max(0.01)) as unknown as V3;
+    };
     const final = Fn(() => {
-      const p = uv(); const c = lit.sample(p).rgb.toVar(); const coc = (q: V4): F => q.z.sub(u.focus).abs().sub(u.focus.mul(0.1)).div(q.z.max(0.1)).clamp(0, 1).mul(u.blur) as unknown as F;
+      const p = uv(); const c = crisp(p as unknown as V2).toVar(); const coc = (q: V4): F => q.z.sub(u.focus).abs().sub(u.focus.mul(0.1)).div(q.z.max(0.1)).clamp(0, 1).mul(u.blur) as unknown as F;
       // Flou d'objectif : absent tant que `blur` est nul, donc gratuit pendant l'échange.
       If(u.blur.greaterThan(0.01), () => {
         const range = (q: V2): V4 => vec4(0, 0, perspectiveDepthToViewZ(depth(q), near, far).negate(), 1) as unknown as V4; const here = range(p as unknown as V2).toVar(); const one = vec2(1).div(vec2((raw as unknown as Tex).size(int(0)) as unknown as V2));
@@ -94,7 +101,7 @@ export class Post {
       return vec4(grade(c.mul(u.exposure) as unknown as V3, ign, u.dusk as unknown as F).mul(u.fade.oneMinus()), 1);
     })();
     const pipe = new THREE.RenderPipeline(renderer); pipe.outputColorTransform = false;
-    const full = keep(rtt(final, null, null, { depthBuffer: false, type: THREE.UnsignedByteType })); pipe.outputNode = keep(sharpen(full as unknown as THREE.TextureNode, this.#sharp, false));
+    pipe.outputNode = final;
     this.#pipe = pipe;
   }
 

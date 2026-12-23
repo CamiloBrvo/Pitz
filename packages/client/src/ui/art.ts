@@ -71,7 +71,7 @@ export const portrait = (who: BotLevel | RivalId): SVGElement => make('0 0 190 2
 
 // --- Lieux -------------------------------------------------------------------------
 
-const SKY: Record<Ambience, readonly [string, string, string]> = { dawn: ['#6f9ba0', '#e9b46a', '#f7e3a8'], noon: ['#3f8fa3', '#a9d0c4', '#fff6d4'] };
+const SKY: Record<Ambience, readonly [string, string, string]> = { dawn: ['#6f9ba0', '#e9b46a', '#f7e3a8'], noon: ['#3f8fa3', '#a9d0c4', '#fff6d4'], dusk: ['#2f3f70', '#d9825f', '#ffc98a'] };
 let grad = 0;
 function sky(a: Ambience): string {
   const id = `pz-s${++grad}`; const [top, low, sun] = SKY[a];

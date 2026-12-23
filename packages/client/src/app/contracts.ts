@@ -25,7 +25,7 @@ export interface GameSession {
 
 export type RivalId = 'council' | 'weaver' | 'returned';
 export type Venue = 'copan' | 'village';
-export type Ambience = 'dawn' | 'noon';
+export type Ambience = 'dawn' | 'noon' | 'dusk';
 
 /** Ce que l'interface demande à l'application de lancer. */
 export interface LocalMatchRequest {
