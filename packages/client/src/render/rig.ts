@@ -272,8 +272,8 @@ export class Rig {
   #joint(i: number, from: number, at: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 { return out.subVectors(this.#pos[i], this.#pos[from]).applyQuaternion(this.#cum[from]).add(at); }
 
   /** Cheville visée : le pied pivote sur la pointe ou sur le talon, jamais dans le vide. Remplit `tgt` et `qf`. */
-  #ankle(p: Pose, s: number, lift: number): void {
-    const f = LEGS[s][2]; const j = s * 5; const yaw = p.feet[j + 3]; const tuck = s ? p.tr : p.tl; const a = p.feet[j + 4] + tuck * 2.2;
+  #ankle(p: Pose, s: number, lift: number, more = 0): void {
+    const f = LEGS[s][2]; const j = s * 5; const yaw = p.feet[j + 3]; const tuck = s ? p.tr : p.tl; const a = p.feet[j + 4] + tuck * 2.2 + more;
     const toe = this.#pos[LEGS[s][3]].z - this.#pos[f].z; const r = a > 0 ? toe : -0.05; const h = this.#heel;
     // Pivot au sol, puis cheville tournée autour de lui.
     const back = -r * Math.cos(a) + h * Math.sin(a); const up = r * Math.sin(a) + h * Math.cos(a);
@@ -283,7 +283,13 @@ export class Rig {
 
   #leg(s: number, p: Pose, at: THREE.Vector3, lift: number): void {
     const [t, c, f, b] = LEGS[s]; this.#joint(t, B.pelvis, at, hj); this.#ankle(p, s, lift);
-    const kn = s ? p.kr : p.kl; const yaw = p.feet[s * 5 + 3] * (1 - kn); pole.set(Math.sin(yaw), 0.12, Math.cos(yaw));
+    const kn = s ? p.kr : p.kl;
+    // Jambe arrière au bout de sa longueur : le talon monte autour de la pointe, plutôt que le pied entier ne glisse.
+    if (kn < 0.01 && p.feet[s * 5 + 4] > -0.05) {
+      const L = (this.#len(t, c) + this.#len(c, f)) * 0.962; const w = p.feet[s * 5 + 3]; const back = (hj.x - tgt.x) * Math.sin(w) + (hj.z - tgt.z) * Math.cos(w); const on = Math.min(1, Math.max(0, 1 + back * 6)) * (1 - Math.min(1, Math.max(0, p.feet[s * 5 + 1]) * 4)); let more = 0;
+      for (let k = 0; k < 5 && on > 0; k++) { const over = hj.distanceTo(tgt) - L; if (over < 0.0005 || more > 0.7) break; more = Math.min(0.7, more + (over / 0.12) * on); this.#ankle(p, s, lift, more); }
+    }
+    const yaw = p.feet[s * 5 + 3] * (1 - kn); pole.set(Math.sin(yaw), 0.12, Math.cos(yaw));
     if (kn > 0.01) {
       // Genou au sol : la hauteur du bassin décide où il se pose, et le tibia repose derrière lui, orteils retournés.
       const l1 = this.#len(t, c); const l2 = this.#len(c, f); const dh = Math.min(l1 * 0.98, Math.max(0.02, hj.y - KNEE)); const up = this.#pos[f].y + 0.045;
@@ -325,7 +331,7 @@ export class Rig {
    */
   #shoulder(s: number): void {
     const u = ARMS[s][0]; const c = this.#cum[u - 1]; const ch = this.#cum[B.spine_03]; const d = s ? -1 : 1; qb.copy(ch).invert(); sd.copy(HANG_DIR[s]).applyQuaternion(this.#cum[u]).applyQuaternion(qb);
-    const up = Math.acos(Math.max(-1, Math.min(1, -sd.y))); const k = up - 0.52; const rise = k <= 0 ? 0 : Math.min(0.78, (k * k) / (k + 0.35) * 0.4); const side = Math.sin(up);
+    const up = Math.acos(Math.max(-1, Math.min(1, -sd.y))); const k = up - 0.52; const rise = k <= 0 ? 0 : Math.min(0.78, (k * k) / (k + 0.35) * 0.2); const side = Math.sin(up);
     // Bras tendu devant : l'épaule avance ; bras au ciel ou derrière : l'omoplate recule.
     const fwd = sd.z * 0.3 * side - Math.max(0, up - 1.7) * 0.16;
     e.set(0, -d * fwd, d * rise, 'YZX'); q.setFromEuler(e); c.copy(qb.multiply(this.#clav[s])).premultiply(q).premultiply(ch);

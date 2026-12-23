@@ -66,6 +66,8 @@ export interface HudHints {
   /** Hanches du joueur local à l'écran, de 0 à 1 depuis le coin haut gauche. */
   playerX: number;
   playerY: number;
+  /** La balle est encore en route vers le serveur. */
+  ballComing: boolean;
 }
 
 /** Réalisé par packages/client/src/ui/index.ts : `export function createUi(root: HTMLElement, app: AppApi): Ui` */
@@ -127,6 +129,8 @@ export interface Controls {
   /** Remplit la commande du pas courant. Les déplacements sont déjà tournés selon `yaw`. */
   read(out: PlayerInput): void;
   reset(yaw: number): void;
+  /** Ramène la vue vers ce cap en douceur ; le moindre geste du joueur l'interrompt. */
+  recentre(yaw: number): void;
   rumble(strength: number, ms: number): void;
   onPause: (() => void) | null;
 }

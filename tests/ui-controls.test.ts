@@ -57,6 +57,12 @@ describe('commandes', () => {
     c.reset(Math.PI); fire(win, 'mousemove', { clientX: 500, movementX: 99999 }); expect(c.yaw).toBeCloseTo(Math.PI + (100 * Math.PI) / 180);
     fire(win, 'mousemove', { clientX: 500, movementX: -99999 }); expect(c.yaw).toBeCloseTo(Math.PI - (100 * Math.PI) / 180);
   });
+  it('au service la vue revient en douceur, et le joueur peut la reprendre', () => {
+    c.reset(0); fire(win, 'mousemove', { clientX: 500, movementX: 300 }); const turned = c.yaw; expect(turned).toBeGreaterThan(0.1);
+    c.recentre(0); expect(c.yaw).toBe(turned); c.poll(1 / 60); expect(c.yaw).toBeLessThan(turned); expect(c.yaw).toBeGreaterThan(turned * 0.7);
+    fire(win, 'mousemove', { clientX: 500, movementX: 50 }); const mine = c.yaw; c.poll(1 / 60); expect(c.yaw).toBe(mine);
+    c.recentre(0); for (let i = 0; i < 120; i++) c.poll(1 / 60); expect(c.yaw).toBe(0);
+  });
   it('manette : mouvement, frappe, bascule du sprint, pause', () => {
     c.reset(0);
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));

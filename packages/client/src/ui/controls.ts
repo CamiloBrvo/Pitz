@@ -39,7 +39,7 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
   const strike = new Latch(); const dive = new Latch(); const call = new Latch();
   let device: Device = 'keyboard';
   let enabled = false;
-  let yaw = 0; let base = 0;
+  let yaw = 0; let base = 0; let glide = false;
   let mouseX = 0.5; let mouseOver = false; let mouseUsed = false;
   let padX = 0; let padY = 0; let padSprint = false; let padSprintHeld = false; let padStart = false; let padPresent = false;
   /** Boutons déjà tenus quand les commandes s'activent : ignorés jusqu'à leur relâchement. */
@@ -48,7 +48,7 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
   let lastPause = -1e9;
 
   const isDown = (a: ActionName): boolean => settings.keys[a].some((k) => down.has(k));
-  const turn = (d: number): void => { yaw = Math.min(base + LIMIT, Math.max(base - LIMIT, yaw + d)); };
+  const turn = (d: number): void => { if (d) glide = false; yaw = Math.min(base + LIMIT, Math.max(base - LIMIT, yaw + d)); };
   const locked = (): boolean => document.pointerLockElement === canvas;
   const use = (d: Device): void => { device = d; };
   const pause = (): void => {
@@ -147,6 +147,7 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
     onPause: null,
     poll(dt) {
       if (!enabled) return;
+      if (glide) { yaw += (base - yaw) * (1 - Math.exp(-dt * 7)); if (Math.abs(base - yaw) < 0.002) { yaw = base; glide = false; } }
       pollPad(dt);
       if (device === 'keyboard' && mouseOver && !locked()) {
         if (mouseX < 0.03) turn(-EDGE_TURN * dt); else if (mouseX > 0.97) turn(EDGE_TURN * dt);
@@ -166,7 +167,8 @@ export function createControls(canvas: HTMLElement, settings: Settings): Control
       out.aimYaw = yaw; out.sprint = sprint;
       out.strike = strike.take() && enabled; out.dive = dive.take() && enabled; out.callBall = call.take() && enabled;
     },
-    reset(y) { base = y; yaw = y; },
+    reset(y) { base = y; yaw = y; glide = false; },
+    recentre(y) { base = y; glide = true; },
     rumble(strength, ms) {
       const s = Math.min(1, Math.max(0, strength));
       if (device !== 'gamepad' || !padPresent) return;

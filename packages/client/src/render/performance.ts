@@ -435,7 +435,7 @@ export const CLIPS: Record<MoveName, readonly Clip[]> = {
   ],
 };
 /** Balle tenue ou portée, au creux des mains : lue par les effets, et par les scènes qui la filment. `on` retombe à chaque image. */
-export const carry = { on: false, x: 0, y: 0, z: 0 };
+export const carry = { on: false, x: 0, y: 0, z: 0, /** Joueur commandé par cet appareil : son corps n'est jamais emprunté. */ me: 0 };
 export const CLIP_NAMES = Object.keys(CLIPS) as MoveName[];
 
 /** Posture brute échantillonnée, puis posée sur `Pose`. */

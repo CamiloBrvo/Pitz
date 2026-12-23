@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { MACAWS, SLOPE_X, WALL_Y, sideOf, type MatchEvent, type PlayerInput } from '@pitz/game-core';
 import { Actors, greyBodies, type BodyFactory } from '../render/actors.ts';
 import { audience } from '../render/audience.ts';
+import { King } from '../render/king.ts';
 import { Crowd, placeholderCrowd, type CrowdModel } from '../render/crowd.ts';
 import { loadBodies, loadCrowd, type Bodies, type BodyId } from '../render/characters.ts';
 import { Effects } from '../render/effects.ts';
@@ -42,11 +43,11 @@ export class App implements AppApi, Host {
   crowdModels: CrowdModel[] = placeholderCrowd();
   readonly #effects = new Effects();
   readonly #ball = new THREE.Vector3(); readonly #prevBall = new THREE.Vector3(); readonly #curBall = new THREE.Vector3();
-  readonly #hints: HudHints = { aimedMacaw: -1, offscreenBall: null, playerX: 0.5, playerY: 0.71 };
+  readonly #hints: HudHints = { aimedMacaw: -1, offscreenBall: null, playerX: 0.5, playerY: 0.71, ballComing: false };
   readonly #hip = new THREE.Vector3(); readonly #calm = matchMedia('(prefers-reduced-motion: reduce)');
   readonly #listener = { x: 0, y: 1.6, z: 12, yaw: 0 };
   readonly #save: () => void;
-  #venue: Venue = 'copan'; readonly #king = new THREE.Group();
+  #venue: Venue = 'copan'; readonly #king = new THREE.Group(); #royal: King | null = null;
   #time = 0; #slowmo = 0; readonly #clock = new FrameClock(); #tension = 0; #yaw = 0; #steps = 0; #ended = false;
   readonly stats = { frame: 0, sim: 0, draw: 0 };
   readonly #read = (o: PlayerInput): void => { this.parts.controls?.read(o); };
@@ -67,7 +68,7 @@ export class App implements AppApi, Host {
     await this.#dress();
     progress(0.95);
     this.#seat('copan'); await this.stage.warm().catch(() => { /* préparés à l'affichage */ });
-    this.#rest = Promise.all([this.scenery.loadFar(this.settings.quality), loadCrowd().then((c) => { if (!c) return; this.crowdModels = c.models; if (c.king) this.#king.add(c.king); this.reseat(); })]).catch(() => { /* le jeu se passe du lointain */ });
+    this.#rest = Promise.all([this.scenery.loadFar(this.settings.quality), loadCrowd().then((c) => { if (!c) return; this.crowdModels = c.models; if (c.king) { this.#king.add(c.king); this.#royal = new King(c.king); } this.reseat(); })]).catch(() => { /* le jeu se passe du lointain */ });
     addEventListener('resize', () => this.stage.resize());
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.online && !this.#ended) this.pause(true); });
     this.stage.renderer.setAnimationLoop((t: number) => this.#frame(t));
@@ -203,13 +204,13 @@ export class App implements AppApi, Host {
   played(ev: readonly MatchEvent[], p: Puppets): void {
     const b = p.match.state.ball; const fx = this.#effects.dust;
     for (const e of ev) if (e.type === 'bounce') fx.burst(e.x, 0.06, e.z, Math.min(22, 5 + e.speed * 1.4), 0.7 + e.speed * 0.13, 0.26); else if (e.type === 'surface') fx.burst(b.x, b.y - 0.05, b.z, e.what === 'macaw' ? 30 : Math.min(12, e.speed), e.what === 'macaw' ? 3 : 1, 0.22); else if (e.type === 'dive') { const q = p.match.state.players[e.player]; fx.burst(q.x, 0.08, q.z, 10, 1.6, 0.4); }
-    this.crowd?.events(ev, p.match); this.parts.audio?.events(ev, p);
+    this.crowd?.events(ev, p.match); this.#royal?.events(ev); this.parts.audio?.events(ev, p);
   }
 
   #events(ev: readonly MatchEvent[]): void {
     const s = this.session!; const m = s.match; this.#steps++;
     this.#actors!.capture(m); this.#captureBall(false);
-    const fx = this.#effects.dust; const b = m.state.ball; let over = false; const stone = ev.some((e) => e.type === 'surface' && e.what === 'macaw'); if (!stone) this.crowd?.events(ev, m);
+    const fx = this.#effects.dust; const b = m.state.ball; let over = false; const stone = ev.some((e) => e.type === 'surface' && e.what === 'macaw'); if (!stone) { this.crowd?.events(ev, m); this.#royal?.events(ev); }
     for (const e of ev) {
       const mine = 'player' in e && e.player === s.localId;
       switch (e.type) {
@@ -223,7 +224,7 @@ export class App implements AppApi, Host {
         case 'surface': this.crowd?.hush(false); if (e.what !== 'macaw' && e.speed > 2) fx.burst(b.x, b.y - 0.05, b.z, Math.min(12, e.speed), 1, 0.22); break;
         case 'dive': { const p = m.state.players[e.player]; fx.burst(p.x, 0.08, p.z, 10, 1.6, 0.4); break; }
         case 'point': this.crowd?.hush(false); break;
-        case 'serve': this.crowd?.hush(false); this.#captureBall(true); if (!s.online || true) this.parts.controls?.reset(this.#yaw); break;
+        case 'serve': this.crowd?.hush(false); this.#captureBall(true); this.parts.controls?.recentre(this.#yaw); break;
         case 'over': {
           this.#ended = true; if (this.parts.controls) this.parts.controls.enabled = false; const request = this.request!; over = true;
           if (!this.cinema.finish(() => { if (this.session === s) this.parts.ui?.matchEnded(request, s, true); })) this.parts.ui?.matchEnded(request, s);
@@ -236,7 +237,7 @@ export class App implements AppApi, Host {
     if (tuto) { tuto.afterEvents(ev, m); if (tuto.done && !this.#ended) { this.#ended = true; s.paused = true; if (this.parts.controls) this.parts.controls.enabled = false; this.parts.ui?.matchEnded(this.request!, s); } }
     if (stone) {
       const kept = ev.slice(); const { x, y, z } = b;
-      this.cinema.onImpact(() => { if (this.session !== s) return; fx.burst(x, y - 0.05, z, 30, 3, 0.22); this.follow.shake(0.7); this.crowd?.events(kept, m); this.parts.ui?.events(kept, s); this.parts.audio?.events(kept, s); });
+      this.cinema.onImpact(() => { if (this.session !== s) return; fx.burst(x, y - 0.05, z, 30, 3, 0.22); this.follow.shake(0.7); this.crowd?.events(kept, m); this.#royal?.events(kept); this.parts.ui?.events(kept, s); this.parts.audio?.events(kept, s); });
     } else if (ev.length) { this.parts.ui?.events(ev, s); this.parts.audio?.events(ev, s); }
   }
 
@@ -259,6 +260,7 @@ export class App implements AppApi, Host {
       // Pendant une entrée ou une fin, les doublures donnent leur place aux corps ; la partie n'est ni lue ni modifiée.
       const d = cine.puppets; const shown = d ?? s; if (d) this.#ball.set(d.ball.x, d.ball.y, d.ball.z); else cine.replay(this.#ball);
       if (d) this.#actors!.update(d.match, 1, dt, cine.clock, this.#gaze.set(d.gaze.x, d.gaze.y, d.gaze.z)); else this.#actors!.update(s.match, s.alpha, s.paused ? 0 : dt * k, this.#time, this.#ball);
+      const stage = this.#actors!.hand.stage; hints.ballComing = stage > 0 && stage < 4;
       const me = st.players[s.localId]; const root = d ? this.#seen.set(me.x, 0, me.z) : this.#actors!.list[s.localId].root.position;
       const yaw = c && !AUTO ? c.yaw : this.#yaw;
       // La caméra suit la course, pas le bassin qui va chercher la balle : le contact ne la bouscule pas.
@@ -283,7 +285,7 @@ export class App implements AppApi, Host {
     this.#listener.x = cam.position.x; this.#listener.y = cam.position.y; this.#listener.z = cam.position.z; cam.getWorldDirection(this.#ahead); this.#listener.yaw = Math.atan2(this.#ahead.x, -this.#ahead.z);
     if (pulse.bpm) this.crowd?.tempo(pulse.bpm);
     // Le public se trie avec la caméra de cette image : sans cela, les gradins sont vides une image à chaque coupe.
-    this.crowd?.see(cam); this.crowd?.update(dt, this.#tension);
+    this.crowd?.see(cam); this.crowd?.update(dt, this.#tension); if (this.#king.visible) this.#royal?.update(dt, this.#ball, this.#tension);
     this.parts.audio?.frame(dt, this.#ready ? s : null, this.#tension, this.#listener);
     this.parts.ui?.frame(dt, this.#ready ? s : null, hints);
     const t1 = performance.now(); this.stats.sim += (t1 - t0 - this.stats.sim) * 0.05;

@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { ALLEY_X, ALLEY_Z, COURT, DT, PHYSICS, PLAYERS, Path, RULES, wrap, type BallState, type Match, type PlayerState, type Quality, type StrikeKind } from '@pitz/game-core';
+import { ALLEY_X, ALLEY_Z, COURT, DT, PHYSICS, PLAYERS, Path, wrap, type BallState, type Match, type PlayerState, type Quality, type StrikeKind } from '@pitz/game-core';
 import type { ClipName, PerformOptions } from '../app/contracts.ts';
 import { SERVE_SIDE, animate, legYawFor, restInput } from './animate.ts';
 import { Cloth } from './cloth.ts';
 import { Gait } from './gait.ts';
+import { Handover, PAUSE, nextServer, type Porter } from './handover.ts';
 import { CLIPS, carry, Face, Reactions, Sampler, overlay, temper, type Clip, type MoveName, type Troupe } from './performance.ts';
 import { Glide, HOLD, Inertia, Pose, Rig, Spring, mannequin } from './rig.ts';
 
@@ -27,7 +28,7 @@ export const hits = { count: 0, ring: Array.from({ length: 8 }, (): Hit => ({ n:
 /** Pas posés, dans un tableau circulaire : le pas numéro `n` est à `ring[n % 16]`. `player` : indice du joueur dans `state.players` ; `foot` : 0 gauche, 1 droit ; `speed` en m/s. */
 export const steps = { count: 0, ring: Array.from({ length: 16 }, () => ({ n: -1, player: -1, foot: 0, x: 0, z: 0, speed: 0 })) };
 
-class Actor {
+class Actor implements Porter {
   readonly root = new THREE.Group();
   readonly #rig: Rig;
   readonly #pose = new Pose(); readonly #target = new Pose(); readonly #gait = new Gait(); readonly #inertia = new Inertia(); readonly #glide = new Glide(); readonly #turn = new Spring(); readonly #legs = new Spring(); readonly #velX = new Spring(); readonly #velZ = new Spring();
@@ -79,16 +80,10 @@ class Actor {
   release(): void { if (!this.#clip) { this.owned = false; return; } this.#drop(); this.#clip = null; this.owned = false; this.#blend = 0; }
 
   /** Avance le geste et déplace le corps affiché. Rien n'est écrit dans la simulation. */
-  #act(p: Readonly<PlayerState>, sx: number, sz: number, syaw: number, live: boolean, dt: number): void {
+  #act(p: Readonly<PlayerState>, sx: number, sz: number, syaw: number, live: boolean, s0: boolean, dt: number): void {
     const c = this.#clip; const o = this.#opts; const move = Math.hypot(p.vx, p.vz); this.#blend += dt;
     if (!c) {
-      if (this.#going && !live) {
-        // Au trot vers sa place, face à la course, puis tourné vers le jeu.
-        let x = sx + this.#dx; let z = sz + this.#dz; const ex = this.#homeX - x; const ez = this.#homeZ - z; const d = Math.hypot(ex, ez); const v = d > 0.01 ? Math.min(6.2, Math.max(2.2, d / Math.max(0.2, this.#left - 0.25)), d * 5) : 0; const acc = 1 - Math.exp(-9 * dt);
-        this.#mx += ((d > 0.01 ? ex / d : 0) * v - this.#mx) * acc; this.#mz += ((d > 0.01 ? ez / d : 0) * v - this.#mz) * acc; x += this.#mx * dt; z += this.#mz * dt; const to = d > 0.9 ? Math.atan2(ex, -ez) : this.#homeYaw; const yaw = syaw + this.#dyaw;
-        this.#dyaw = wrap(yaw + clamp(wrap(to - yaw) * (1 - Math.exp(-9 * dt)), -8 * dt, 8 * dt) - syaw); this.#dx = x - sx; this.#dz = z - sz; this.#weight = Math.max(0, this.#weight - dt / 0.22); return;
-      }
-      if (this.#going && Math.hypot(this.#dx, this.#dz) < 0.02) this.#going = false;
+      if (this.#run || s0) { this.#home(p, sx, sz, syaw, live, dt); return; }
       // Fin de match : la simulation s'arrête net, le corps finit sa foulée.
       if (this.#coast) { const e = Math.exp(-5 * dt); this.#mx *= e; this.#mz *= e; this.#dx += this.#mx * dt; this.#dz += this.#mz * dt; if (Math.hypot(this.#mx, this.#mz) < 0.3) this.#coast = false; return; }
       // Retour vers la simulation : au pas entre deux échanges, tout de suite si le jeu a repris.
@@ -129,6 +124,42 @@ class Actor {
     this.#dx = x - sx; this.#dz = z - sz; this.#dyaw = wrap(yaw - syaw);
   }
 
+  /**
+   * Entre deux échanges, puis juste après la remise en jeu. La simulation replace les joueurs d'un coup ; le corps affiché, lui, y court.
+   * Les ordres du joueur passent toujours tels quels : ce trajet s'y ajoute, il ne les remplace pas.
+   */
+  #home(p: Readonly<PlayerState>, sx: number, sz: number, syaw: number, live: boolean, dt: number): void {
+    const x = sx + this.#dx; const z = sz + this.#dz; const cmd = this.#cmd > 0; let tx = 0; let tz = 0; let acc = 9; let to = NaN; this.#weight = Math.max(0, this.#weight - dt / 0.22);
+    if (live) {
+      const d = Math.hypot(this.#dx, this.#dz); const v = Math.min(d > 3 ? 7 : 6.2, d * 6); if (d > 0.001) { tx = (-this.#dx / d) * v; tz = (-this.#dz / d) * v; } acc = 15; if (d > 1.1 && Math.hypot(p.vx, p.vz) < 0.5 && !this.has) to = Math.atan2(tx, -tz);
+      if (d < 0.012 && Math.hypot(this.#mx, this.#mz) < 0.1) { this.#run = false; this.#dx = this.#dz = this.#mx = this.#mz = 0; }
+    } else if (this.#job) {
+      // Vers la balle, en s'arrêtant juste derrière elle.
+      const ex = this.#jx - x; const ez = this.#jz - z; const d = Math.hypot(ex, ez) || 1; const g = d - 0.44; const v = clamp(g * 6, -1.2, 6); tx = (ex / d) * v; tz = (ez / d) * v; acc = 12;
+      // Elle roule encore : on court avec elle.
+      if (dt > 0) { const b = 1 - Math.exp(-14 * dt); this.#jvx += (clamp((this.#jx - this.#jpx) / dt, -6, 6) - this.#jvx) * b; this.#jvz += (clamp((this.#jz - this.#jpz) / dt, -6, 6) - this.#jvz) * b; this.#jpx = this.#jx; this.#jpz = this.#jz; if (this.#stoop < 0) { tx += this.#jvx; tz += this.#jvz; const l = Math.hypot(tx, tz); if (l > 6.4) { tx *= 6.4 / l; tz *= 6.4 / l; } } } to = Math.atan2(ex, -ez);
+    } else {
+      const ex = this.#homeX - x; const ez = this.#homeZ - z; const d = Math.hypot(ex, ez);
+      if (cmd) {
+        // Aux commandes : on ne ramène le joueur que si la remise en jeu le laisserait trop loin de sa place.
+        const need = (d - (this.#serving ? 0.9 : 3)) / Math.max(0.2, this.#left); const v = Math.min(6, need) * ease((need - 1.2) / 2); if (v > 0 && d > 0.01) { tx = (ex / d) * v; tz = (ez / d) * v; } acc = 6;
+      } else if (this.#going) { const v = d > 0.01 ? Math.min(6.2, Math.max(2.2, d / Math.max(0.2, this.#left - 0.25)), d * 5) : 0; if (d > 0.01) { tx = (ex / d) * v; tz = (ez / d) * v; } to = d > 0.9 ? Math.atan2(ex, -ez) : this.#homeYaw; }
+    }
+    const k = 1 - Math.exp(-acc * dt); this.#mx += (tx - this.#mx) * k; this.#mz += (tz - this.#mz) * k; this.#dx += this.#mx * dt; this.#dz += this.#mz * dt;
+    if (to === to) { const yaw = syaw + this.#dyaw; this.#dyaw = wrap(yaw + clamp(wrap(to - yaw) * (1 - Math.exp(-11 * dt)), -10 * dt, 10 * dt) - syaw); } else if (live || cmd) this.#dyaw *= Math.exp(-10 * dt);
+  }
+  /** Corvée de balle : place visée, temps depuis qu'il se baisse, temps avant l'arrivée de la balle, temps depuis la réception. */
+  #job = false; #jx = 0; #jz = 0; #jpx = 0; #jpz = 0; #jvx = 0; #jvz = 0; #stoop = -1; #await = -1; #caught = 9; #has = false;
+  get tied(): boolean { return this.owned || this.#clip?.pair === true || this.#cmd > 0; }
+  /** Occupé hors des gestes : on ne lui en demande pas d'autre. */
+  get busy(): boolean { return this.#going || this.#job || this.#cmd > 0 || this.#await >= 0 || this.#has; }
+  fetch(x: number, z: number): void { if (!this.#job) { this.#job = true; this.#jpx = x; this.#jpz = z; this.#jvx = this.#jvz = 0; this.#stoop = -1; this.#going = false; if (this.#clip) this.release(); } if (this.#stoop < 0) { this.#jx = x; this.#jz = z; } }
+  stoop(): void { this.#stoop = 0; } get stooped(): number { return this.#stoop; }
+  free(): void { this.#job = false; this.#stoop = -1; }
+  await(left: number): void { this.#await = left; if (left >= 0 && this.#clip && !this.owned) this.release(); }
+  get has(): boolean { return this.#has; } set has(on: boolean) { if (on && !this.#has) this.#caught = 0; this.#has = on; }
+  palms(out: THREE.Vector3): THREE.Vector3 { this.#rig.held(true, this.root, out); this.#rig.held(false, this.root, w); return out.add(w).multiplyScalar(0.5); }
+
   /** Pose le geste par-dessus la posture de déplacement, puis vise ce qu'il doit montrer. */
   #gestures(a: ReturnType<typeof restInput>, x: number, z: number, yaw: number): number {
     const c = this.#clip!; const g = this.#gesture; const f = this.#sampler; f.cup = c.ball !== null; const run = clamp(Math.hypot(this.#mx, this.#mz) / 1.3, 0, 1); f.pose(g); const m = this.#mate;
@@ -147,34 +178,37 @@ class Actor {
     return f.lift;
   }
 
-  capture(p: Readonly<PlayerState>, tick: number, bx: number, by: number, bz: number, first: boolean): void {
-    const jump = first || Math.hypot(p.x - this.#sx1, p.z - this.#sz1) > 1.5;
-    this.#sx0 = jump ? p.x : this.#sx1; this.#sz0 = jump ? p.z : this.#sz1; this.pyaw = jump ? p.yaw : this.yaw;
-    // Déjà revenu à sa place : la remise en jeu se fait sans coupe, le reste du chemin se finit en marchant.
-    const gx = this.#vx1 - p.x; const gz = this.#vz1 - p.z; if (jump && this.#going && !this.owned && Math.hypot(gx, gz) < 1.1) { this.#dx = gx; this.#dz = gz; this.#dyaw = wrap(this.#vyaw - p.yaw); this.#ox = this.#oz = 0; this.#hitTick = -999; this.#blend = 9; }
-    else if (jump) { this.#going = false; this.#ck = 0; this.#ox = this.#oz = this.#dx = this.#dz = this.#dyaw = this.#mx = this.#mz = 0; this.#hitTick = -999; this.#snap = true; this.#cloth.settle(); if (this.#clip && !this.owned) this.release(); this.#blend = 9; }
-    if (!jump && this.#dug && this.#hitTick !== tick) {
+  /** `served` : remise en jeu après un point. Le corps garde sa place affichée et rejoint la sienne en courant : jamais de coupe. */
+  capture(p: Readonly<PlayerState>, tick: number, bx: number, by: number, bz: number, first: boolean, served: boolean): void {
+    const jump = first || Math.hypot(p.x - this.#sx1, p.z - this.#sz1) > 1.5; const keep = served && !this.#snap;
+    if (keep) {
+      if (this.#clip) this.release(); this.#dx = this.#vx1 - p.x; this.#dz = this.#vz1 - p.z; this.#dyaw = wrap(this.#vyaw - p.yaw); if (this.#cmd > 0) { this.#mx += this.#pvx; this.#mz += this.#pvz; }
+      this.#ox = this.#oz = 0; this.#hitTick = -999; this.#blend = 9; this.#going = false; this.#run = true; this.#cam = true;
+    } else if (jump) { this.#going = this.#run = false; this.#ox = this.#oz = this.#dx = this.#dz = this.#dyaw = this.#mx = this.#mz = 0; this.#hitTick = -999; this.#snap = true; this.#cloth.settle(); if (this.#clip && !this.owned) this.release(); this.#blend = 9; }
+    const cut = jump || keep; this.#sx0 = cut ? p.x : this.#sx1; this.#sz0 = cut ? p.z : this.#sz1; this.pyaw = cut ? p.yaw : this.yaw; this.#pvx = p.vx; this.#pvz = p.vz;
+    if (!cut && this.#dug && this.#hitTick !== tick) {
       this.#hitTick = tick; this.#hit.set(bx, by, bz); this.#fixed = false;
     }
     this.#dug = false; this.#sx1 = p.x; this.#sz1 = p.z; this.yaw = p.yaw;
   }
-  /** Retour à sa place à la fin de la pause : en cours, but, part du décalage que la caméra suit, dernière place affichée. */
-  #going = false; #homeX = 0; #homeZ = 0; #homeYaw = 0; #left = 0; #ck = 0; #vx1 = 0; #vz1 = 0; #vyaw = 0; #sx0 = 0; #sx1 = 0; #sz0 = 0; #sz1 = 0;
+  /** Retour à sa place : au trot pendant la pause, puis après la remise en jeu ; but ; temps qui reste ; ordres récents du joueur ; dernière place affichée. */
+  #going = false; #run = false; #homeX = 0; #homeZ = 0; #homeYaw = 0; #left = 0; #serving = false; #cmd = 0; #pvx = 0; #pvz = 0; #cam = false; #body = true; #cx = 0; #cz = 0; #vx1 = 0; #vz1 = 0; #vyaw = 0; #sx0 = 0; #sx1 = 0; #sz0 = 0; #sz1 = 0;
   /** Un autre joueur frappe : chacun réagit après son propre délai. */
   alert(): void { this.#alert = -(0.06 + 0.035 * ((this.id * 3) % 4)); }
   #alert = 9;
   /** Pas du dernier point vu en jeu : les doublures des cinématiques, en pause sans point, ne rentrent pas à leur place. */
   pointTick = -1;
-  get going(): boolean { return this.#going; }
   /** Même placement que la remise en jeu de `match.ts` : le serveur suivant est connu dès le point marqué. */
-  #goHome(p: Readonly<PlayerState>, m: Match): void {
-    const s = m.state; if (s.phase !== 'pause' || s.phaseTick !== this.pointTick || m.config.endless || this.owned) { if (s.phase === 'over' || s.phase === 'pause') this.#going = false; return; }
-    this.#left = (PAUSE - (s.tick - s.phaseTick)) * DT; if (this.#going) return;
-    const n = m.playersPerTeam; const d = p.team === 0 ? 1 : -1; const slot = p.id % n; const serving = p.id === s.serving * n + (s.serveCount[s.serving] % n);
+  #goHome(p: Readonly<PlayerState>, m: Match, dt: number): boolean {
+    const s = m.state; if (s.phase !== 'pause' || s.phaseTick !== this.pointTick || m.config.endless) { if (s.phase !== 'serve') this.#cmd = 0; this.#going = false; return false; }
+    // Une touche de déplacement reprend la main sur-le-champ, au milieu d'un geste ou du retour.
+    this.#cmd = Math.max(0, this.#cmd - dt); if (Math.hypot(p.vx, p.vz) > 0.25 && s.tick - s.phaseTick > 14 && !this.owned) { this.#cmd = 0.45; this.#going = false; if (this.#clip) this.release(); }
+    const n = m.playersPerTeam; const d = p.team === 0 ? 1 : -1; const slot = p.id % n; const serving = (this.#serving = p.id === nextServer(m)); this.#left = (PAUSE - (s.tick - s.phaseTick)) * DT;
     this.#homeX = n === 1 || serving ? 0 : slot === 0 ? -1.6 : 1.6; this.#homeZ = d * (serving ? COURT.serveZ : n === 1 ? 9 : p.team === s.serving ? 5 : slot === 0 ? 6 : 12); this.#homeYaw = p.team === 0 ? 0 : Math.PI;
+    if (this.#going || this.owned || this.#job || this.#cmd > 0) return true;
     // Le geste a droit à sa part : on ne part que quand il le faut, plus tard encore si l'on est dans les bras de l'autre.
-    const far = Math.hypot(this.#vx1 - this.#homeX, this.#vz1 - this.#homeZ); if (this.#left > Math.min(this.#clip?.pair ? 1.1 : 1.75, far / 4.6 + 0.45)) return;
-    this.release(); this.#going = true; this.#blend = 0;
+    const far = Math.hypot(this.#vx1 - this.#homeX, this.#vz1 - this.#homeZ); if (!this.#has && this.#left > Math.min(this.#clip?.pair ? 1.1 : 1.75, far / 4.6 + 0.45)) return true;
+    this.release(); this.#going = true; this.#blend = 0; return true;
   }
   #hitId = -1; #dug = false; #after = false; #since = 0;
   /** Une frappe de ce joueur vient d'être simulée : le prochain `capture` en garde le point de contact. */
@@ -184,16 +218,18 @@ class Actor {
   update(p: Readonly<PlayerState>, m: Match, alpha: number, dt: number, time: number, ball: THREE.Vector3): void {
     const a = this.#a; const s = m.state; const live = s.phase === 'rally' || s.phase === 'serve';
     let yaw = this.pyaw + wrap(this.yaw - this.pyaw) * alpha; let x = this.#sx0 + (this.#sx1 - this.#sx0) * alpha; let z = this.#sz0 + (this.#sz1 - this.#sz0) * alpha;
-    this.#goHome(p, m); if (live && this.#clip && !this.owned) this.release();
+    const between = this.#goHome(p, m, dt); if (live && this.#clip && !this.owned) this.release();
     if (s.phase !== 'over') { this.#still = null; this.#coast = false; }
     else { if (!this.#still) { this.#still = { ...p, vx: 0, vz: 0, action: 'idle', actionTick: s.tick }; this.#coast = true; this.#mx = p.vx; this.#mz = p.vz; } p = this.#still; }
-    this.#act(p, x, z, yaw, live, dt); const wide = this.#going ? 1 : 0; this.#ck += clamp(wide - this.#ck, -dt / 0.5, dt / 0.5); { const e = ease(this.#ck); this.px = this.x = x + this.#dx * e; this.pz = this.z = z + this.#dz * e; }
+    this.#act(p, x, z, yaw, live, between, dt);
+    // La caméra suit le corps, sauf pendant un geste ; d'un repère à l'autre, elle glisse.
+    { const body = this.#clip === null; const px = x + (body ? this.#dx : 0); const pz = z + (body ? this.#dz : 0); if (this.#snap) this.#cx = this.#cz = 0; else if (body !== this.#body || this.#cam) { this.#cx = this.px - px; this.#cz = this.pz - pz; } else { const e = Math.exp(-4.5 * dt); this.#cx *= e; this.#cz *= e; } this.#body = body; this.#cam = false; this.px = this.x = px + this.#cx; this.pz = this.z = pz + this.#cz; }
     x += this.#dx; z += this.#dz; yaw += this.#dyaw; this.#vx1 = x; this.#vz1 = z; this.#vyaw = yaw; const acting = this.#clip !== null;
     // Le regard et le buste visent tout de suite ; le bassin et les jambes suivent, avec un léger retard continu.
     const aim = yaw; const snap = this.#snap; if (snap) this.#turn.set(yaw); else if (dt > 0) { this.#turn.x = yaw + wrap(this.#turn.x - yaw); this.#turn.step(yaw, acting ? 34 : p.action === 'dive' ? 30 : 24, dt); } yaw = this.#turn.x; const twist = clamp(-wrap(aim - yaw), -0.9, 0.9); a.twist = twist;
     const fx = Math.sin(yaw); const fz = -Math.cos(yaw);
     // Vitesse montrée : celle de la simulation, plus celle du geste.
-    const own = acting && (this.owned || Math.hypot(p.vx, p.vz) <= 0.8); const alone = own || (this.#going && !live); const vx = alone ? this.#mx : p.vx + (acting ? 0 : this.#mx); const vz = alone ? this.#mz : p.vz + (acting ? 0 : this.#mz);
+    const own = acting && (this.owned || Math.hypot(p.vx, p.vz) <= 0.8); const alone = own; const vx = alone ? this.#mx : p.vx + (acting ? 0 : this.#mx); const vz = alone ? this.#mz : p.vz + (acting ? 0 : this.#mz);
     a.t = (s.tick - p.actionTick + alpha) * DT; a.time = time; if (this.#alert < 9) this.#alert += dt; a.alert = this.#alert < 0 ? 9 : this.#alert;
     if (p.action === 'body' && p.actionTick !== this.#shock) { this.#shock = p.actionTick; const dx = s.ball.x - p.x; const dz = s.ball.z - p.z; const d = Math.hypot(dx, dz) || 1; const cy = Math.cos(p.yaw); const sy = Math.sin(p.yaw); a.shockX = -(dx * cy + dz * sy) / d; a.shockZ = (dx * sy - dz * cy) / d; a.shockY = s.ball.y; }
     // Vitesse affichée et accélération lissée.
@@ -235,7 +271,7 @@ class Actor {
         tx = this.#ox + this.#hit.x - (nx / nl) * gap - gx; tz = this.#oz + this.#hit.z - (nz / nl) * gap - gz; const l = Math.hypot(tx, tz); const most = p.action === 'dive' ? MAX_SHIFT * 1.6 : MAX_SHIFT; if (l > most) { tx *= most / l; tz *= most / l; }
         tx *= w; tz *= w;
       }
-      if (s.phase === 'serve' && s.server === p.id) { tx += fz * SERVE_SIDE * (1 - w); tz -= fx * SERVE_SIDE * (1 - w); }
+      if (this.#has || (s.phase === 'serve' && s.server === p.id)) { tx += fz * SERVE_SIDE * (1 - w); tz -= fx * SERVE_SIDE * (1 - w); }
       if (Math.abs(z) < ALLEY_Z && Math.abs(x) < ALLEY_X) tx = clamp(x + tx, 0.24 - ALLEY_X, ALLEY_X - 0.24) - x;
       this.#glide.step(x + tx, z + tz, near > 0 || (after && since < 0.05) ? 40 : 17, dt, snap, near > 0 ? 0.03 : 0.013); this.#ox = this.#glide.x - x; this.#oz = this.#glide.z - z;
     }
@@ -244,7 +280,7 @@ class Actor {
     const bx = ball.x - x; const bz = ball.z - z; const bd = Math.hypot(bx, bz);
     a.lookYaw = clamp(-wrap(Math.atan2(bx, -bz) - yaw), -1.25, 1.25);
     a.lookPitch = clamp(-Math.atan2(ball.y - 1.45, Math.max(0.6, bd)), -0.9, 0.7);
-    a.holding = s.phase === 'serve' && !s.tossed && s.server === p.id;
+    a.holding = (s.phase === 'serve' && !s.tossed && s.server === p.id && this.#await < 0) || this.#has; if (this.#stoop >= 0) this.#stoop += dt; this.#caught += dt; a.stoop = this.#stoop; a.await = this.#await; a.caught = this.#caught; a.ballY = ball.y;
     if (this.#held && !a.holding && s.tossed && s.phase === 'serve') this.#toss = 1; this.#held = a.holding; this.#toss = Math.max(0, this.#toss - dt / 0.38); a.toss = this.#toss;
     a.tired = clamp(1 - p.stamina / (PLAYERS.stamina.tiredBelow * 1.5), 0, 1);
     // Hors de l'échange, le corps se redresse ; il se remet en garde dès que la balle part.
@@ -258,7 +294,7 @@ class Actor {
     } else this.#called = false;
 
     let { rate, lift } = animate(this.#target, p, a); const t = this.#target;
-    if (acting) { lift = this.#gestures(a, x, z, yaw); rate = this.#blend < 0.4 ? 11 : 20; } else { this.#mien(p, a, live); if (p.calling > 0) { if (a.callSide > 0) t.fl = a.callHand; else t.fr = a.callHand; } if (this.#blend < 0.35 && !(live && p.action !== 'idle')) rate = Math.min(rate, 11); }
+    if (acting) { lift = this.#gestures(a, x, z, yaw); rate = this.#blend < 0.4 ? 11 : 20; } else { this.#mien(p, a, live); if (a.stoop >= 0 || a.await >= 0) { this.#target.fl = this.#target.fr = 0.1; } if (p.calling > 0) { if (a.callSide > 0) t.fl = a.callHand; else t.fr = a.callHand; } if (this.#blend < 0.35 && !(live && p.action !== 'idle')) rate = Math.min(rate, 11); }
     this.#breathe(t, a, acting);
     // Raideur du fondu : ferme pour frapper, souple pour enchaîner les allures.
     this.#inertia.step(t, this.#pose, lift, clamp(rate * 1.3, 13, 52), dt, snap); this.#snap = false;
@@ -362,8 +398,6 @@ class Actor {
     else { v.subVectors(this.#fix, this.#hit).multiplyScalar(pre); ball.add(v); }
   }
 }
-/** Durée de la pause après un point, en pas. */
-const PAUSE = Math.round((RULES.pauseAfterPointMs / 1000) / DT);
 const v = new THREE.Vector3(); const w = new THREE.Vector3(); const NONE: PerformOptions = {};
 
 let hx = 0; let hy = 0; let hz = 0; const ahead = new Path(AHEAD + 2);
@@ -403,13 +437,16 @@ export class Actors implements Troupe {
     if (!this.#fresh) for (const e of m.events) if (e.type === 'serve') this.#fresh = true; else if (e.type === 'strike') {
       this.list[e.player].struck(hits.count); for (const o of this.list) if (o.id !== e.player) o.alert(); const h = hits.ring[hits.count % 8]; h.n = hits.count++; h.x = this.#bx; h.y = this.#by; h.z = this.#bz; h.vx = b.vx; h.vy = b.vy; h.vz = b.vz; h.quality = e.quality; h.kind = e.kind; h.speed = e.speed; h.charge = e.charge;
     }
-    for (const e of m.events) if (e.type === 'point') { this.#reactions.point(e, m); for (const a of this.list) a.pointTick = s.phaseTick; }
-    for (const p of s.players) this.list[p.id].capture(p, s.tick, this.#bx, this.#by, this.#bz, this.#fresh);
+    let served = false;
+    for (const e of m.events) if (e.type === 'point' || e.type === 'replay') { if (e.type === 'point') this.#reactions.point(e, m); for (const a of this.list) a.pointTick = s.phaseTick; if (s.phase === 'pause') this.hand.begin(m, this.list); } else if (e.type === 'serve') served = this.hand.stage > 0;
+    this.hand.note(m); for (const p of s.players) this.list[p.id].capture(p, s.tick, this.#bx, this.#by, this.#bz, this.#fresh && !served, served);
     this.#fresh = false; this.#bx = b.x; this.#by = b.y; this.#bz = b.z;
   }
   /** Conservé pour l'application : les réactions partent de l'événement lu dans `capture`. */
   pointScored(_team: 0 | 1, _m: Match, _time: number): void { /* voir Reactions */ }
 
+  /** Retour de la balle au serveur, entre deux échanges. */
+  readonly hand = new Handover();
   readonly #reactions = new Reactions(this);
   get count(): number { return this.list.length; }
   place(i: number): Readonly<{ x: number; z: number }> { return this.list[i].root.position; }
@@ -419,11 +456,11 @@ export class Actors implements Troupe {
   }
   release(player: number): void { this.list[player]?.release(); }
   cue(player: number, clip: MoveName, o: PerformOptions, end: number): void {
-    const a = this.list[player]; const m = o.partner !== undefined ? this.list[o.partner] ?? null : null; if (!a || a.owned || a.going || (m && CLIPS[clip][0].pair && (m.owned || m.going))) return; a.perform(clip, o, m, false, end > 1e8 ? Infinity : end - this.#reactions.time);
+    const a = this.list[player]; const m = o.partner !== undefined ? this.list[o.partner] ?? null : null; if (!a || a.owned || a.busy || (m && CLIPS[clip][0].pair && (m.owned || m.busy))) return; a.perform(clip, o, m, false, end > 1e8 ? Infinity : end - this.#reactions.time);
   }
   /** Déplace aussi `ball`, la balle affichée, pour qu'elle touche la hanche au moment de la frappe. */
   update(m: Match, alpha: number, dt: number, time: number, ball: THREE.Vector3): void {
-    carry.on = false; this.#reactions.update(m, dt); for (const p of m.state.players) this.list[p.id].update(p, m, alpha, dt, time, ball);
+    carry.on = false; this.#reactions.update(m, dt); this.hand.before(m, this.list, alpha, dt, ball); for (const p of m.state.players) this.list[p.id].update(p, m, alpha, dt, time, ball); this.hand.after(m, this.list, dt, ball);
     let best: Actor | null = null; for (const a of this.list) if (a.claim > (best?.claim ?? 0)) best = a; best?.stick(ball);
   }
 }

@@ -42,12 +42,14 @@ const clips: Record<string, () => Cell[]> = {
   vide: () => strip(0, 1 / 40, (t) => (t < 0.4 ? { p: { action: 'whiff' }, a: { t } } : {})), choc: () => strip(0, 1 / 50, (t) => (t < 0.17 ? { p: { action: 'body' }, a: { t } } : {})), plongeon: () => strip(0.02, 1 / 48, dive), releve: () => strip(0.42, 1 / 30, dive),
   service: () => strip(0.4, 1 / 20, (t) => (t < 0.5 ? { a: { holding: true } } : { a: { toss: Math.max(0, 1 - (t - 0.5) / 0.38) } })),
 };
+/** Appel de balle : trois variantes de chaque côté, au plus haut du geste, puis le bras presque vertical en montée et en descente. */
+clips.appel = () => [0, 1, 2].flatMap((k) => ([1, -1] as const).map((d) => ({ name: `appel ${k} ${d > 0 ? 'G' : 'D'}`, until: Number(q.get('t') ?? 0.45), at: (t: number) => ({ p: { calling: Math.max(0, 60 - t * 60) }, a: { callKind: k, callSide: d } }) })));
 const asked = q.get('clip') ?? ''; const act2 = asked === 'gestes' || asked in CLIPS; const cells = act2 ? [] : clips[asked]?.() ?? sheet;
 const canvas = document.querySelector<HTMLCanvasElement>('#c')!; const W = innerWidth; const H = innerHeight;
 const r = new THREE.WebGPURenderer({ canvas, antialias: true }); await r.init(); r.setSize(W, H); r.setPixelRatio(1); r.toneMapping = THREE.AgXToneMapping; r.shadowMap.enabled = true;
 const sc = new THREE.Scene(); sc.background = new THREE.Color(0x9a938a); sc.add(new THREE.HemisphereLight(0xdfe8ff, 0x8a6a50, 1.9)); const sun = new THREE.DirectionalLight(0xffdcb0, 3.6); sun.position.set(4, 7, 6); sun.castShadow = true; Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 }); sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.03; sc.add(sun);
 const fl = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardNodeMaterial({ color: 0xb8a88f })); fl.rotation.x = -Math.PI / 2; fl.receiveShadow = true;
-const cols = Number(q.get('cols') ?? 7); const gap = 1.75; const mid = (Math.ceil((asked === 'gestes' ? CLIP_NAMES.length : cells.length || COUNT) / cols) - 1) / 2; const view = q.get('view') ?? '34'; const turn = { front: 0, side: -Math.PI / 2, back: Math.PI, '34': -0.6 }[view] ?? 0;
+const cols = Number(q.get('cols') ?? 7); const gap = 1.75; const mid = (Math.ceil((asked === 'gestes' ? CLIP_NAMES.length : cells.length || COUNT) / cols) - 1) / 2; const view = q.get('view') ?? '34'; const turn = { front: 0, side: -Math.PI / 2, left: Math.PI / 2, back: Math.PI, '34': -0.6 }[view] ?? 0;
 const make = q.get('model') ? await loadCharacterForDev(q.get('model')!) : () => mannequin(0xa3271c);
 /** &tissu : pagne et mèche de contrôle sur le mannequin, aux noms attendus par cloth.ts. */
 function dress(o: THREE.Object3D): THREE.Object3D {

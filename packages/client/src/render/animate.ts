@@ -37,13 +37,15 @@ export interface AnimInput {
   hip: number;
   /** Lancer de service : 1 au lâcher, puis retombe. */
   toss: number;
+  /** Ramassage : temps depuis qu'il se baisse, ou -1. Balle qui lui arrive : temps restant, ou -1. Temps depuis qu'il l'a reçue. */
+  stoop: number; ballY: number; await: number; caught: number;
   holding: boolean; tired: number; time: number;
   /** Hors de l'échange : 1 debout et relâché, 0 en garde. */
   calm: number;
 }
 export const restInput = (): AnimInput => ({
   t: 0, fwd: 0, strafe: 0, speed: 0, accF: 0, accS: 0, power: 0.6, hold: 0, callSide: 1, callKind: 0, callHand: 0.3, shockX: 0, shockY: 1, shockZ: 1, alert: 9, twist: 0, legYaw: 0, lead: 0, bob: 0, ballSide: 1, lookYaw: 0, lookPitch: 0, near: 0, hitY: 0.95, bearing: 0.6, hip: 0.93, toss: 0,
-  holding: false, tired: 0, time: 0, calm: 0,
+  stoop: -1, ballY: 0.1, await: -1, caught: 9, holding: false, tired: 0, time: 0, calm: 0,
 });
 
 /** Orientation des jambes : elles tournent vers la course, ou à l'opposé si le joueur recule. */
@@ -147,9 +149,14 @@ export function animate(o: Pose, p: Readonly<PlayerState>, a: AnimInput): { rate
       o.add(B.pelvis, 0.2 * c); o.add(B.spine_01, 0.28 * c); o.add(B.spine_02, 0.14 * c); o.quick = k > 0.5 && go < 0.3 ? 1 : 0; out.rate = k < 0.4 ? 22 : 15; break;
     }
     default:
+      if (a.stoop >= 0) { scoop(o, a); out.rate = 26; break; }
+      if (a.await >= 0) {
+        // La balle arrive : appuis larges, mains ouvertes devant soi, qui se referment quand elle est là.
+        const k = ease(1 - a.await / 0.55); const open = 0.13 * ease(a.await / 0.16); o.y -= 0.05 * k; o.width += 0.05 * k; o.add(B.spine_01, 0.05 * k); o.hand(true, -0.06 + open, 1.1, 0.37, k, 2); o.hand(false, -0.06 - open, 1.1, 0.37, k, 2); o.gl = o.gr = 1; o.el = o.er = 0.3; out.rate = 20; break;
+      }
       if (a.holding || a.toss > 0) {
         // Service : la balle, lourde, repose dans les deux mains contre la hanche droite ; elle monte par les jambes, puis les paumes s'ouvrent.
-        const u = a.toss; const dip = u > 0 ? sin(u * PI) : 0; const w = a.holding ? 1 : ease(u * 1.6); const up = a.holding ? 0 : 0.3 * ease((1 - u) * 3); const y = 1.04 + up;
+        const u = a.toss; const dip = u > 0 ? sin(u * PI) : 0; const w = a.holding ? 1 : ease(u * 1.6); const up = a.holding ? 0 : 0.3 * ease((1 - u) * 3); const hit = a.caught < 0.5 ? sin(PI * Math.sqrt(a.caught / 0.5)) : 0; const y = 1.04 + up - 0.1 * hit; o.y -= 0.075 * hit; o.add(B.spine_01, 0.1 * hit);
         // Le corps respire sous le poids : la balle monte et descend d'un rien, le bassin répond.
         const sway = a.holding ? sin(a.time * 1.9) : 0;
         o.y += -0.045 + 0.09 * dip + 0.006 * sway; o.x += 0.025; o.add(B.pelvis, -0.02, 0, -0.03); o.add(B.spine_01, 0.05 - 0.12 * dip); o.add(B.spine_02, 0.03, -0.15 * w); o.add(B.spine_03, 0.02, -0.12 * w); o.add(B.head, 0, 0.14 * w);
@@ -179,6 +186,12 @@ function call(o: Pose, a: AnimInput, u: number, run: number): void {
   for (let n = 4; n < 9; n++) if (n !== 6) o.r[i + n] *= 1 - k;
   o.add(B.spine_02, -0.05 * body, d * 0.13 * body, -d * 0.05 * body); o.add(B.spine_03, -0.05 * body, d * 0.14 * body, -d * 0.05 * body); o.add(B.head, -0.05 * body); if (run < 0.3) { o.x += d * 0.03 * body; o.y += 0.012 * body; }
   a.callHand = 0.3 + (0.42 * max(0, w) - 0.42) * k;
+}
+/** Ramasser puis lancer : jambes fléchies, dos long, la balle remonte contre le ventre, les jambes la lancent à deux mains. */
+function scoop(o: Pose, a: AnimInput): void {
+  const g = a.stoop; const down = ease(g / 0.24) * (1 - ease((g - 0.3) / 0.3)) * clamp(1.12 - a.ballY, 0.2, 1); const up = ease((g - 0.3) / 0.3); const wind = ease((g - 0.44) / 0.12) * (1 - ease((g - 0.57) / 0.11)); const go = ease((g - 0.57) / 0.15);
+  o.width = 0.24; o.zl = 0.06; o.zr = -0.08; o.y -= 0.36 * down + 0.09 * wind - 0.03 * go; o.z -= 0.14 * down; o.add(B.pelvis, 0.5 * down + 0.06 * wind - 0.05 * go); o.add(B.spine_01, 0.36 * down + 0.1 * wind - 0.08 * go); o.add(B.spine_02, 0.26 * down - 0.05 * go); o.add(B.neck_01, -0.3 * down); o.add(B.head, -0.15 * down);
+  const y = a.ballY + (0.98 - a.ballY) * up - 0.16 * wind + 0.36 * go; const z = 0.46 - 0.12 * up * (1 - go) - 0.02 * wind + 0.12 * go; const w = ease(g / 0.2); o.hand(true, 0, y, z, w); o.hand(false, 0, y, z, w); o.gl = o.gr = w; o.el = o.er = 0.25;
 }
 /** Départ vif, arrivée douce : le corps répond dès la première image. */
 const snap = (t: number): number => 1 - (1 - clamp(t, 0, 1)) ** 2.6;

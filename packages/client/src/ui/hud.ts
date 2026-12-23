@@ -155,7 +155,7 @@ export function createHud(app: AppApi): Hud {
       if (s.golden && !golden) { golden = true; show(t('hud.golden'), t('hud.golden.why'), 3); }
 
       let p = ''; let key = '';
-      if (s.phase === 'serve' && s.server === session.localId && (s.tossed || s.tick - s.phaseTick > HOLD) && (!tuto || tuto.stepId === 'match')) {
+      if (s.phase === 'serve' && s.server === session.localId && (s.tossed || (s.tick - s.phaseTick > HOLD && !hints.ballComing)) && (!tuto || tuto.stepId === 'match')) {
         key = s.tossed ? '' : device === 'gamepad' ? t('pad.strike') : actionLabel(app.settings, 'strike');
         p = t(s.tossed ? 'hud.hit' : 'hud.toss');
       }

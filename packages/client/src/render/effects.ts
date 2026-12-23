@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { atan, attribute, color, cos, float, instanceIndex, length, max, mix, sin, smoothstep, uniform, uv, vec3 } from 'three/tsl';
-import { ALLEY_X, ALLEY_Z, SLOPE_ANGLE, SLOPE_X, slopeHeight } from '@pitz/game-core';
+import { ALLEY_X, ALLEY_Z, MACAWS, SLOPE_ANGLE, SLOPE_X, slopeHeight } from '@pitz/game-core';
 import { hits, steps } from './actors.ts';
 import { carry } from './performance.ts';
 import { DT, PHYSICS, Path, halfAt, type GameSessionLike } from './session-like.ts';
@@ -167,7 +167,7 @@ export class Effects {
   }
 
   update(dt: number, s: GameSessionLike, ball: THREE.Vector3, cam: THREE.Camera, set: Settings, aimed: { x: number; y: number; z: number } | null, scale: number): void {
-    const st = s.match.state; const b = st.ball; const me = st.players[s.localId];
+    const st = s.match.state; const b = st.ball; const me = st.players[s.localId]; carry.me = s.localId;
     // Balle tenue : elle est au creux des mains affichées, pas à la place que lui donne la simulation.
     if (carry.on) ball.set(carry.x, carry.y, carry.z); this.ball.position.copy(ball);
     const w = this.#ax.set(b.wx, b.wy, b.wz); const wl = w.length();
@@ -184,6 +184,8 @@ export class Effects {
       this.#next = 0.05; this.#path.run(b, 1); const i = this.#path.firstBounce; this.land.on = live && i > 0 && set.landingMarker !== 'off';
       this.#slopeAt(live && set.landingMarker !== 'off', i); landing.known = live && i > 0; if (i > 0) { landing.x = this.#path.x[i]; landing.z = this.#path.z[i]; landing.t = i * DT; this.land.x = this.#path.x[i]; this.land.z = this.#path.z[i]; this.land.t = i * DT; }
     } else { this.land.t -= dt * scale; landing.t -= dt * scale; }
+    // Échange fini : les repères s'éteignent tout de suite, même si le temps du jeu est ralenti ou arrêté par une scène.
+    if (!live) { this.#mk.value = this.#slopeK.value = 0; this.land.on = this.#slopeOn = false; }
     const ours = halfAt(this.land.z) === me.team; const full = set.landingMarker === 'full';
     this.#mk.value += ((this.land.on ? (full ? (ours ? 0.95 : 0.4) : 0.32) : 0) - this.#mk.value) * Math.min(1, dt * 14);
     this.#marker.position.set(this.land.x, 0.014, this.land.z); this.#ring.position.set(this.land.x, 0.016, this.land.z);
@@ -216,6 +218,8 @@ export class Effects {
     for (let i = 2; i < end; i++) {
       const ax = Math.abs(p.x[i]); if (ax < ALLEY_X || ax > SLOPE_X || Math.abs(p.z[i]) > ALLEY_Z) continue; const y = slopeHeight(ax);
       if ((p.y[i] - y) * Math.cos(SLOPE_ANGLE) > PHYSICS.ball.radius + 0.03) continue;
+      // Au pied d'une tête d'ara, le losange passerait dans la pierre.
+      for (const m of MACAWS) if (Math.abs(p.z[i] - m.z) < 0.85 && Math.abs(p.x[i] - m.x) < 1) return;
       this.#slope.position.set(p.x[i], y + 0.075, p.z[i]); this.#slope.rotation.z = Math.sign(p.x[i]) * SLOPE_ANGLE; this.#slopeOn = true; return;
     }
   }
