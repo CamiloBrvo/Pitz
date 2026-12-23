@@ -132,7 +132,9 @@ export class App implements AppApi, Host {
     this.session = session;
     const venue = venueOf(request); this.#want = venue; this.crowd?.hush(false);
     // Autre terrain : l'image passe devant tout de suite, le décor à moitié posé ne se voit pas.
-    const ui = this.parts.ui; const late = setTimeout(() => { if (this.session === session) ui?.showLoading(0.5); }, venue === this.#venue ? 120 : 0); let shown = false;
+    const ui = this.parts.ui; const late = setTimeout(() => { if (this.session === session) ui?.showLoading(0.5); }, 120); let shown = false;
+    // Deux images d'avance pour qu'elle s'affiche avant que le chargement n'occupe la page ; onglet caché, on n'attend pas.
+    if (venue !== this.#venue && ui) { ui.showLoading(0.5); await Promise.race([new Promise<void>((ok) => { requestAnimationFrame(() => requestAnimationFrame(() => ok())); }), new Promise<void>((ok) => { setTimeout(ok, 120); })]); if (this.session !== session) { clearTimeout(late); return; } }
     try { await Promise.all([this.scenery.loadNear(venue, this.settings.quality), this.#dress().then(() => this.#cast(request))]); shown = true; } finally { clearTimeout(late); if (this.session === session && !shown) { this.#clear(); this.cinema.menu(); } }
     if (this.session !== session) return;
     this.#seat(venue);
@@ -213,7 +215,7 @@ export class App implements AppApi, Host {
 
   #events(ev: readonly MatchEvent[]): void {
     const s = this.session!; const m = s.match; this.#steps++;
-    this.#actors!.capture(m); this.#captureBall(false);
+    if (!this.cinema.puppets) this.#actors!.capture(m); this.#captureBall(false);
     const fx = this.#effects.dust; const b = m.state.ball; let over = false; const stone = ev.some((e) => e.type === 'surface' && e.what === 'macaw'); if (!stone) { this.crowd?.events(ev, m); this.#royal?.events(ev); }
     for (const e of ev) {
       const mine = 'player' in e && e.player === s.localId;
@@ -231,7 +233,7 @@ export class App implements AppApi, Host {
         case 'serve': this.crowd?.hush(false); this.#captureBall(true); this.parts.controls?.recentre(this.#yaw); break;
         case 'over': {
           this.#ended = true; if (this.parts.controls) this.parts.controls.enabled = false; const request = this.request!; over = true;
-          if (!this.cinema.finish(() => { if (this.session === s) this.parts.ui?.matchEnded(request, s, true); })) this.parts.ui?.matchEnded(request, s);
+          if (!this.cinema.finish(() => { if (this.session === s) this.parts.ui?.matchEnded(request, s, true); }, e.winner)) this.parts.ui?.matchEnded(request, s);
           break;
         }
       }
@@ -258,7 +260,8 @@ export class App implements AppApi, Host {
       if (this.#tuto) s.timeScale = this.#tuto.timeScale * this.settings.gameSpeed;
       let k = 1; if (this.#slowmo > 0) { this.#slowmo -= dt; k = 0.22; }
       if (!s.online) k = Math.min(k, cine.rate);
-      if (!cine.holds) s.advance(dt * k, this.#read, this.#onEvents);
+      // En ligne, la partie continue d'écouter le serveur sous la scène : score final, départs, revanche.
+      if (!cine.holds || s.online) s.advance(dt * k, this.#read, this.#onEvents);
       if (this.session !== s) return;
       const st = s.match.state; this.#ball.lerpVectors(this.#prevBall, this.#curBall, s.alpha).add(s.ballOffset as THREE.Vector3);
       // Pendant une entrée ou une fin, les doublures donnent leur place aux corps ; la partie n'est ni lue ni modifiée.

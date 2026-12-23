@@ -51,14 +51,14 @@ export function openingScene(s: Set, arrive: (on: boolean) => void, end: (k: boo
   text(at + 0.1, say('open.slope'));
   rule(SLOPE, 3.5, 0.3, follow([[4.6, 1.8, 4.7], [4.2, 1.6, 5.2]], [[2.3, 1.05, 7.2], [2.0, 0.85, 7.6]], p.ball, 0.12, { fov: [50, 42], blur: 0.3, focus: [3.7, 3.2], exposure: 1.2 }), [[1.85, 0.55], [2.6, 1]]);
   text(at + 0.1, say('open.touches'));
-  rule(PASS, 3.6, 0.55, follow([[1.7, 0.95, 3.2], [1.3, 1.05, 2.2]], [[-0.1, 1.05, 6.4], [-1.4, 0.95, 4.9]], p.ball, 0.12, { fov: [56, 50], blur: 0.2, focus: [4.4, 3.6] }), [[1.9, 0.6], [2.7, 1]]);
+  rule(PASS, 3.6, 0.55, follow([[1.7, 0.95, 3.2], [1.3, 1.05, 2.2]], [[-0.2, 1.02, 6.2], [-1.75, 1, 4.7], [-2.0, 0.98, 4.1]], p.ball, 0.12, { fov: [54, 44], blur: 0.2, focus: [4.4, 3.6] }), [[1.9, 0.6], [2.7, 1]]);
   text(at + 0.1, say('open.point'));
   rule(POINT, 3.0, 0.5, follow([[1.9, 0.62, -5.0], [1.6, 0.5, -5.6]], [[0.1, 0.85, -7.8], [-0.2, 0.5, -8.7]], p.ball, 0.35, { fov: [48, 42], blur: 0.25, focus: [3.4, 3.1], exposure: 1.3 }), [[1.35, 0.45], [2.1, 0.8]], [1.6, () => { s.ask('joy', { power: 1.2, time: 3, z: -20 }); }]);
   shot({ time: 1.6, move: people(s.facing) }, [0, () => { s.show({}); s.sound('cheer'); }]);
 
   const m = MACAWS[4]; const beak: P3 = [m.x - 0.42, m.y + 0.04, m.z];
   text(at + 0.1, say('open.macaw'));
-  rule(MACAW, 2.5, 0.3, chase(rail([[2.4, 0.62, 3.4], [2.25, 0.7, 3.55]], [[-0.5, 1.15, 5.8], [-0.4, 1.2, 5.7]], { fov: [32, 50], blur: 0.3, focus: 3.5, exposure: 1.35 }), p.ball), [[0.95, 0.35], [1.6, 0.6]]);
+  rule(MACAW, 2.5, 0.3, chase(rail([[2.4, 0.62, 3.4], [2.25, 0.7, 3.55]], [[-0.5, 0.82, 5.8], [-0.4, 0.88, 5.7]], { fov: [32, 50], blur: 0.3, focus: 3.5, exposure: 1.35 }), p.ball), [[0.95, 0.35], [1.6, 0.6]]);
   shot({ time: 2.6, ease: 'out', move: rail([[m.x - 1.7, Math.max(m.y + 0.3, slopeHeight(m.x - 1.5) + 0.5), m.z + 3.0], [m.x - 1.15, m.y + 0.2, m.z + 2.3]], [beak], { fov: [38, 33], blur: 0.7, exposure: s.dawn ? 2.1 : 1 }) }, [0, () => { p.rate = 0.45; }], [1.3, () => { p.rate = 0.25; s.ask('awe', { power: 1.5, time: 4 }); }]);
 
   // --- Le titre ---

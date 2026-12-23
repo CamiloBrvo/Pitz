@@ -185,16 +185,20 @@ export class Cinema {
     this.#next = pointScene(set, hero, Math.min(PLAN, pause - LEAD), last, back); this.#wait = LEAD;
   }
 
-  /** Le match est fini. `done` est appelé quand l'écran de fin peut s'afficher. Renvoie faux si aucune scène n'est jouée. */
-  finish(done: () => void): boolean {
+  /**
+   * Le match est fini. `done` est appelé quand l'écran de fin peut s'afficher. Renvoie faux si aucune scène n'est jouée.
+   * En ligne, l'écran de fin s'affiche presque aussitôt par-dessus la scène : revanche et sortie n'attendent jamais.
+   */
+  finish(done: () => void, winner: number | null): boolean {
     this.#strike();
     const s = this.#session; const r = this.#request; const actors = this.#actors; this.#next = null;
     if (!s || !r || !actors || r.kind === 'tutorial' || this.mode === 'off') return false;
-    this.#release(); const won = CINE === 'victory' || (CINE !== 'defeat' && s.match.state.winner === s.match.state.players[s.localId].team);
+    this.#release(); const won = CINE === 'victory' || (CINE !== 'defeat' && winner === s.match.state.players[s.localId].team);
     // Vu du joueur local : son équipe entre toujours par le sud.
     const p = this.#standIn(s); p.give(-1); p.ball.x = 2.6; p.ball.y = 0.1; p.ball.z = 5.5;
     const set = this.#set(p, actors, p.heads, null, r.kind === 'local' ? r.venue : 'copan', s.names);
-    this.#play(endingScene(set, won, this.mode === 'short' || this.#calm.matches, () => { this.#skip.mode = 'off'; this.#host.parts.ui?.cine?.(null); done(); }), 'all'); return true;
+    let told = false; const tell = (): void => { if (told) return; told = true; this.#skip.mode = 'off'; this.#host.parts.ui?.cine?.(null); done(); };
+    this.#play(endingScene(set, won, this.mode === 'short' || this.#calm.matches, tell, s.localId, s.online ? tell : null), 'all'); return true;
   }
 
   // --- Image -------------------------------------------------------------------

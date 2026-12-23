@@ -22,7 +22,7 @@ export function pointScene(s: Set, hero: number, time: number, last: { rival: nu
       : { dist: [3.3, 3.7], az: [48 * side, 30 * side], up: [-0.95, -0.8], aim: [-0.3, -0.22], shift: 0.7, fov: 44, blur: 0.5, exposure: lit, crew: h });
   // Une fois sur trois, à Copán, la fin du plan va au public debout (au village, la tribune est trop clairsemée) ; jamais pour un point adverse, où il soupire.
   const stands = !last && s.venue === 'copan' && style === 0 && hero < h.length / 2 && time > 1.6 ? 0.75 : 0;
-  s.act(hero, CHEERS[turn % CHEERS.length]); if (last) s.act(last.rival, 'stand-proud', { loop: true });
+  s.act(hero, last ? 'cheer-chest' : CHEERS[turn % CHEERS.length]); if (last) s.act(last.rival, 'stand-proud', { loop: true });
   return {
     kind: 'point', end, cues: [{ at: 0, run: () => { s.show({}); } }, ...(last ? [{ at: cut, run: () => { s.show({ title: say(last.golden ? 'match.golden' : 'match.point') }); s.sound('drum'); s.hush(true); } }] : [])],
     shots: [{ time: cut - stands, move: celebrate }, ...(stands ? [{ time: stands, move: people(s.facing) }] : []),

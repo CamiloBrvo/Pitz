@@ -84,7 +84,7 @@ export function chase(base: Move, ball: Subject): Move {
   let low = 99; let pull = 0; let last = 0; let hit = false;
   return (v, u, t) => {
     base(v, u, t); if (t <= last) { low = 99; pull = 0; hit = false; } const dt = Math.max(0, t - last); last = t; if (ball.y < 1.3) hit = true; low = Math.min(low, ball.y); if (hit && ball.y > low + 0.25) pull = Math.min(1, pull + dt * 2);
-    const k = pull * pull * (3 - 2 * pull) * 0.45; const d = Math.hypot(v.tx - v.x, v.tz - v.z); const up = Math.min(0.6, Math.atan2(ball.y - v.y, Math.max(0.3, Math.hypot(ball.x - v.x, ball.z - v.z)))); v.ty += (v.y + Math.tan(up) * d - v.ty) * k;
+    const k = pull * pull * (3 - 2 * pull) * 0.3; const d = Math.hypot(v.tx - v.x, v.tz - v.z); const up = Math.min(0.6, Math.atan2(ball.y - v.y, Math.max(0.3, Math.hypot(ball.x - v.x, ball.z - v.z)))); v.ty += (v.y + Math.tan(up) * d - v.ty) * k;
   };
 }
 
